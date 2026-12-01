@@ -137,7 +137,7 @@ A record SHALL be unreadable, with a fixed reason that quotes nothing from the f
 
 ### Requirement: The state of a base SHALL be computed on every read and never stored
 
-A reader of the record SHALL report each base as `open` when it is an active change with a task not done or with no task, `built` when it is active and every task is done, `landed` when it is archived, and `missing` when it is neither. The state SHALL be computed from the base's files at the time of the read and SHALL NOT be written to the record.
+A reader of the record SHALL report each base as `open` when it is an active change with a task not done or with no task, `built` when it is active and every task is done, `landed` when it is archived, and `missing` when it is neither. The state SHALL be computed from the base's files at the time of the read and SHALL NOT be written to the record. That computation and every surface's text SHALL be held in `lib/depends.mjs`, and the four `depends` verbs in `lib/depends-cli.mjs`.
 
 #### Scenario: Happy path — one record reads differently as the base progresses
 
