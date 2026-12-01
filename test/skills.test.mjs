@@ -943,6 +943,37 @@ test('the lines an observer of the spec flow keys on are pinned, in the flow\'s 
   }
 })
 
+test('the spec skill declares what a change builds on, checks it alone after validate, and hands it off', () => {
+  // say-what-a-change-waits-for design §10: tokens, never sentences.
+  const where = 'skills/spec/SKILL.md'
+  const text = readFileSync(join(SKILLS_DIR, 'spec', 'SKILL.md'), 'utf8')
+  const checkLine = 'interlock depends check "<name>" --json'
+  const bulletAt = text.indexOf('interlock depends add')
+  assert.ok(bulletAt !== -1, `${where} lost the declare bullet`)
+  const bullet = text.slice(text.lastIndexOf('\n', bulletAt), text.indexOf('\n', bulletAt))
+  for (const t of ['--on', '--why', 'one command at a time', 'ADDED', 'name of its own', 'scenario title', '--again', 're-reading', 'first line', 'needs_human', 'DEPENDS: not reported by this CLI']) {
+    assert.ok(bullet.includes(t), `${where}: the depends bullet lost \`${t}\``)
+  }
+  const checkAt = text.indexOf(checkLine)
+  assert.ok(checkAt !== -1, `${where} lost the check line`)
+  const validateAt = text.search(/^interlock validate "<name>" --json$/m)
+  const reviewAt = text.indexOf('Run `/interlock:review-artifacts')
+  assert.ok(validateAt !== -1 && validateAt < checkAt && checkAt < reviewAt, `${where}: the check line must follow the validate line and precede the artifact review line`)
+  assert.ok(bulletAt < validateAt, `${where}: the bullet belongs among the gates while generating`)
+  // The check line is the only line of its fence.
+  const open = text.lastIndexOf('```bash\n', checkAt)
+  const close = text.indexOf('\n```', checkAt)
+  assert.equal(text.slice(open + '```bash\n'.length, close), checkLine, `${where}: the check line must be alone in its fence`)
+  const after = text.slice(close, text.indexOf('**Width.**', close))
+  for (const t of ['lines', 'candidates', 'undeclared', 'errors', 'by mistake', 'right base', 'needs_human', 'first line', 'DEPENDS: not reported by this CLI']) {
+    assert.ok(after.includes(t), `${where}: the sentences beside the check line lost \`${t}\``)
+  }
+  const handoff = text.slice(text.indexOf('## 6. Hand off to the human'))
+  for (const t of ['builds on', 'no gate ran']) {
+    assert.ok(handoff.includes(t), `${where}: the hand-off list lost \`${t}\``)
+  }
+})
+
 test('the spec skill reads the note match line by field, and a failed match never stops the spec', () => {
   // replace-subagent-advisors-with-advisor-tool D3: the spec skill is now the
   // compound notes' reader. Tokens, not sentences, read in the span from the

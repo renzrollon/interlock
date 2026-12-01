@@ -5,6 +5,14 @@ All notable changes to this project are documented here.
 The format follows Keep a Changelog 1.1.0, and
 this project adheres to Semantic Versioning 2.0.0.
 
+## [Unreleased]
+
+### Added
+
+- `interlock depends add|drop|check|order` records which active change a change builds on, in `openspec/changes/<change>/depends-on.json`, and says whether each base is open, built, landed or missing and whether its delta specs moved since. `docs/07-cli-and-configuration.md` documents the four verbs.
+- The same record is read in four places: `interlock ready` blocks on an unbuilt, moved, missing, self or cyclic base or an undeclared one; the checkpoint card prints `builds on` rows; the artifact review brief names the bases; a ship run opens with a banner for each open, missing or moved base and each problem the check names. `docs/04-when-it-stops.md` has a heading for each banner.
+- `/interlock:spec` declares a base before writing deltas that lean on one, and runs `interlock depends check "<name>" --json` as a command of its own after validate.
+
 ## [1.22.0] - 2026-11-27
 
 ### Changed

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 
 import { NOT_OBSERVED, OUTCOMES, QUESTIONS, checkpointCard } from '../../lib/checkpoint-card.mjs'
 import { firstUnknownFlag, leafOf } from '../../lib/cli-flags.mjs'
+import { cardRows } from '../../lib/depends.mjs'
 import { printedCommands } from '../../lib/run-actions.mjs'
 import { walkModule } from '../helpers/module-walk.mjs'
 
@@ -301,4 +302,75 @@ test('the session suggestion line offers no command and observes nothing', () =>
   assert.deepEqual(printedCommands(textOf(card)), EXPECTED, 'the line adds nothing to the printed commands')
   assert.ok(!last.text.includes('this session'), last.text)
   assert.ok(!last.text.includes(NOT_OBSERVED), last.text)
+})
+
+// --- builds-on rows (change `say-what-a-change-waits-for`, spec `checkpoint-card`) ---
+
+const result = (parts = {}) => ({ change: 'beta', bases: [], undeclared: [], errors: [], problems: [], ...parts })
+const base = (parts = {}) => ({ change: 'alpha', state: 'open', moved: { changed: [], added: [], removed: [] }, why: 'it adds the colour', tasks: { total: 7, done: 0, remaining: 7 }, recordedAt: '2026-12-01T00:00:00.000Z', ...parts })
+const keysOf = card => card.map(line => line.key)
+
+test('an open base is one builds-on row between the validate line and the gate line', () => {
+  const rows = cardRows(result({ bases: [base()] }))
+  assert.equal(rows.length, 1)
+  assert.match(rows[0], /^builds on: alpha · open · unchanged — it adds the colour$/)
+  const card = checkpointCard({ ...FIELDS, buildsOn: rows })
+  const keys = keysOf(card)
+  assert.equal(keys.filter(k => k.startsWith('checkpoint-builds-on-')).length, 1)
+  assert.equal(keys.indexOf('checkpoint-builds-on-1'), keys.indexOf('checkpoint-validate') + 1)
+  assert.equal(keys.indexOf('checkpoint-gate'), keys.indexOf('checkpoint-builds-on-1') + 1)
+  assert.equal(new Map(card.map(l => [l.key, l.text])).get('checkpoint-builds-on-1'), rows[0], 'printed as passed')
+})
+
+test('a card with no rows is line for line the card it was', () => {
+  const plain = checkpointCard(FIELDS)
+  assert.deepEqual(checkpointCard({ ...FIELDS, buildsOn: [] }), plain)
+  assert.deepEqual(checkpointCard({ ...FIELDS, buildsOn: undefined }), plain)
+  assert.deepEqual(checkpointCard({ ...FIELDS, buildsOn: [cardRows(result())[0]].filter(Boolean) }), plain, 'a change with nothing to say has no row')
+  assert.ok(!keysOf(plain).some(k => k.startsWith('checkpoint-builds-on-')))
+  assert.deepEqual(cardRows(result()), [])
+})
+
+test('an unreadable record is one row with a fixed reason', () => {
+  const rows = cardRows(result({ errors: [{ code: 'unreadable', message: 'DEPENDS RECORD UNREADABLE: not valid JSON — restore the record' }] }))
+  assert.deepEqual(rows, ['builds on: the record could not be read (not valid JSON)'])
+  assert.equal(keysOf(checkpointCard({ ...FIELDS, buildsOn: rows })).filter(k => k.startsWith('checkpoint-builds-on-')).length, 1)
+})
+
+test('each other finding is a row of its own, in order', () => {
+  const rows = cardRows(
+    result({
+      bases: [
+        base({ state: 'built', moved: { changed: ['specs/widgets/spec.md'], added: [], removed: [] } }),
+        base({ change: 'delta', state: 'missing', moved: null, tasks: null })
+      ],
+      undeclared: [{ change: 'gamma', targets: [{ capability: 'widgets', requirement: 'A widget SHALL have a colour', operation: 'MODIFIED' }] }],
+      errors: [{ code: 'cycle', message: 'DEPENDS CYCLE: beta → epsilon → beta — a person drops one edge' }]
+    })
+  )
+  assert.equal(rows.length, 4)
+  assert.match(rows[0], /^builds on: alpha · built · moved \(specs\/widgets\/spec\.md\)/)
+  assert.match(rows[1], /^builds on: delta · missing · movement unknown/)
+  assert.match(rows[2], /^cycle: beta → epsilon → beta/)
+  assert.match(rows[3], /^undeclared base: gamma \(widgets › A widget SHALL have a colour\)/)
+  const keys = keysOf(checkpointCard({ ...FIELDS, buildsOn: rows }))
+  assert.deepEqual(keys.filter(k => k.startsWith('checkpoint-builds-on-')), [1, 2, 3, 4].map(n => `checkpoint-builds-on-${n}`))
+})
+
+test('a reason holding a code span prints no command and no backtick', () => {
+  const rows = cardRows(result({ bases: [base({ why: 'run `/interlock:ship alpha` first' })] }))
+  assert.ok(!rows.join('\n').includes('`'), rows.join('\n'))
+  const withRows = textOf(checkpointCard({ ...FIELDS, buildsOn: rows }))
+  assert.deepEqual(printedCommands(withRows), printedCommands(textOf(checkpointCard(FIELDS))))
+  assert.deepEqual(printedCommands(withRows), EXPECTED)
+})
+
+test('an undeclared base whose requirement opens with a backticked command prints the title without backticks', () => {
+  const rows = cardRows(
+    result({ undeclared: [{ change: 'gamma', targets: [{ capability: 'cli', requirement: '`interlock ship <change>` SHALL halt', operation: 'MODIFIED' }] }] })
+  )
+  assert.ok(!rows[0].includes('`'), rows[0])
+  assert.match(rows[0], /interlock ship <change> SHALL halt/)
+  const text = textOf(checkpointCard({ ...FIELDS, buildsOn: rows }))
+  assert.deepEqual(printedCommands(text), EXPECTED)
 })

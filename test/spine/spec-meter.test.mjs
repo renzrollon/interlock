@@ -103,6 +103,8 @@ test('lineKind classifies every keyed line by its command words, with or without
   ]
   for (const [command, kind] of cases) assert.equal(lineKind(command), kind, command)
   assert.equal(lineKind(undefined), null)
+  // The dependency check is not a keyed line (say-what-a-change-waits-for design §7).
+  assert.equal(lineKind('interlock depends check "<name>" --json'), null)
 })
 
 test('argvOf unquotes and stops at the first unquoted pipe, list or redirect', () => {
@@ -781,7 +783,10 @@ const UNREAD_BY_NAME = [
   'interlock routing artifact-reviewer [--caller spec] [--depth <strict|lean>] --json',
   'interlock review brief --artifacts <change> [--lens <a,b>] [--since <findings file>]',
   // scope-suggest-and-evaluate-the-artifact-gate: the suggest summary is relayed, not metered.
-  'interlock review-policy suggest --summary'
+  'interlock review-policy suggest --summary',
+  // say-what-a-change-waits-for design §7: the meter reads no field of the dependency check;
+  // it sits alone in its fence so findJson does not read it as validate's result.
+  'interlock depends check "<name>" --json'
 ]
 
 test('every fenced openspec and interlock line in the three skills is one the meter classifies or names as unread', () => {

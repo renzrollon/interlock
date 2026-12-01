@@ -72,6 +72,10 @@ Delta specs are the acceptance criteria. Each requirement should carry concrete 
 
 **Looks wrong:** "should work correctly"; a scenario that names a function instead of an observable outcome; a happy path with no failure path.
 
+### `builds on:` rows — what this change waits for
+
+When the change builds on another, the card prints one `builds on:` row for each base, after the `validate:` line, saying whether the base is `open`, `built` or `landed`, whether its delta specs moved since this change recorded it, and why it was recorded; a finding that is not a base (an undeclared base, a cycle, an unreadable record) is a row of its own. A row that says `open` means the base still has tasks to do: build it first, or accept that this change is read against code that is not there yet. A row that says `missing` means the base is neither active nor archived, and one that says moved means the base's specs changed after you recorded it: re-read the base, then run the `interlock depends add` line the check prints with `--again`. `interlock depends order` lists which change can be built next. The rows are advice and the card gates nothing.
+
 ## Two cheap machine checks
 
 Neither replaces reading, but both are fast and catch structural problems before you spend attention on content:

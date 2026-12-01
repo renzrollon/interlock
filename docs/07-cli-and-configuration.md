@@ -381,6 +381,27 @@ The same module draws an `/interlock:settle` pass, with or without `--review`, o
 
 `interlock evals triage --results <file> --eval-dir <dir>` joins each typeless grader's type from `<dir>/<case>/graders/<name>.md`, so judged graders are classified as judged. `<dir>` is the evals root, not one case: pointed at a case, it finds no types and every typeless grader is reported as `type unknown, treated as deterministic`. Without the flag the types are read from the results alone.
 
+### What a change builds on: `interlock depends`
+
+```
+interlock depends add <change> --on <base> --why "<why>" [--again]
+interlock depends drop <change> --on <base>
+interlock depends check <change> [--json]
+interlock depends order [--json]
+```
+
+`add` records that a change builds on another active change, in `openspec/changes/<change>/depends-on.json`: the base's name, one line of why, the time, and a sha256 of each delta spec file under the base's `specs/`. The file travels with the change and moves to the archive with it. A change that never declared a base has no file, and `drop` of the last base leaves an empty list. Nothing but `add` and `drop` writes it.
+
+A base is always in one of four states, read fresh on every call: `open` (active, tasks remaining), `built` (active, every task ticked), `landed` (archived) and `missing` (neither active nor archived). Whether its specs moved since they were recorded is computed the same way, and is not stored.
+
+`add` for a base already recorded with unchanged hashes writes nothing and says `already recorded`. When the base's specs moved, `add` exits 1 and names the moved files; re-read the change that builds on the base, then run the same line with `--again`, which replaces the entry with the new reason, time and hashes. Other refusals (a name that is not a change, a missing base, the change itself, an empty reason, a cycle, an unreadable record or input) exit 1 with one line and write nothing.
+
+`check` is advice, and four things are errors: an unreadable record, a missing base, a change that names itself, and a cycle. It prints, in this order, `DEPENDS RECORD UNREADABLE:` or `BUILDS ON: nothing declared` or one `BUILDS ON: <base> (<state>) — <why>` line per base, then `BASE MISSING:`, `BASE MOVED:`, `DEPENDS SELF:`, `DEPENDS CYCLE:`, `UNDECLARED BASE:` and `DEPENDS INPUT NOT READ:` lines as they apply. Each names its next step in plain text. It exits non-zero exactly when `errors` is not empty; an `open` base is not an error. `--json` prints `{ change, bases, undeclared, errors, problems, lines, ok }`. A name that is not an active change answers `error` and `candidates`.
+
+`order` lists every active change, bases first, one line each (`1. alpha — open (0 of 12 done) · free`), where `free` means no base, or every base `built` or `landed`. A cycle or an unreadable record exits 1, because an order drawn with an edge set that could not be read would be a guess.
+
+`interlock ready` holds a blocker for each finding (`depends.bases-built`), the checkpoint card prints a `builds on` row, the artifact review brief names the bases, and a ship run opens with a banner for each open, missing or moved base and each problem the check names.
+
 ### Claude Code's advisor tool
 
 Claude Code has an advisor tool of its own: a stronger model a session may consult mid-task. Only you can turn it on, with `/advisor <model>` or `advisorModel` in a settings file. Interlock never does: no command, hook, skill or host adapter writes the key, runs `/advisor` or passes `--advisor`, a plugin's settings apply only `agent` and `subagentStatusLine`, and no agent in the plugin is called an advisor. Interlock asks no lane and no spec session to consult it either, so a lane that consults does so unprompted. What Interlock does is read whether it is configured, say so, and count the consults it can see. Version 1.7.0's checkpoint advisor (`interlock advisor`, `advisor.md`) and the opt-in review advisor are gone; [16](./16-upgrading.md) lists the removed commands.
