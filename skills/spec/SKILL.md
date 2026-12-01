@@ -3,7 +3,7 @@ name: spec
 description: Take a rough intent to a reviewed, implementation-ready OpenSpec change — explore first, generate proposal, design, tasks and delta specs via the OpenSpec CLI, then gate them through an artifact review. Stops at the human checkpoint, having written nothing but specs. Use when starting a new feature, refactor, or bug fix.
 license: MIT
 compatibility: Requires the openspec CLI. Node.js >= 18 for the bundled interlock and interlock-graph CLIs.
-argument-hint: "[what you want to build] [--no-explore] [--brief <path>] [--continue] [--force-checkpoint] [--tdd] [--no-tdd] [--strict] [--lean] [--lens <a,b>]"
+argument-hint: "[what you want to build] [--no-explore] [--brief <path>] [--continue] [--force-checkpoint] [--batch <plan or epic>] [--tdd] [--no-tdd] [--strict] [--lean] [--lens <a,b>]"
 allowed-tools: Bash(openspec *) Bash(interlock *) Bash(interlock-graph *) Read Write Glob Grep AskUserQuestion
 metadata:
   type: planning
@@ -17,7 +17,7 @@ metadata:
 
 Turn an intent into a reviewed change that is ready to implement — and then **stop**.
 
-This skill writes specifications. It does not write code. By default it does not run `/interlock:ship` either: the gap between this skill and that one is the deliberate human checkpoint, because a spec is the cheapest place to catch a wrong idea, so that is where a person looks. `--continue` is an opt-in that trades that read for speed on changes a machine can prove are narrow — if passed, Read `${CLAUDE_SKILL_DIR}/continuity.md`. Without the flag, nothing here bridges the gap.
+This skill writes specifications. It does not write code. By default it does not run `/interlock:ship` either: the gap between this skill and that one is the deliberate human checkpoint, because a spec is the cheapest place to catch a wrong idea, so that is where a person looks. `--continue` is an opt-in that trades that read for speed on changes a machine can prove are narrow — if passed, Read `${CLAUDE_SKILL_DIR}/continuity.md`. Without the flag, nothing here bridges the gap. `--batch` writes several changes from one checked plan in one run, and never ships: if passed, Read `${CLAUDE_SKILL_DIR}/batch.md` and follow it.
 
 **This skill composes stock OpenSpec rather than replacing it.** Artifact scaffolding, ordering, templates and validation all come from the `openspec` CLI, which is the stable contract. What this adds is the discipline around it: evidence gates, explore handoff, invariant sweeps, a decision ledger, and a review before anyone writes code.
 
@@ -29,6 +29,7 @@ This skill writes specifications. It does not write code. By default it does not
 | `--no-tdd` | Force standard implementation-first shape; no leading red section. Never relaxes a bug fix's repro-first task |
 | `--continue` | Advanced. After a clean artifact review, Read `${CLAUDE_SKILL_DIR}/continuity.md` — ask `interlock ready` whether the checkpoint may be skipped, and ship if it says yes |
 | `--continue --force-checkpoint` | Opt back out mid-flight. Always stops at the checkpoint, whatever readiness would have said |
+| `--batch <plan or epic>` | Advanced. Write several changes in landing order from one checked plan, one gate each and one hand-off. Read `${CLAUDE_SKILL_DIR}/batch.md`; a plan file given here is resumed. Never ships, so `--continue` is ignored |
 | `--strict` | Pass to the artifact gate: one independent reviewer, routed by role, reads the artifacts in place of the session. The gate already reads at that depth for this skill; the flag makes it explicit |
 | `--lean` | Pass to the artifact gate: the session reads the artifacts itself and spawns nothing |
 | `--lens <a,b>` | Pass to the artifact gate: name the review lenses in place of the detected ones |
@@ -108,6 +109,8 @@ Prefer a durable handoff over re-deriving discovery from chat. See `${CLAUDE_PLU
 6. If `suggested_change_name` is set and the user gave no name, use it.
 
 No matching brief is fine — but if none exists and `--no-explore` was not passed, **run `/interlock:explore --autonomous` now** and require a decision-oriented brief: conclusions, a recommended direction, options with a winner, assumptions, pending clarifications, and only cited `file:line` spans. Do not ask for an inventory of every file touched. Use the brief it writes. A spec built on unexplored ground is the most expensive kind to get wrong.
+
+`--batch` writes an epic's changes in one run, each from its own brief by path, and loads this skill one time.
 
 Spec spawns nothing itself. The only workers on this path are explore's investigators and the artifact gate's reviewer, and each is routed by role: explore reads `interlock routing explore-investigator` and the gate reads `interlock routing artifact-reviewer`, and each passes what it prints. The cost policy is read from the CLI, never from this skill, so do not name a model or an effort level when you hand off to explore.
 

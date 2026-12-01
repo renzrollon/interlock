@@ -12,6 +12,7 @@ this project adheres to Semantic Versioning 2.0.0.
 - `interlock depends add|drop|check|order` records which active change a change builds on, in `openspec/changes/<change>/depends-on.json`, and says whether each base is open, built, landed or missing and whether its delta specs moved since. `docs/07-cli-and-configuration.md` documents the four verbs.
 - The same record is read in four places: `interlock ready` blocks on an unbuilt, moved, missing, self or cyclic base or an undeclared one; the checkpoint card prints `builds on` rows; the artifact review brief names the bases; a ship run opens with a banner for each open, missing or moved base and each problem the check names. `docs/04-when-it-stops.md` has a heading for each banner.
 - `/interlock:spec` declares a base before writing deltas that lean on one, and runs `interlock depends check "<name>" --json` as a command of its own after validate.
+- `interlock batch check|status|note` reads and records a plan of several changes for `/interlock:spec --batch`: `check` validates the plan and prints the landing order, `status` derives each item's state from the repository and prints one card, and `note` is the plan's only writer. The number of changes one plan may write is a new published limit in `interlock limits`; items past it are named on a `BATCH OVER CAP:` line and deferred. `docs/07-cli-and-configuration.md` documents the verbs, `docs/10-agentic-workflow-ship-and-spec.md` the batch path, and `docs/04-when-it-stops.md` the batch stop lines.
 
 ## [1.22.0] - 2026-11-27
 

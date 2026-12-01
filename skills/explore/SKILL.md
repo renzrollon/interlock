@@ -29,6 +29,7 @@ Think deeply. Fan out when breadth is needed. Synthesize into understanding.
 3. **Prefer defaults.** Ambiguous product intent → pick a reasonable default, record it under Assumptions Made and Pending Clarifications. Non-blocking. Every one of them is also a ledger row — see below.
 4. **Write the explore brief.** Required exit criterion. Follow `${CLAUDE_PLUGIN_ROOT}/shared/EXPLORE-BRIEF.md`. Path: `.claude/handoff/explore-<slug>-<YYYYMMDD-HHMMSS>.md`.
 5. **Close short.** Brief path plus a 3–5 line summary. Do not re-dump findings into chat — they are in the brief.
+6. **Batch plan.** A request that names a batch plan (`interlock.spec-batch/1`) gets one brief per item that has none, with one shared stamp, `suggested_change_name` equal to the item's `change`, and `batch_plan` holding the plan's path.
 
 **Session suggestion.** Unless another Interlock skill invoked this one, run `interlock suggest explore` once, now, and print every line it returns verbatim. If it exits non-zero, print `SESSION SUGGESTION UNAVAILABLE: <first line of its output>` and continue. It is advice and never a gate: do not change the model or the effort yourself, and do not wait for the person to.
 

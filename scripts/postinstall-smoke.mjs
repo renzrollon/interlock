@@ -155,6 +155,19 @@ function freshRun(ctx) {
   ctx.put(`openspec/changes/${CHANGE}/tasks.md`, TASKS_MD)
 }
 
+/** A spec batch plan of two unwritten items, the second built on the scratch change too. */
+const BATCH_PLAN = '.claude/handoff/batch-smoke-20261202-100000.json'
+const putBatchPlan = ctx =>
+  ctx.put(BATCH_PLAN, {
+    schema: 'interlock.spec-batch/1',
+    title: 'smoke batch',
+    source: 'briefs/smoke.md',
+    items: [
+      { change: 'smoke-beta', intent: 'b', kind: 'feature', after: ['smoke-alpha', CHANGE] },
+      { change: 'smoke-alpha', intent: 'a', kind: 'bug-fix', after: [] }
+    ]
+  })
+
 const rowOf = (j, id) => (j && Array.isArray(j.checks) ? j.checks.find(c => c.id === id) : undefined)
 
 /** The doctor's rows that prove the install: the plugin is complete and the CLI on PATH is this one. */
@@ -307,6 +320,13 @@ export const INVENTORY = [
   { bin: I, argv: ['depends', 'order', '--json'], codes: [0], keys: ['order', 'errors', 'problems', 'lines'], check: r => (stepOf(r).order.some(o => o.change === CHANGE && o.free === true) ? '' : `${CHANGE} is not listed as free`) },
   { bin: I, argv: ['depends', 'add', CHANGE, '--on', CHANGE, '--why', 'itself', '--json'], codes: [1], keys: ['change', 'base', 'written', 'state', 'errors', 'lines'], check: r => (stepOf(r).errors[0].code === 'self' && stepOf(r).written === false ? '' : 'not refused as self') },
   { bin: I, argv: ['depends', 'drop', CHANGE, '--on', 'not-a-base', '--json'], codes: [1], keys: ['change', 'base', 'written', 'errors', 'lines'], check: r => (stepOf(r).errors[0].code === 'not-recorded' && stepOf(r).written === false ? '' : 'not refused as not-recorded') },
+  // The spec batch. A fixture plan of two items, the second after the scratch change: the check
+  // orders them, status reads both as planned, and the one writer records a deferral and refuses
+  // a credit for a batch that is not all clean.
+  { bin: I, argv: ['batch', 'check', BATCH_PLAN, '--json'], codes: [0], keys: ['ok', 'problems', 'order', 'over', 'cap', 'lines'], setup: putBatchPlan, check: r => (stepOf(r).order.join(' ') === 'smoke-alpha smoke-beta' ? '' : 'not in landing order') },
+  { bin: I, argv: ['batch', 'status', BATCH_PLAN, '--json'], codes: [0], keys: ['plan', 'items', 'next', 'gates', 'allClean', 'credited', 'lines'], setup: putBatchPlan, check: r => (stepOf(r).next === 'smoke-alpha' && stepOf(r).items.every(i => i.state === 'planned') ? '' : 'not every item planned') },
+  { bin: I, argv: ['batch', 'note', BATCH_PLAN, 'smoke-beta', '--defer', 'smoke', '--json'], codes: [0], keys: ['ok', 'plan', 'change', 'lines'], setup: putBatchPlan },
+  { bin: I, argv: ['batch', 'note', BATCH_PLAN, '--credit', '--json'], codes: [1], keys: ['ok', 'problem', 'lines'], setup: putBatchPlan, check: r => (/not every item is clean/.test(stepOf(r).problem) ? '' : 'not refused as not all clean') },
 
   // The merge flow.
   { bin: I, argv: ['pipeline', '--github', '-', '--required', 'x', '--out', '{in}/pipe.json'], codes: [0], input: ctx => readFileSync(join(ctx.fixtures, 'pipeline', 'github-passing.json'), 'utf8') },

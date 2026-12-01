@@ -301,6 +301,20 @@ The `interlock` your shell found is not the release the plugin is. `interlock ru
 
 **`DEPENDS INPUT NOT READ: <path> (<reason>)`** means a file the check needed could not be read, such as another change's record or a delta spec, so a cycle or an undeclared base through it is not established. Fix the file named, then run `interlock depends check` again. The run goes on.
 
+### The batch stops: `BATCH PLAN INVALID`, `BATCH OVER CAP`, `BATCH STATE UNAVAILABLE`, `BRIEF MISSING` and `BATCH NEVER SHIPS`
+
+These are lines of `/interlock:spec --batch`, which writes several changes in one run (see [07](./07-cli-and-configuration.md#several-changes-in-one-spec-run-interlock-batch)). None of them is a ship halt.
+
+**`BATCH PLAN INVALID: <problems>`** is `interlock batch check` refusing the plan, so nothing is written. Fix what it names, then run the check again.
+
+**`BATCH OVER CAP: <n> item(s) past the cap of <cap> — <names> — deferred; put them in a new plan`** means the plan listed more changes than a run may write. The items within the limit are written; the rest are read as deferred and are not explored. Put them in a new plan. The limit is the one `interlock limits` lists.
+
+**`BATCH STATE UNAVAILABLE: <line>`** means `batch status` or `batch note` exited non-zero inside the loop. The run stops writing and goes to the hand-off with what exists. Read the line, fix the plan, and run the batch again with the plan file, which is a resume.
+
+**`BRIEF MISSING: <change>`** means the item has no explore brief, so it is written from the plan's intent alone. It goes on.
+
+**`BATCH NEVER SHIPS: --continue ignored`** means `--continue` was given with `--batch`. A ship launch ends a spec run and several changes cannot be handed over at once, so the run goes on and stops at the checkpoint. Ship each change on its own, bases first.
+
 ### `CLOSE ALREADY RECORDED`, `ORIGINAL CLOSE UNAVAILABLE` and `STAGE MARKER CLEARED`
 
 A run closes once. When a driver calls `interlock run close` on a run that already closed, which it does when it obeys the refusal of some other call against that finished run, the CLI writes nothing: no second receipt, no second outcome row, no second terminal event, and the original halt reason stays. It prints the close it kept in `.claude/ship/last-close.json`, with that close's own exit code, and the run stays as it was. A run an earlier release halted and closed counts as closed too, although that release recorded no close time.

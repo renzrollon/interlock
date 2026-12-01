@@ -402,6 +402,23 @@ A base is always in one of four states, read fresh on every call: `open` (active
 
 `interlock ready` holds a blocker for each finding (`depends.bases-built`), the checkpoint card prints a `builds on` row, the artifact review brief names the bases, and a ship run opens with a banner for each open, missing or moved base and each problem the check names.
 
+### Several changes in one spec run: `interlock batch`
+
+```
+interlock batch check <plan> [--resume] [--json]
+interlock batch status <plan> [--json]
+interlock batch note <plan> <change> (--brief <path> | --defer "<reason>" | --clear) [--json]
+interlock batch note <plan> --credit [--json]
+```
+
+A batch plan is a JSON file (`schema: interlock.spec-batch/1`) with a title, a source and a list of items. Each item names a change, its intent, a kind (`feature` or `bug-fix`) and an `after` list of the items or existing changes it builds on. `/interlock:spec --batch <plan>` writes the plan's changes one after another, in landing order, and never ships any of them.
+
+`check` reads the plan and writes nothing. It refuses a plan that is not valid JSON of that shape, a change name that is not one directory name, a name listed twice, one that is already a change, an archived change or has an artifact-gate findings file, an `after` entry that names nothing, and a cycle. Under `--resume` the plan's own items may already exist, which is how a second sitting reads the same plan. It prints the landing order. The number of changes one plan may write is a published limit: `interlock limits` lists it as `spec batch: changes per run`. Items past it are not a failed plan: they are named on a `BATCH OVER CAP:` line, read as deferred, and belong in a new plan.
+
+`status` prints the batch card: one row per item with its state (`landed`, `deferred`, `planned`, `writing`, `unread`, `wide`, `clean`, `blocked` or `written`), the open ledger questions, the size of a wide change, what it builds on and whether it has a brief, then `next:` and one `interlock checkpoint` line for each change that exists. State is derived on every call from the repository and the artifact gate's findings file; the plan stores only what a person or the procedure noted. A base that is wide, unread, deferred or blocked outside its task list defers every item that builds on it.
+
+`note` is the plan's one writer. It records a brief path or a deferral for one item, clears a deferral, or, with `--credit`, records that the batch was clean. It writes a temporary file beside the plan and renames it over the plan. A refusal prints `BATCH NOTE REFUSED:` and exits 1. `check` and `status` exit 1 when the plan fails its check. `--json` prints one object, with the printed lines under `lines`.
+
 ### Claude Code's advisor tool
 
 Claude Code has an advisor tool of its own: a stronger model a session may consult mid-task. Only you can turn it on, with `/advisor <model>` or `advisorModel` in a settings file. Interlock never does: no command, hook, skill or host adapter writes the key, runs `/advisor` or passes `--advisor`, a plugin's settings apply only `agent` and `subagentStatusLine`, and no agent in the plugin is called an advisor. Interlock asks no lane and no spec session to consult it either, so a lane that consults does so unprompted. What Interlock does is read whether it is configured, say so, and count the consults it can see. Version 1.7.0's checkpoint advisor (`interlock advisor`, `advisor.md`) and the opt-in review advisor are gone; [16](./16-upgrading.md) lists the removed commands.

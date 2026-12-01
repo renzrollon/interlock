@@ -32,6 +32,7 @@ file the investigators touched.
 - created: <ISO-8601 timestamp>
 - suggested_change_name: <kebab-case or none>
 - related_change: <existing openspec change name or none>
+- batch_plan: <path or none>
 
 ## Problem / Intent
 <!-- Crystallized problem statement and desired outcome -->
@@ -79,6 +80,10 @@ file the investigators touched.
 | **Pending Clarifications** | Repo-unresolvable items only. Autonomous mode lists them; does not ask mid-explore. |
 | **Assumptions Made** | Prefer reasonable defaults over blocking; record them here. |
 | **Spec Ready Checklist** | If unchecked items remain that block a correct proposal, say so in chat when pointing at the brief. |
+
+## Batch plan briefs
+
+When the request names a batch plan, write one brief per planned item that has none. All share one timestamp in the file name. Each sets `suggested_change_name` to the item's `change` and `batch_plan` to the plan's path; `related_change` still names an existing change only. `/interlock:spec --batch` records each brief by its path, never by newest match.
 
 ## Chat reply after write
 

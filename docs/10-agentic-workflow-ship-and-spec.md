@@ -118,6 +118,10 @@ Source of truth for the Interlock path: `skills/spec/SKILL.md` (plugin copy also
 
 On a mods host the flow is drawn live, in the status line and in `/interlock-spec`, from the lines these steps already run: the change, the artifact ladder, the ledger, validate, gate and readiness results in the CLI's words, and `checkpoint` once step 10 is reached. The meter decides nothing; [07](./07-cli-and-configuration.md#the-spec-meter-interlock-spec) has what it shows.
 
+### Several changes in one run: `--batch`
+
+`/interlock:spec --batch <plan>` takes a plan of several changes, usually the briefs of an epic, and runs the steps above for each in landing order, bases first. It declares each `after` entry with `interlock depends add`, gates each item once, records blockers and leaves them, and defers an item whose base is wide, unread, deferred or blocked outside its task list. It never ships: `--continue` is ignored. `interlock batch check` reads the plan before anything is written, `interlock batch status` derives each item's state from the repository, and `interlock batch note` is the only writer of the plan. At the end it prints the batch card once, suggests review policy, marks each change's checkpoint, and stops with `GOAL MET`. Ship the changes one at a time afterwards. The stop lines are in [04](./04-when-it-stops.md), the verbs in [07](./07-cli-and-configuration.md#several-changes-in-one-spec-run-interlock-batch).
+
 ### Artifacts on disk
 
 ```

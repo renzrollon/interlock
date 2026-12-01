@@ -748,7 +748,7 @@ test('the advisor-consults line is drawn from the first entry on, and never as n
 
 // --- the skill-lines pin (D10) ----------------------------------------------
 
-const SKILL_FILES = ['skills/spec/SKILL.md', 'skills/review-artifacts/SKILL.md', 'skills/spec/continuity.md']
+const SKILL_FILES = ['skills/spec/SKILL.md', 'skills/review-artifacts/SKILL.md', 'skills/spec/continuity.md', 'skills/spec/batch.md']
 
 /** Every fenced line in a skill that begins `openspec ` or `interlock `, with its line number. */
 function fencedCommandLines(file) {
@@ -786,7 +786,18 @@ const UNREAD_BY_NAME = [
   'interlock review-policy suggest --summary',
   // say-what-a-change-waits-for design §7: the meter reads no field of the dependency check;
   // it sits alone in its fence so findJson does not read it as validate's result.
-  'interlock depends check "<name>" --json'
+  'interlock depends check "<name>" --json',
+  // spec-several-changes-in-one-run design §16: the meter reads none of the batch lines of
+  // skills/spec/batch.md (D8, the meter is unchanged). Each `--json` line sits alone in its fence.
+  'interlock batch check <plan> --json',
+  'interlock batch check <plan> --resume --json',
+  'interlock batch status <plan> --json',
+  'interlock batch status <plan>',
+  'interlock batch note <plan> <change> --brief <path>',
+  'interlock batch note <plan> <change> --defer "<reason>"',
+  'interlock batch note <plan> --credit',
+  // the base declaration batch.md fences for a `writing` item; the meter reads no field of it.
+  'interlock depends add "<name>" --on "<base>" --why "<one line>"'
 ]
 
 test('every fenced openspec and interlock line in the three skills is one the meter classifies or names as unread', () => {
