@@ -90,14 +90,20 @@ When the base is already in the record and its delta specs match the recorded ha
 
 ### Requirement: `depends add` SHALL write nothing over an input it could not read
 
-When another active change's record cannot be read, or one of the base's spec files cannot be read or leads out of the repository root, `depends add` SHALL exit 1 with the `DEPENDS INPUT NOT READ:` line naming that input, and SHALL write nothing, because it could not rule out a cycle or would record a partial list of hashes. A change directory whose name is not one plain name SHALL be left out of the cycle search and of the names a refusal offers, and SHALL NOT be echoed.
+When the record of a change the new edge reaches cannot be read, or one of the base's spec files cannot be read or leads out of the repository root, `depends add` SHALL exit 1 with the `DEPENDS INPUT NOT READ:` line naming that input, and SHALL write nothing, because it could not rule out a cycle or would record a partial list of hashes. A change directory whose name is not one plain name SHALL be left out of the cycle search and of the names a refusal offers, and SHALL NOT be echoed.
 
 #### Scenario: Failure — another change's record cannot be read
 
-- **GIVEN** active changes `alpha`, `beta` with no record, and `gamma` whose `depends-on.json` is not valid JSON
+- **GIVEN** active changes `alpha`, whose record names `gamma`, `beta` with no record, and `gamma` whose `depends-on.json` is not valid JSON
 - **WHEN** `interlock depends add beta --on alpha --why "x"` runs
 - **THEN** it exits 1 with one `DEPENDS INPUT NOT READ:` line naming `gamma`'s record
 - **AND** `beta` has no `depends-on.json`
+
+#### Scenario: Edge case — a record the new edge does not reach does not stop the write
+
+- **GIVEN** active changes `alpha` and `beta` with no record, and `gamma` whose `depends-on.json` is not valid JSON
+- **WHEN** `interlock depends add beta --on alpha --why "x"` runs
+- **THEN** it exits 0 and `beta`'s record names `alpha`
 
 #### Scenario: Failure — a spec file of the base leads out of the root
 
@@ -114,7 +120,7 @@ When another active change's record cannot be read, or one of the base's spec fi
 
 ### Requirement: A record that is off its schema SHALL read as unreadable, never as no bases
 
-A record SHALL be unreadable, with a fixed reason that quotes nothing from the file, when it is not JSON, is not the record's schema, or holds an entry whose `change` is not one directory name, whose `why` is not one line of text, whose `specs` is not a list of `path` and `sha256` strings, whose `path` is not a `specs/` path ending in `.md` with no `..` segment, or that names a base another entry names.
+A record SHALL be unreadable, with a fixed reason that quotes nothing from the file, when it is not JSON, is not the record's schema, or holds an entry whose `change` is not one directory name, whose `why` is not one line of text, whose `specs` is not a list of `path` strings and 64-digit hex `sha256` strings, whose `path` is not a `specs/` path ending in `.md` with no `..` segment, or that names a base another entry names.
 
 #### Scenario: Failure — a record that is not valid JSON
 
@@ -128,6 +134,18 @@ A record SHALL be unreadable, with a fixed reason that quotes nothing from the f
 - **GIVEN** a record with an entry whose `specs` holds the path `../../secrets.md`
 - **WHEN** the record is read
 - **THEN** it is unreadable with the fixed reason for a path, and the path is printed nowhere
+
+#### Scenario: Edge case — a reason that holds a line separator or a control character
+
+- **GIVEN** a record edited by hand so one entry's `why` holds U+2028, an escape character or a NUL
+- **WHEN** `interlock depends check` runs with `--json`
+- **THEN** the record is unreadable with the fixed reason for a reason, and the output carries none of that text
+
+#### Scenario: Edge case — a sha256 that is not one
+
+- **GIVEN** a record edited by hand so one `sha256` is `zz`
+- **WHEN** the record is read
+- **THEN** it is unreadable with the fixed reason for a specs list, and the base is not reported as moved
 
 #### Scenario: Edge case — two entries for one base
 
@@ -188,7 +206,7 @@ A reader SHALL compare the recorded hashes with the bytes of the base's delta sp
 
 ### Requirement: `interlock depends check` SHALL print one line per base and SHALL fail only on a record it cannot follow
 
-`interlock depends check <change>` SHALL print a `BUILDS ON:` line for each base with its state, its tasks remaining and the reason, and `BUILDS ON: nothing declared` when the change has no base. It SHALL exit non-zero when a base is `missing`, the record names the change itself, the active changes hold a cycle through the change, or the record is unreadable, and SHALL exit 0 otherwise. A name that is not an active change SHALL be refused as the CLI's other verbs refuse one.
+`interlock depends check <change>` SHALL print a `BUILDS ON:` line for each base with its state, its tasks remaining and the reason, and `BUILDS ON: nothing declared` when the change has no base. It SHALL exit non-zero when a base is `missing`, the record names the change itself, the records hold a cycle through it, the record is unreadable, or the check could not finish, and SHALL exit 0 otherwise. A name that is not an active change SHALL be refused as the CLI's other verbs refuse one.
 
 #### Scenario: Happy path — an open base is reported and the check passes
 
@@ -224,7 +242,7 @@ A reader SHALL compare the recorded hashes with the bytes of the base's delta sp
 
 ### Requirement: Each finding's line SHALL start with a fixed prefix and SHALL name the next step
 
-The check SHALL print one line for each finding, starting `BASE MISSING:`, `BASE MOVED:` (with the files and the date recorded), `DEPENDS SELF:`, `DEPENDS CYCLE:` (with the changes in order), `DEPENDS RECORD UNREADABLE:`, `UNDECLARED BASE:` or `DEPENDS INPUT NOT READ:`, and ending with the next step in plain text. No line SHALL hold a backtick. A reason longer than the line's display bound SHALL be cut with a mark, and `--json` SHALL carry it whole.
+The check SHALL print one line for each finding, starting `BASE MISSING:`, `BASE MOVED:` (with the files and the date recorded), `DEPENDS SELF:`, `DEPENDS CYCLE:` (with the changes in order), `DEPENDS RECORD UNREADABLE:`, `UNDECLARED BASE:` or `DEPENDS INPUT NOT READ:`, and ending with the next step in plain text. No line SHALL hold a backtick. A reason or a list of moved files longer than the display bound SHALL be cut with a mark, and `--json` SHALL carry it whole.
 
 #### Scenario: Happy path — a moved base's line says how to accept it
 
@@ -238,6 +256,18 @@ The check SHALL print one line for each finding, starting `BASE MISSING:`, `BASE
 - **GIVEN** a base recorded with a reason longer than the line's display bound
 - **WHEN** the check runs without and with `--json`
 - **THEN** the text line carries the reason cut with a mark, and `bases[0].why` carries all of it
+
+#### Scenario: Edge case — a cycle line and an input-not-read line each end with a command that can run as printed
+
+- **GIVEN** `beta` on a cycle with `alpha`, and separately `beta` whose base's record cannot be read
+- **WHEN** `interlock depends check beta` runs for each
+- **THEN** the `DEPENDS CYCLE:` line ends with `interlock depends drop beta --on alpha`, and the `DEPENDS INPUT NOT READ:` line ends by naming `interlock depends check beta`
+
+#### Scenario: Edge case — a long list of moved files is cut in the line and whole in the JSON
+
+- **GIVEN** a base with twelve delta spec files added since it was recorded
+- **WHEN** the check runs without and with `--json`
+- **THEN** the `BASE MOVED:` line carries the list cut with a mark and still names `--again`, and `bases[0].moved.added` carries all twelve
 
 #### Scenario: Edge case — text from a record prints no code span
 
@@ -299,19 +329,33 @@ For each MODIFIED or REMOVED requirement and each RENAMED source that the living
 
 ### Requirement: An input the check cannot read SHALL be said, never counted as nothing found
 
-Each input the check cannot read SHALL be one `problems` entry and one `DEPENDS INPUT NOT READ:` line with a fixed reason: another active change's record or delta spec, the living spec of a capability the change targets, a file of a base, or a change directory whose name is not one plain name, never echoed. The check SHALL NOT throw or change its exit code for a problem, and a reader SHALL treat one as not established, never as no cycle or no undeclared base.
+Each input the check could not read and that could change its answer SHALL be one `problems` entry and one `DEPENDS INPUT NOT READ:` line with a fixed reason: a file of a base, the record of a change this one reaches through its bases, the living spec of a capability it targets, and, once a target is left that neither adds, another change's delta or a change directory whose name is not plain, never echoed. A problem SHALL NOT change the exit code, and a reader SHALL treat one as not established.
 
 #### Scenario: Failure — another change's record cannot be parsed
 
-- **GIVEN** `beta` with a valid record, and an active change `gamma` whose `depends-on.json` is not valid JSON
+- **GIVEN** `beta` whose record names `alpha`, `alpha` whose record names `gamma`, and `gamma` whose `depends-on.json` is not valid JSON
 - **WHEN** `interlock depends check beta --json` runs
 - **THEN** `problems` holds one entry naming `gamma`'s record with a fixed reason, `lines` holds one `DEPENDS INPUT NOT READ:` line, and the command exits 0
 
+#### Scenario: Edge case — a record this change does not reach is not its problem
+
+- **GIVEN** `beta` with no record, or with a record naming only `alpha`, which has none, and an active change `gamma` whose `depends-on.json` is not valid JSON
+- **WHEN** `interlock depends check beta --json` runs
+- **THEN** `problems` is empty and no `DEPENDS INPUT NOT READ:` line is printed
+- **AND** `interlock ready beta` does not fail `depends.bases-built` for `gamma`'s record
+
+#### Scenario: Edge case — another change's delta is read only for a target that is left
+
+- **GIVEN** `beta` whose one MODIFIED requirement the living spec holds, and an active change `gamma` whose delta for that capability cannot be read
+- **WHEN** the check runs
+- **THEN** `problems` is empty, because nothing `gamma` adds could change the answer
+
 #### Scenario: Edge case — a directory with a name that is not one plain name
 
-- **GIVEN** a directory under `openspec/changes/` whose name holds a space and a backtick
-- **WHEN** the check runs for another change
+- **GIVEN** a directory under `openspec/changes/` whose name holds a space and a backtick, and a change `beta` that MODIFIES a requirement neither the living spec nor a base it declared adds
+- **WHEN** the check runs for `beta`
 - **THEN** that directory is left out of the reads, one `DEPENDS INPUT NOT READ:` line says a change directory name is not one plain name, and the name appears in no line
+- **AND** for a change that leaves no such target, no line is printed for that directory
 
 #### Scenario: Edge case — a living spec the change does not target is not its problem
 
@@ -385,7 +429,7 @@ Each input the check cannot read SHALL be one `problems` entry and one `DEPENDS 
 
 #### Scenario: Failure — each other finding blocks under its own code
 
-- **GIVEN** six otherwise ready changes: one whose base is `missing`, one with an undeclared base and no record, one whose hand-edited record names itself, one in a cycle of two built changes, one whose record is unreadable, and one beside a sibling whose record cannot be read
+- **GIVEN** six otherwise ready changes: one whose base is `missing`, one with an undeclared base and no record, one whose hand-edited record names itself, one in a cycle of two built changes, one whose record is unreadable, and one whose base has a record that cannot be read
 - **WHEN** readiness is assessed for each
 - **THEN** each fails `depends.bases-built` with one blocker, coded `BASE_MISSING`, `BASE_UNDECLARED`, `DEPENDS_SELF`, `DEPENDS_CYCLE`, `DEPENDS_UNREADABLE` and `DEPENDS_INPUT_UNREAD` in that order
 
@@ -526,3 +570,147 @@ Beside the check line the skill SHALL say that any other non-zero exit, or an ou
 - **WHEN** the skill reads the result
 - **THEN** its text says to print the first line, write a `needs_human` ledger row and stop at the checkpoint without the artifact review
 - **AND** its hand-off text says that no gate ran
+
+### Requirement: A hash SHALL read a CR LF pair as LF
+
+The sha256 recorded for a delta spec file, and the one it is later compared with, SHALL each be taken over the file's bytes with every CR LF pair read as LF, so that a working copy which converts line endings does not read as a moved base. Any other byte that differs SHALL count as a change.
+
+#### Scenario: Edge case — a working copy that converts line endings is not a move
+
+- **GIVEN** `beta` whose record names `alpha`, recorded while `alpha`'s delta spec used LF line endings
+- **WHEN** the same file is rewritten with CR LF line endings and the record is read
+- **THEN** `alpha` is reported with no file changed
+- **AND** one more line added to that file reports it as changed
+
+### Requirement: Every write of `depends add` SHALL be searched for a cycle, and a missing base SHALL be named
+
+`depends add` SHALL search for a cycle through the change before every write, a re-record with `--again` included, and SHALL refuse one with the changes in order and one `interlock depends drop <change> --on <base>` line for an edge that exists. `depends add` and `depends drop` given no `--on` SHALL say that no base was named.
+
+#### Scenario: Failure — a re-record of an edge that now sits on a cycle
+
+- **GIVEN** `beta` whose record names `alpha`, and `alpha`'s record edited by hand afterwards to name `beta`
+- **WHEN** `interlock depends add beta --on alpha --why "x" --again` runs
+- **THEN** it exits 1 naming the cycle as `beta → alpha → beta` and ending with `interlock depends drop beta --on alpha`
+- **AND** `beta`'s record is byte-identical to before
+
+#### Scenario: Failure — no base named
+
+- **GIVEN** an active change `beta`
+- **WHEN** `interlock depends add beta --why "x"` and `interlock depends drop beta` run
+- **THEN** each exits 1 with one line naming `--on <base>`, and neither says that a change name is wrong
+
+### Requirement: A base whose state could not be read SHALL be reported as not read, never as open
+
+When a base's task list cannot be read, or the lookup of the base itself fails, a reader SHALL report its state as `unread` with `tasks` null, printed as `state not read`, and one `DEPENDS INPUT NOT READ:` line SHALL name the input. No surface SHALL report that base as `open`, `built` or `missing`. When its spec files were read, its hashes SHALL still be compared and `depends add` SHALL still record it.
+
+#### Scenario: Failure — an unreadable task list on a built base
+
+- **GIVEN** `beta` whose record names `alpha`, every task of `alpha` done, and `alpha`'s `tasks.md` then made unreadable
+- **WHEN** `interlock depends check beta --json` runs
+- **THEN** `bases[0].state` is `unread`, `bases[0].tasks` is null, `problems` holds one entry naming `alpha`'s `tasks.md`, and the command exits 0
+- **AND** the readiness gate holds one blocker coded `DEPENDS_INPUT_UNREAD` and none coded `BASE_OPEN`, and a ship start carries no `BASE NOT BUILT:` banner
+
+#### Scenario: Edge case — the record is still written
+
+- **GIVEN** a base `alpha` whose delta specs can be read and whose `tasks.md` cannot
+- **WHEN** `interlock depends add beta --on alpha --why "x"` runs
+- **THEN** it exits 0, writes the entry with one hash per delta spec, and its line says `state not read`
+
+#### Scenario: Failure — a base that cannot be looked up is not missing
+
+- **GIVEN** `beta` whose record names `delta`, no active `delta`, and an `openspec/changes/archive` that cannot be listed
+- **WHEN** the check runs
+- **THEN** `delta` reads `unread` with its movement unknown, one `DEPENDS INPUT NOT READ:` line names it, and no `BASE MISSING:` line is printed
+
+### Requirement: A base whose spec directory could not be listed SHALL report its movement as unknown
+
+When a directory under a base's `specs/` cannot be listed, or `specs` is itself a link, a reader SHALL report the base's movement as unknown and SHALL NOT report a recorded file as removed. A `specs` that is a link SHALL NOT be walked, so no name under it is printed. One `DEPENDS INPUT NOT READ:` line SHALL name the directory, and `depends add` SHALL write nothing.
+
+#### Scenario: Failure — a specs directory that links out of the root
+
+- **GIVEN** `beta` whose record names `alpha`, and `alpha`'s `specs` replaced by a link to a directory outside the repository root that holds `x.md`
+- **WHEN** the check runs
+- **THEN** `alpha`'s movement is unknown, no `BASE MOVED:` line is printed, one `DEPENDS INPUT NOT READ:` line names `alpha`'s `specs`, and neither `x.md` nor the outside path appears in any line
+- **AND** `interlock depends add beta --on alpha --why "x" --again` exits 1 and writes nothing
+
+#### Scenario: Failure — a sub-directory that cannot be listed
+
+- **GIVEN** `beta` whose record names `alpha`, and `alpha`'s `specs/widgets` made unlistable
+- **WHEN** the check runs
+- **THEN** `alpha`'s movement is unknown and its recorded `specs/widgets/spec.md` is not reported as removed
+
+### Requirement: A check that could not finish SHALL be an error and SHALL say nothing about bases
+
+When the check fails in a way it did not foresee, or is given a change directory name that is not one plain name, it SHALL NOT throw. Its result SHALL hold one error coded `failed`, one `problems` entry with a fixed reason and one `DEPENDS INPUT NOT READ:` line, SHALL hold no `BUILDS ON: nothing declared` line, and the check SHALL exit non-zero. Every other surface SHALL print that one finding.
+
+#### Scenario: Failure — a failure the check did not foresee
+
+- **GIVEN** a check whose reads fail in a way it has no case for
+- **WHEN** its result is read
+- **THEN** `errors` holds one entry coded `failed`, `ok` is false, and `lines` holds one `DEPENDS INPUT NOT READ:` line and no `BUILDS ON: nothing declared` line
+- **AND** the readiness gate holds one blocker coded `DEPENDS_INPUT_UNREAD`, a ship start carries that line as its banner, and the card and the brief each say the check could not finish
+
+#### Scenario: Edge case — a change directory whose name is not plain
+
+- **GIVEN** a change directory whose name holds a space and a backtick
+- **WHEN** the readiness gate asks the check about it
+- **THEN** the result holds the error `failed` with a fixed reason saying the name is not one plain name, and the name appears in no line
+
+### Requirement: Under a `specs/` directory only a directory or a `.md` file SHALL be an input
+
+Under a `specs/` directory the check reads, a name that is neither a directory nor a `.md` file SHALL be skipped and SHALL NOT be a problem, whatever its name. A directory, or a link that is not a `.md` file, whose name is not plain SHALL be one problem, and so SHALL a `.md` file of a base whose name is not plain, since it cannot be hashed. In the change's own `specs/` only `<capability>/spec.md` is read, and another `.md` file SHALL NOT be a problem.
+
+#### Scenario: Edge case — an editor's backup beside a delta
+
+- **GIVEN** a change `gamma` with no record and only ADDED deltas, and files named `spec.md~` and `notes 1.png` beside its delta spec
+- **WHEN** `interlock depends check gamma --json` runs
+- **THEN** `problems` is empty and `lines` holds `BUILDS ON: nothing declared`
+- **AND** `interlock ready gamma` passes `depends.bases-built`
+
+#### Scenario: Failure — a spec file of a base that cannot be hashed
+
+- **GIVEN** `beta` whose record names `alpha`, and a file `spec copy.md` in `alpha`'s `specs/widgets/`
+- **WHEN** the check runs
+- **THEN** `problems` holds one entry naming `alpha`'s `specs`, and the file's name appears in no line
+
+### Requirement: `depends order` SHALL list a change whose tasks could not be read as not read
+
+When the task list of an active change cannot be read, `interlock depends order` SHALL still list it, with state `unread` and `tasks` null, printed as `state not read`. It SHALL print one `DEPENDS INPUT NOT READ:` line naming that change's `tasks.md`, SHALL list each change that builds on it as `waits for` it, and SHALL exit 0.
+
+#### Scenario: Failure — an unreadable task list in the order
+
+- **GIVEN** active changes `alpha`, whose `tasks.md` cannot be read, and `beta`, whose record names `alpha`
+- **WHEN** `interlock depends order` runs
+- **THEN** it lists `alpha` as `state not read` and `beta` as `waits for alpha`, prints one `DEPENDS INPUT NOT READ:` line naming `alpha`'s `tasks.md`, and exits 0
+
+### Requirement: The check's read caps SHALL be published limits
+
+The most bytes of a record and of one spec file the check reads SHALL be `LIMITS.maxDependsRecordBytes` and `LIMITS.maxDependsSpecBytes` in `lib/limits.mjs`, and `interlock limits` SHALL print each. A record over its cap SHALL read as unreadable, never as no bases, and a spec file over its cap SHALL be an input not read.
+
+#### Scenario: Happy path — both caps are printed
+
+- **GIVEN** this repository's CLI
+- **WHEN** `interlock limits` runs
+- **THEN** it prints one row for the record read cap and one for the spec read cap
+
+#### Scenario: Failure — a record over the cap
+
+- **GIVEN** `beta` whose `depends-on.json` is larger than the record cap
+- **WHEN** `interlock depends check beta` runs
+- **THEN** it prints `DEPENDS RECORD UNREADABLE:` and exits 1
+
+### Requirement: A write SHALL remove nothing outside the repository root
+
+`depends add` and `depends drop` SHALL remove a temporary file only after the write has established that the change directory resolves inside the repository root. A write refused because that directory links out of the root SHALL leave every file there as it was. One writer at a time is supported: a temporary file a second writer left beside the record MAY be removed by the first.
+
+#### Scenario: Failure — a changes directory that links out of the root
+
+- **GIVEN** `openspec/changes` replaced by a link to a directory outside the repository root, which holds a file named like a temporary record file
+- **WHEN** `interlock depends add beta --on alpha --why "x"` runs
+- **THEN** it exits 1 and writes nothing, and that file is still there
+
+#### Scenario: Happy path — a leftover inside the root is removed by the next write
+
+- **GIVEN** a temporary record file left beside `beta`'s record by an interrupted write
+- **WHEN** `interlock depends add beta --on alpha --why "x"` runs
+- **THEN** it exits 0 and no temporary file is left beside the record
