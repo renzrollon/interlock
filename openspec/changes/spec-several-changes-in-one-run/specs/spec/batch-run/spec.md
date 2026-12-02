@@ -8,7 +8,7 @@ Lets one `/interlock:spec` run write several changes from a checked plan, in the
 
 ### Requirement: A batch plan SHALL be one JSON file the session writes and `interlock batch check` verifies
 
-A batch plan SHALL be a JSON file holding `schema`, `title`, `source` and a non-empty `items` list, each item with a `change` name, a one-line `intent`, a `kind` of `feature` or `bug-fix`, and `after`, the list of changes it builds on. `interlock batch check <plan>` SHALL exit 0 and print the landing order when the plan holds, SHALL exit 1 naming each problem when it does not, and SHALL write nothing.
+A batch plan SHALL be a JSON file holding `schema`, `title`, `source` and a non-empty `items` list, each item with a `change` name, a one-line `intent`, a `kind` of `feature` or `bug-fix`, and `after`, the list of changes it builds on. `interlock batch check <plan>` SHALL exit 0 and print the landing order when the plan holds, SHALL exit 1 naming each problem when it does not, and SHALL write nothing. The `check`, `status` and `note` verbs SHALL be held in `lib/batch-cli.mjs`.
 
 #### Scenario: Happy path — three items are checked and ordered
 
@@ -113,7 +113,7 @@ The cap SHALL be `maxBatchChanges`, published by `interlock limits` and read by 
 
 ### Requirement: `interlock batch status` SHALL derive each item's state from the repository and store none
 
-`interlock batch status <plan>` SHALL report each item as `planned` (no change directory), `writing` (a directory `interlock validate` would not call ready), `written` (ready, not wide, no gate reading), `wide`, `clean` or `blocked` (the reading of the newest artifact-gate findings file for that change), `unread`, `deferred`, or `landed` (the name is an archived change). It SHALL compute these at the time of the read and SHALL write no file.
+`interlock batch status <plan>` SHALL report each item as `planned` (no change directory), `writing` (a directory `interlock validate` would not call ready), `written` (ready, not wide, no gate reading), `wide`, `clean` or `blocked` (the reading of the change's newest artifact-gate findings file in `lib/gate-reading.mjs`, shared with the checkpoint card), `unread`, `deferred`, or `landed` (the name is an archived change). It SHALL compute these at the time of the read and SHALL write no file.
 
 #### Scenario: Happy path — one plan reads differently as the run goes on
 
