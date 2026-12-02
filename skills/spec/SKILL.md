@@ -3,7 +3,7 @@ name: spec
 description: Take a rough intent to a reviewed, implementation-ready OpenSpec change — explore first, generate proposal, design, tasks and delta specs via the OpenSpec CLI, then gate them through an artifact review. Stops at the human checkpoint, having written nothing but specs. Use when starting a new feature, refactor, or bug fix.
 license: MIT
 compatibility: Requires the openspec CLI. Node.js >= 18 for the bundled interlock and interlock-graph CLIs.
-argument-hint: "[what you want to build] [--no-explore] [--brief <path>] [--continue] [--force-checkpoint] [--tdd] [--no-tdd] [--strict] [--lean] [--lens <a,b>]"
+argument-hint: "[what you want to build] [--no-explore] [--brief <path>] [--continue] [--force-checkpoint] [--batch <plan or epic>] [--tdd] [--no-tdd] [--strict] [--lean] [--lens <a,b>]"
 allowed-tools: Bash(openspec *) Bash(interlock *) Bash(interlock-graph *) Read Write Glob Grep AskUserQuestion
 metadata:
   type: planning
@@ -17,7 +17,7 @@ metadata:
 
 Turn an intent into a reviewed change that is ready to implement — and then **stop**.
 
-This skill writes specifications. It does not write code. By default it does not run `/interlock:ship` either: the gap between this skill and that one is the deliberate human checkpoint, because a spec is the cheapest place to catch a wrong idea, so that is where a person looks. `--continue` is an opt-in that trades that read for speed on changes a machine can prove are narrow — if passed, Read `${CLAUDE_SKILL_DIR}/continuity.md`. Without the flag, nothing here bridges the gap.
+This skill writes specifications. It does not write code. By default it does not run `/interlock:ship` either: the gap between this skill and that one is the deliberate human checkpoint, because a spec is the cheapest place to catch a wrong idea, so that is where a person looks. `--continue` is an opt-in that trades that read for speed on changes a machine can prove are narrow — if passed, Read `${CLAUDE_SKILL_DIR}/continuity.md`. Without the flag, nothing here bridges the gap. `--batch` writes several changes from one checked plan in one run, and never ships: if passed, Read `${CLAUDE_SKILL_DIR}/batch.md` and follow it.
 
 **This skill composes stock OpenSpec rather than replacing it.** Artifact scaffolding, ordering, templates and validation all come from the `openspec` CLI, which is the stable contract. What this adds is the discipline around it: evidence gates, explore handoff, invariant sweeps, a decision ledger, and a review before anyone writes code.
 
@@ -29,6 +29,7 @@ This skill writes specifications. It does not write code. By default it does not
 | `--no-tdd` | Force standard implementation-first shape; no leading red section. Never relaxes a bug fix's repro-first task |
 | `--continue` | Advanced. After a clean artifact review, Read `${CLAUDE_SKILL_DIR}/continuity.md` — ask `interlock ready` whether the checkpoint may be skipped, and ship if it says yes |
 | `--continue --force-checkpoint` | Opt back out mid-flight. Always stops at the checkpoint, whatever readiness would have said |
+| `--batch <plan or epic>` | Advanced. Write several changes in landing order from one checked plan, one gate each and one hand-off. Read `${CLAUDE_SKILL_DIR}/batch.md`; a plan file given here is resumed. Never ships, so `--continue` is ignored |
 | `--strict` | Pass to the artifact gate: one independent reviewer, routed by role, reads the artifacts in place of the session. The gate already reads at that depth for this skill; the flag makes it explicit |
 | `--lean` | Pass to the artifact gate: the session reads the artifacts itself and spawns nothing |
 | `--lens <a,b>` | Pass to the artifact gate: name the review lenses in place of the detected ones |
@@ -102,16 +103,18 @@ Prefer a durable handoff over re-deriving discovery from chat. See `${CLAUDE_PLU
 
 1. `--brief <path>` given → read that file, skip matching.
 2. Otherwise: `ls -t .claude/handoff/explore-*.md 2>/dev/null | head -5`
-3. Pick the newest brief whose `## Meta` topic, slug, or `suggested_change_name` overlaps the request (or the newest one if only a single recent brief exists and the topic is vague).
+3. Pick the newest brief whose `## Meta` topic, slug, or `suggested_change_name` overlaps the request (or the newest one if only a single recent brief exists and the topic is vague). A brief whose `batch_plan` is not `none` is one item's brief of a batch: match it only when the request names its `suggested_change_name`, never as the newest one, and when every brief listed is a batch's, list again with a longer `head` before deciding that none matches.
 4. **Read the matched brief first.** Prefer its recommendations over re-exploring; reopen code only for gaps or contradictions.
 5. From `## Pending Clarifications`, ask only what genuinely blocks a correct proposal. Skip anything already covered by `## Assumptions Made` that the user does not contest.
 6. If `suggested_change_name` is set and the user gave no name, use it.
 
 No matching brief is fine — but if none exists and `--no-explore` was not passed, **run `/interlock:explore --autonomous` now** and require a decision-oriented brief: conclusions, a recommended direction, options with a winner, assumptions, pending clarifications, and only cited `file:line` spans. Do not ask for an inventory of every file touched. Use the brief it writes. A spec built on unexplored ground is the most expensive kind to get wrong.
 
+`--batch` writes an epic's changes in one run, each from its own brief by path, and loads this skill one time. Never infer the flag: without it this skill writes one change and starts no batch, whatever the request names.
+
 Spec spawns nothing itself. The only workers on this path are explore's investigators and the artifact gate's reviewer, and each is routed by role: explore reads `interlock routing explore-investigator` and the gate reads `interlock routing artifact-reviewer`, and each passes what it prints. The cost policy is read from the CLI, never from this skill, so do not name a model or an effort level when you hand off to explore.
 
-**One change or an epic.** Decide the width before writing. A request that spans many subsystems, or one whose brief reads "cover everything", does not converge at the artifact gate, because a reader of a change that size always finds more. Split it into an epic of briefs, each brief one change with its own gate, and say the split at the checkpoint. Section 4 then measures it: `interlock validate` reports the width once the delta specs exist, and a wide change stops there.
+**One change or an epic.** Decide the width before writing. A request that spans many subsystems, or one whose brief reads "cover everything", does not converge at the artifact gate, because a reader of a change that size always finds more. Split it into an epic of briefs, each brief one change with its own gate, and say the split at the checkpoint, where `/interlock:spec --batch` is how the owner has the split written in one run. Section 4 then measures it: `interlock validate` reports the width once the delta specs exist, and a wide change stops there.
 
 ### 1c. Check the ground is current
 
@@ -167,6 +170,7 @@ Filter each ready artifact independently; do not dump the full instructions resp
 
 - **Invariant sweep.** If the change touches a shared or derived value, `tasks.md` must include a task per consumer. Use `interlock-graph consumers <symbol>` for the structural pass, then grep for string-keyed readers. See `${CLAUDE_PLUGIN_ROOT}/shared/INVARIANT-SWEEP.md`.
 - **Pinned versions.** If the design names a dependency without a version, ask for it. **Do not gap-fill a version number** — a plausible-looking wrong pin is worse than an open question.
+- **A change that builds on an unarchived change.** If a delta or the design leans on a requirement, a file or a decision that exists only in another active change, declare it before writing deltas, one command at a time: `interlock depends add "<name>" --on "<base>" --why "<one line>"`. Against a requirement that lives only in that base, write new requirements under `## ADDED`, each with a name of its own; never ADD a requirement name the base adds. A `## MODIFIED` of it needs the base declared, and copies every scenario title from the base's delta. Never pass `--again` without re-reading the change that builds on the base: when the verb refuses because the base moved, re-read this change against the base, then run the same line with `--again`. On any other non-zero exit, print its first line verbatim, write a `needs_human` ledger row naming the base, and write no delta that leans on that base. If the verb answers `Unknown command`, print `DEPENDS: not reported by this CLI`, state the base in `proposal.md`, and go on.
 - **Genuine ambiguity.** Ask when it blocks a correct proposal. Otherwise take a reasonable default to keep momentum. Either way, write the row — see below.
 - **Advisor tool.** This session may have Claude Code's advisor tool because the user turned it on; this skill asks for no call to it. Never run `/advisor` or edit `advisorModel`: whether it is on, and what it spends, is the user's choice. If the session does consult it, its advice is guidance, not evidence: where it conflicts with what the code or the artifacts show, write a ledger row instead of settling it in prose. A call that fails is said at the hand-off and never retried, and the spec continues. The tool being absent is not an error either; §6 says so.
 - **MODIFIED keeps every scenario.** A `## MODIFIED` requirement copies every `#### Scenario:` title its living spec holds, each scenario title verbatim. To drop or rename one, use `## REMOVED` and add the requirement back under `## ADDED`, because archive refuses a MODIFIED block that omits a living scenario.
@@ -246,6 +250,17 @@ interlock validate "<name>" --json
 
 `openspec validate "<name>"` checks this change's delta structure and every MODIFIED block against its living spec; a bare `openspec validate` names no target and checks nothing. `interlock validate` checks the flow's own preconditions — all three artifacts present and non-empty, `tasks.md` actually containing checkbox tasks — and exits non-zero when the change is not implementable. Fix anything it reports before continuing. In the JSON, `ready` is the verdict and `problems` is the list to fix; an output carrying `error` and `candidates` instead of `ready` means the name did not resolve.
 
+```bash
+interlock depends check "<name>" --json
+```
+
+- Run it as a command of its own, never in the same call as the validate lines. Print each entry of `lines` verbatim.
+- An output carrying `error` and `candidates` means the name did not resolve.
+- An `undeclared` entry: declare that base, or correct the delta. A ledger row does not clear it.
+- A non-zero exit with `errors`: drop an edge only when this run declared it by mistake, declare the right base when there is one, then run the check one more time. In every other case, and when the second check also fails, write a `needs_human` ledger row, print the lines, and stop at the checkpoint without the artifact review, as a wide change stops.
+- `Unknown command`: print `DEPENDS: not reported by this CLI` and continue.
+- Any other non-zero exit, or an output that is not one JSON object: print its first line, write a `needs_human` ledger row, and stop at the checkpoint without the artifact review.
+
 **Width.** Read `width.wide` from the validate JSON.
 
 - `width.wide` true: print the `CHANGE WIDE:` line(s) from the validate output verbatim, run no `/interlock:review-artifacts`, write no `interlock autonomy` line, and stop at the checkpoint (section 6) with an epic of briefs: group the delta spec capabilities from the printed list into briefs, each brief one change with its own gate, naming only capabilities from that list.
@@ -286,6 +301,7 @@ This is where the default run ends. Close with:
 - Assumptions made and any pending clarifications
 - Task count, and the wave shape if it is obvious
 - The task shape, and — **when it is TDD** — that ship will run section 1's failing tests first and skip that wave's check, so nobody is told whether the suite was genuinely red. Ask the reviewer to confirm the leading tests actually fail against the current code; a test that passes before the implementation exists pins nothing.
+- What the change builds on: each `BUILDS ON:` line of the check, or `builds on nothing`. After either stop of section 4, say that the check's lines replace the artifact review and no gate ran.
 - Anything the artifact review flagged below blocker severity. When the change was wide, the `CHANGE WIDE:` line and the epic of briefs split replace the review: no gate ran.
 - The advisor tool: whether it was available to this session, or `not available in this session`, and the consults the session made, by its own account. The spec meter's advisor line is the record of that count.
 - Compound notes: how many `rows` matched, with `omitted` and `unreadable` when not 0, or the `note match` line's first output line when it failed

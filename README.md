@@ -164,6 +164,7 @@ Two commands take a change to a tested commit, and you read the spec between the
 | `ship --solo` · `ship --waves` | Forces the plan shape the classifier would otherwise choose |
 | `ship --tdd` | Runs the change's failing-test section first |
 | `spec --continue` | Skips the checkpoint when the readiness gate passes. [Continuity](docs/05-continuity.md) says what that cannot catch |
+| `spec --batch` | Writes several changes from one checked plan, in the order they build on each other, one gate each, and stops at the checkpoint. It never ships |
 
 **Commands you can run any time, on their own**
 
@@ -328,7 +329,7 @@ Interlock makes no network request of its own and reads no credential. The plugi
 The plugin puts all four on Claude Code's `PATH`, and `openspec` too when it provisioned it. To put the four on yours:
 
 ```bash
-npm install --location=global @renzrollon/interlock@1.22.0
+npm install --location=global @renzrollon/interlock@1.23.0
 ```
 
 The reference and every environment variable are in [07 — CLI and configuration](docs/07-cli-and-configuration.md).
