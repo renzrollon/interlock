@@ -301,6 +301,30 @@ The `interlock` your shell found is not the release the plugin is. `interlock ru
 
 **`DEPENDS INPUT NOT READ: <path> (<reason>)`** means something the check needed could not be read: the record of a change this one reaches through its bases, a delta spec, a base's `tasks.md` (the base then reads `state not read`, never `open`), or the check itself, which could not finish. What it would have said is not established, so `interlock ready` blocks on it. Fix the input named, then run the `interlock depends check` line the banner ends with. The run goes on.
 
+### The batch stops: `BATCH PLAN INVALID`, `BATCH OVER CAP`, `BATCH STATE UNAVAILABLE`, `BRIEF MISSING` and `BATCH NEVER SHIPS`
+
+These are lines of `/interlock:spec --batch`, which writes several changes in one run (see [07](./07-cli-and-configuration.md#several-changes-in-one-spec-run-interlock-batch)). None of them is a ship halt.
+
+**`BATCH PLAN INVALID: <problems>`** is `interlock batch check` refusing the plan, so nothing is written. Fix what it names, then run the check again. A plan that is outside the repository, is a link, or is longer than the published read cap is refused the same way by every verb.
+
+**`BATCH: not available in this CLI`** means the `interlock` on `PATH` is older than the skill and has no `batch` verb. Nothing is written. `interlock doctor` names the copy the shell found in its `cli-version` row.
+
+**`BATCH RESUMED: <n> item(s) taken as this plan's own — <names>`** is not a stop. A resumed plan accepts changes that already exist, and this line says which it accepted: an active change, an archived one, or a name with a findings file. If one of them is not this batch's, stop the run; `interlock batch check <plan>` without `--resume` is the check that refuses it.
+
+**`BATCH OVER CAP: <n> item(s) past the cap of <cap> — <names> — deferred; put them in a new plan`** means the plan listed more changes than a run may write. The items within the limit are written; the rest are read as deferred and are not explored. Put them in a new plan. The limit is the one `interlock limits` lists.
+
+**`BATCH STATE UNAVAILABLE: <line>`** means `batch status` or `batch note` exited non-zero inside the loop. The run stops writing and goes to the hand-off with what exists. The line is the first problem `status` named, or the `BATCH NOTE REFUSED:` line of the note. Fix the plan (`interlock batch check <plan> --resume` names every problem), and run the batch again with the plan file, which is a resume.
+
+**`BATCH NOTE REFUSED: <problem>`** is `interlock batch note` changing nothing: a change the plan does not name, a brief that is not a file inside the repository or that another item already holds, an empty reason, a credit for a batch that is not all clean or is already credited. The plan is byte-identical. In the loop it ends the run with `BATCH STATE UNAVAILABLE:`; after the loop a refused credit is printed and the autonomy line is not run.
+
+**`BRIEF MISSING: <change>`** means the item has no explore brief it can read, so it is written from the plan's intent and source. The card's row says `no brief`, or `brief not found` or `brief outside the repository` when a recorded one is no longer a file there. It goes on.
+
+**A `deferred` row** on the batch card is an item the run did not write, and the row ends with what clears it: settle the base it names and run the batch again with the same plan; put an item past the cap in a new plan; or, for a deferral the run noted (`no progress`, `depends refused`, `new change failed`, `not valid`, `stopped before its gate`, `gate wrote no findings file`, a missing log or reproduction), the `interlock batch note <plan> <change> --clear` line the row prints. The detail of a noted deferral is in the item's own block of the run's output.
+
+**An `unread` row** is an item one of whose inputs could not be read: the change directory, its ledger, its findings file, `.claude/metrics/` or the archive. The reason names the path and the error's code. It is never written over, never gated again and never counted clean; fix the input and run the batch again with the same plan.
+
+**`BATCH NEVER SHIPS: --continue ignored`** means `--continue` was given with `--batch`. A ship launch ends a spec run and several changes cannot be handed over at once, so the run goes on and stops at the checkpoint. Ship each change on its own, bases first.
+
 ### `CLOSE ALREADY RECORDED`, `ORIGINAL CLOSE UNAVAILABLE` and `STAGE MARKER CLEARED`
 
 A run closes once. When a driver calls `interlock run close` on a run that already closed, which it does when it obeys the refusal of some other call against that finished run, the CLI writes nothing: no second receipt, no second outcome row, no second terminal event, and the original halt reason stays. It prints the close it kept in `.claude/ship/last-close.json`, with that close's own exit code, and the run stays as it was. A run an earlier release halted and closed counts as closed too, although that release recorded no close time.

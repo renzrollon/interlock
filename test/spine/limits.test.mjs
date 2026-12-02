@@ -1112,3 +1112,24 @@ test('formatLimits prints the five review depth rows', () => {
     assert.match(text, new RegExp(`^ *review depth: ${depth} skeptics\\s+${REVIEW_DEPTH[depth].skeptics}$`, 'm'))
   }
 })
+
+// --- the spec batch caps (spec: spec/batch-run; PR #50 review, M23 and M15) -----
+//
+// docs/07 and skills/spec/batch.md send the reader to `interlock limits` for the
+// number of changes one plan may write, so the row is pinned here: with it deleted
+// from `formatLimits`, nothing else failed. The values are not pinned: the first is
+// the owner's (ledger D1).
+
+test('the spec batch caps are positive integers in LIMITS, printed by interlock limits, and emitted by --json', () => {
+  const rows = { maxBatchChanges: 'spec batch: changes per run \\(max\\)', maxBatchPlanBytes: 'spec batch: plan read cap \\(bytes\\)' }
+  const text = formatLimits()
+  for (const [cap, label] of Object.entries(rows)) {
+    assert.ok(cap in LIMITS, `LIMITS.${cap} is not published`)
+    assert.ok(Number.isInteger(LIMITS[cap]) && LIMITS[cap] > 0, `${cap} must be a positive integer`)
+    assert.match(text, new RegExp(`^\\s+${label}\\s+${LIMITS[cap]}\\s*$`, 'm'), `interlock limits does not print the ${cap} row carrying the cap`)
+  }
+  const run = spawnSync(process.execPath, [join(ROOT, 'cli', 'interlock'), 'limits', '--json'], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  const payload = JSON.parse(run.stdout)
+  for (const cap of Object.keys(rows)) assert.equal(payload.limits[cap], LIMITS[cap], `limits --json does not carry ${cap}`)
+})

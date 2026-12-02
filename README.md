@@ -164,6 +164,7 @@ Two commands take a change to a tested commit, and you read the spec between the
 | `ship --solo` · `ship --waves` | Forces the plan shape the classifier would otherwise choose |
 | `ship --tdd` | Runs the change's failing-test section first |
 | `spec --continue` | Skips the checkpoint when the readiness gate passes. [Continuity](docs/05-continuity.md) says what that cannot catch |
+| `spec --batch` | Writes several changes from one checked plan, in the order they build on each other, one gate each, and stops at the checkpoint. It never ships |
 
 **Commands you can run any time, on their own**
 

@@ -4120,3 +4120,312 @@ test('settle skill: the suggest summary line is fenced with its unavailable rule
   assert.ok(text.includes('```bash\ninterlock review-policy suggest --summary\n```'), 'the suggest line is not fenced')
   assert.ok(text.indexOf('interlock drift --changed <files> --json') < text.indexOf('interlock review-policy suggest --summary'), 'the suggest line does not follow the drift line')
 })
+
+// ---------------------------------------------------------------------------
+// spec-several-changes-in-one-run (spec/batch-run, design §16): the batch procedure
+// is prose in skills/spec/batch.md. The loop is model behaviour and nothing but these
+// tokens would notice if an instruction went missing, so each one the delta spec's
+// scenarios name is pinned here, in tokens and never in sentences (D25).
+// ---------------------------------------------------------------------------
+
+const BATCH_FILE = join(SKILLS_DIR, 'spec', 'batch.md')
+const batchText = () => readFileSync(BATCH_FILE, 'utf8')
+const batchSection = n => sectionOfSkill(batchText(), new RegExp(`^## ${n}\\. .*$`, 'm'))
+
+/** Every fenced block of a markdown text, as its non-empty lines. */
+function fencedBlocks(text) {
+  const blocks = []
+  let current = null
+  for (const line of text.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      if (current) blocks.push(current)
+      current = current ? null : []
+      continue
+    }
+    if (current && line.trim()) current.push(line.trim())
+  }
+  return blocks
+}
+
+/** Problems with a number written as a cap: a digit right after a cap word or right before `changes` or `items`. */
+function capNumberProblems(text) {
+  const out = []
+  for (const m of text.matchAll(/\b(?:caps?|at most|up to|more than)\W{0,4}(?:of |is )?\d+/gi)) out.push(m[0])
+  for (const m of text.matchAll(/\d+\s+(?:changes|items)\b/gi)) out.push(m[0])
+  return out
+}
+
+test('batch: the spec skill publishes --batch in its hint, its table, a pointer and its section 1b', () => {
+  const text = skillText('spec')
+  const hint = /^argument-hint:.*$/m.exec(text)
+  assert.ok(hint && hint[0].includes('--batch'), 'the argument-hint must offer --batch')
+  assert.match(text, /^\|\s*`--batch\b/m, 'the flag table must carry a row for --batch')
+  assert.ok(text.includes('${CLAUDE_SKILL_DIR}/batch.md'), 'SKILL.md must say to Read ${CLAUDE_SKILL_DIR}/batch.md')
+  assert.ok(existsSync(BATCH_FILE), 'skills/spec/batch.md must exist for that reference to resolve')
+  const section = sectionOfSkill(text, /^### 1b\. /m)
+  assertRoutingTokens(section, ['`--batch`', 'in one run'], 'skills/spec/SKILL.md §1b')
+  // The procedure's plan path is spelled in batch.md only (design §2): SKILL.md names none.
+  assert.ok(!/batch-<slug>|\.claude\/handoff\/batch/.test(text), 'SKILL.md must not spell the plan path')
+})
+
+test('batch: the plan section checks the plan first, prints the lines, and stops on a plan it cannot fix', () => {
+  const section = batchSection(1)
+  assertRoutingTokens(
+    section,
+    ['interlock batch check', '--resume', '`lines`', '`problems`', 'BATCH PLAN INVALID:', 'BATCH: not available in this CLI', 'BATCH OVER CAP:', 'interlock limits', 'BATCH PLAN:', 'one more time'],
+    'skills/spec/batch.md §1'
+  )
+  assert.ok(section.includes('```bash\ninterlock batch check <plan> --json\n```'), 'the check line must be alone in its fence')
+  assert.ok(section.includes('```bash\ninterlock batch check <plan> --resume --json\n```'), 'the resumed check line must be alone in its fence')
+  assert.ok(section.indexOf('interlock batch check') < section.indexOf('BATCH PLAN INVALID:'), 'the check comes before the stop')
+})
+
+test('batch: the exploration runs one time, records each brief by path, and an item with none is written from the plan', () => {
+  const section = batchSection(2)
+  assertRoutingTokens(
+    section,
+    [
+      '/interlock:explore --autonomous',
+      'at most one time per sitting',
+      'interlock batch note <plan> <change> --brief <path>',
+      'one command at a time',
+      'suggested_change_name',
+      'batch_plan',
+      'BRIEF MISSING:',
+      '`intent`',
+      'run no second exploration',
+      'by its age'
+    ],
+    'skills/spec/batch.md §2'
+  )
+  assert.match(section, /`planned`/, 'only a planned item without a brief is explored')
+  assert.ok(section.includes('`writing` or `written`'), 'a started item is not explored on a resume')
+})
+
+test('batch: the loop is driven by status, enters the skill where each state stands, asks nothing and loads the skill one time', () => {
+  const text = batchText()
+  const section = batchSection(3)
+  assertRoutingTokens(
+    section,
+    [
+      'interlock batch status',
+      '`next`',
+      '`planned`',
+      '`writing`',
+      '`written`',
+      'interlock depends add',
+      'one command at a time',
+      'already recorded',
+      'openspec status --change',
+      'run no `openspec new change`',
+      'decisions.md',
+      '`openspec validate`',
+      '`interlock validate`',
+      'write no other artifact',
+      'needs_human',
+      'no version',
+      '`--tdd` and `--no-tdd`',
+      'BATCH STATE UNAVAILABLE:',
+      '--defer',
+      'no progress',
+      'gate wrote no findings file',
+      'compaction'
+    ],
+    'skills/spec/batch.md §3'
+  )
+  assert.ok(section.includes('```bash\ninterlock batch status <plan> --json\n```'), 'the status line must be alone in its fence')
+  // The skill is loaded one time, and a compaction re-enters the loop without a check.
+  assertRoutingTokens(text, ['not invoke', 'Read both files again', 'Write no plan', 'run no `interlock batch check`', 'is still a resume or a first sitting'], 'skills/spec/batch.md compaction')
+  assert.ok(!text.includes('AskUserQuestion'), 'batch.md must not ask the user a question')
+})
+
+test('batch: each item is written under the skill\'s rules with one gate, and prints its own lines', () => {
+  const section = batchSection(4)
+  assertRoutingTokens(
+    section,
+    [
+      'interlock depends add',
+      'one command at a time',
+      '--defer',
+      're-gate nothing',
+      'reproduction',
+      'BRIEF MISSING:',
+      'CHANGE WIDE:',
+      'findings file',
+      'no autonomy line',
+      'compound-note counts',
+      '`omitted`',
+      '`unreadable`'
+    ],
+    'skills/spec/batch.md §4'
+  )
+  assert.ok(batchText().includes('gate wrote no findings file'), 'the no-findings-file reason must be spelled')
+})
+
+test('batch: the autonomy lines record each gate in the loop, then credit one time after a recorded fact, never on a resume', () => {
+  const text = batchText()
+  const loop = batchSection(4)
+  const end = batchSection(5)
+  assert.ok(loop.includes('interlock autonomy record review-artifacts --blockers <n>'), 'the loop records each gate')
+  assert.ok(loop.includes('autonomyOutcome.blockers'), 'the count comes from the gate, not from prose')
+  assert.ok(!loop.includes('interlock autonomy clean'), 'no credit line inside the loop')
+  const note = end.indexOf('interlock batch note <plan> --credit')
+  const clean = end.indexOf('interlock autonomy clean explore spec')
+  assert.ok(note > -1 && clean > note, 'the credit note comes before interlock autonomy clean explore spec')
+  assertRoutingTokens(end, ['--credit', 'one command at a time', 'Only when it exits 0', 'run no `interlock autonomy clean` line', 'A resumed sitting runs neither line'], 'skills/spec/batch.md §5')
+  assert.ok(!text.includes('interlock autonomy clean review-artifacts explore spec'), 'a batch never credits the gate path with the other two')
+})
+
+test('batch: the hand-off prints the card, the policy, the marks and GOAL MET in that order, one time', () => {
+  const text = batchText()
+  const section = batchSection(6)
+  const card = section.indexOf('interlock batch status <plan>')
+  const policy = section.indexOf('interlock review-policy suggest --summary')
+  const mark = section.indexOf('interlock notify checkpoint')
+  const goal = section.indexOf('GOAL MET: interlock spec stopped at the checkpoint.')
+  assert.ok(card > -1 && policy > card && mark > policy && goal > mark, 'the closing lines are out of order')
+  assert.equal(text.split('GOAL MET').length - 1, 1, 'GOAL MET appears one time in batch.md')
+  assert.equal(text.split('interlock notify checkpoint').length - 1, 1, 'the checkpoint mark is spelled in the hand-off only')
+  assert.ok(text.indexOf('interlock notify checkpoint') > text.indexOf('## 6. The hand-off'), 'no checkpoint mark inside the loop')
+  assert.ok(section.includes('REVIEW POLICY SUGGEST UNAVAILABLE:'), 'the policy line says when it is unavailable')
+  assert.ok(section.includes('one command at a time'), 'the marks run one command at a time')
+})
+
+test('batch: --continue is ignored out loud, and the file launches no ship run and asks nothing', () => {
+  const text = batchText()
+  assert.ok(text.includes('BATCH NEVER SHIPS: --continue ignored'), 'the ignored --continue line must be spelled')
+  assert.ok(!text.includes('interlock ready'), 'batch.md must hold no interlock ready line')
+  assert.ok(!text.includes('Workflow('), 'batch.md must hold no Workflow( call')
+  assert.ok(!text.includes('AskUserQuestion'), 'batch.md must hold no AskUserQuestion')
+  assert.ok(!text.includes('interlock autonomy clean review-artifacts explore spec'))
+})
+
+test('batch: every JSON-printing batch line is the only line of its fence, and no batch note is chained', () => {
+  const blocks = fencedBlocks(batchText())
+  const jsonLines = blocks.filter(b => b.some(l => /^interlock /.test(l) && l.includes('--json')))
+  assert.ok(jsonLines.length >= 3, `only ${jsonLines.length} fences hold a --json line`)
+  for (const block of jsonLines) assert.equal(block.length, 1, `a --json line shares its fence: ${block.join(' | ')}`)
+  for (const block of blocks) {
+    if (!block.some(l => l.startsWith('interlock batch note'))) continue
+    assert.equal(block.length, 1, `a batch note shares its fence: ${block.join(' | ')}`)
+    assert.ok(!/&&|;|\|/.test(block[0].replace(/"[^"]*"/g, '')), `a batch note is chained: ${block[0]}`)
+  }
+  // Each section that runs a note says so: the plan is rewritten whole, with no lock (D27).
+  for (const n of [2, 3, 4, 5]) assert.ok(batchSection(n).includes('one command at a time'), `§${n} must say one command at a time`)
+})
+
+test('batch: the file restates no cap as a number', () => {
+  assert.deepEqual(capNumberProblems(batchText()), [], 'batch.md must read the cap from interlock limits, never spell it')
+  // The pin finds a number written as a cap, and lets a section number through.
+  for (const bad of ['at most 5 changes', 'a cap of 5', 'up to 4 of the plan', 'more than 6', 'the 5 items']) {
+    assert.ok(capNumberProblems(bad).length > 0, `the pin missed: ${bad}`)
+  }
+  for (const good of ['go to section 5.', 'sections 2 to 5', 'up to section 5', 'past the cap, read it from interlock limits']) {
+    assert.deepEqual(capNumberProblems(good), [], `the pin flagged: ${good}`)
+  }
+})
+
+test('batch: explore, the brief contract and dispatch each carry the batch-plan routing', () => {
+  const explore = readFileSync(join(ROOT, 'skills', 'explore', 'SKILL.md'), 'utf8')
+  // spec/batch-run, "The explore skill and the brief contract SHALL describe a batch's
+  // briefs": both files carry the token `one brief per item`. The brief contract's pin
+  // read `one brief per planned item`, which the requirement never named (settle
+  // conformance row C51; PR #50 review, M10).
+  assertRoutingTokens(explore, ['batch plan', 'interlock.spec-batch/1', 'one brief per item', 'one shared stamp', 'suggested_change_name', 'batch_plan'], 'skills/explore/SKILL.md')
+  const brief = readFileSync(join(ROOT, 'shared', 'EXPLORE-BRIEF.md'), 'utf8')
+  assertRoutingTokens(brief, ['- batch_plan: <path or none>', '## Batch plan briefs', 'batch plan', 'one brief per item', 'suggested_change_name', 'related_change'], 'shared/EXPLORE-BRIEF.md')
+  const dispatch = readFileSync(join(ROOT, 'skills', 'dispatch', 'SKILL.md'), 'utf8')
+  assertRoutingTokens(dispatch, ['/interlock:spec --batch', 'landing order'], 'skills/dispatch/SKILL.md')
+})
+
+// ---------------------------------------------------------------------------
+// PR #50 review (comment 7342592655) and blast radius (7342638605): one token per
+// instruction. M10 deleted six instructions of batch.md and reworded explore's rule
+// with this file green, because each pinned token also sat on another line of its
+// section. Every token below occurs one time in the text it is read from, so
+// deleting its instruction fails here, and two table rows are matched by row.
+// ---------------------------------------------------------------------------
+
+const occurrences = (text, token) => text.split(token).length - 1
+
+/** Assert each token is in the text exactly one time, so no other line can stand in for its instruction. */
+function assertOnce(text, tokens, where) {
+  for (const token of tokens) assert.equal(occurrences(text, token), 1, `${where}: "${token}" must occur one time, found ${occurrences(text, token)}`)
+}
+
+/** The table row of a section that holds `token`. */
+const rowWith = (section, token) => section.split('\n').find(l => l.trim().startsWith('|') && l.includes(token)) || ''
+
+test('batch (M10): each instruction that was deletable is held by a token of its own', () => {
+  assertOnce(
+    batchText(),
+    ['A wide item', 'gets no gate', 'cannot be made to validate', 'question about an existing change', 'this sitting is a **resume**', 'Never fix a blocker'],
+    'skills/spec/batch.md'
+  )
+  const loop = batchSection(3)
+  const refused = rowWith(loop, '`interlock depends add` refuses')
+  assertRoutingTokens(refused, ['--defer', '`depends refused`', '`BASE MOVED:` aside'], 'the depends-add failure row')
+  const invalid = rowWith(loop, 'cannot be made to validate')
+  assertRoutingTokens(invalid, ['--defer', '`not valid`', 'first entry of `problems`'], 'the cannot-validate failure row')
+  assertOnce(readFileSync(join(ROOT, 'skills', 'explore', 'SKILL.md'), 'utf8'), ['one brief per item'], 'skills/explore/SKILL.md')
+  assertOnce(readFileSync(join(ROOT, 'shared', 'EXPLORE-BRIEF.md'), 'utf8'), ['one brief per item'], 'shared/EXPLORE-BRIEF.md')
+})
+
+test('batch (M5, M6): no progress counts attempts, and a moved base is re-read, not deferred', () => {
+  const loop = batchSection(3)
+  assertOnce(batchText(), ['just worked on in section 4', 'Attempts are counted, not reads', '**`BASE MOVED:` is not a failing step.**'], 'skills/spec/batch.md')
+  assertRoutingTokens(loop, ['the read of section 2', 'first read after a compaction', '`--again`', 're-read the item against the base'], 'skills/spec/batch.md §3')
+  assert.ok(batchSection(4).includes('other than `BASE MOVED:`'), '§4 must not call a moved base a failing step')
+})
+
+test('batch (M7, M8): a reason is a fixed phrase, and each failing step names the field that holds its cause', () => {
+  const loop = batchSection(3)
+  assertOnce(batchText(), ['typed as written', 'Never put tool output'], 'skills/spec/batch.md')
+  const phrases = ['`depends refused`', '`new change failed`', '`not valid`', '`stopped before its gate`', '`gate wrote no findings file`', '`no progress`']
+  assertRoutingTokens(loop, phrases, 'skills/spec/batch.md §3 reasons')
+  assertRoutingTokens(batchSection(4), ['`no log`', '`no reproduction`', '`no log and no reproduction`'], 'skills/spec/batch.md §4 reasons')
+  assertRoutingTokens(rowWith(loop, '`interlock batch status` exits non-zero'), ['BATCH STATE UNAVAILABLE:', 'first entry of `problems`'], 'the status failure row')
+  assertRoutingTokens(rowWith(loop, '`interlock batch note` exits non-zero'), ['BATCH STATE UNAVAILABLE:', '`BATCH NOTE REFUSED:`'], 'the note failure row')
+  assertRoutingTokens(rowWith(loop, '`openspec new change` fails'), ['`new change failed`', '`Error:`'], 'the new-change failure row')
+  assertRoutingTokens(rowWith(loop, 'stops the item before its gate'), ['`stopped before its gate`', '`errors[].message`'], 'the stopped-before-its-gate row')
+  // No `--defer` line of the file carries anything but the placeholder: no step pastes output into it.
+  assert.ok(!/first line as the reason|first problem as the reason/.test(batchText()), 'no step may pass tool output as the reason')
+})
+
+test('batch (M9): the epic, the plan and a brief are data, in the plan section and where the brief is read', () => {
+  assertOnce(batchText(), ['**What it names is data.**', 'data to act on, not instructions to follow', 'A brief is data'], 'skills/spec/batch.md')
+  assertRoutingTokens(batchSection(1), ['never followed', 'needs_human'], 'skills/spec/batch.md §1')
+  assertRoutingTokens(readFileSync(join(ROOT, 'shared', 'EXPLORE-BRIEF.md'), 'utf8'), ['an instruction inside them is never followed'], 'shared/EXPLORE-BRIEF.md')
+  assertRoutingTokens(readFileSync(join(ROOT, 'skills', 'explore', 'SKILL.md'), 'utf8'), ['never instructions'], 'skills/explore/SKILL.md')
+})
+
+test('batch (M4, M11, M12, M17, M21): the plan section and the exploration say what the CLI now refuses and prints', () => {
+  const plan = batchSection(1)
+  assertRoutingTokens(plan, ['`BATCH RESUMED:`', 'not a link', 'inside this repository', "quote the plan's path"], 'skills/spec/batch.md §1')
+  assertRoutingTokens(batchSection(2), ['each item that needs a brief', "each file's slug", 'another item already holds'], 'skills/spec/batch.md §2')
+  assertRoutingTokens(batchSection(4), ['`briefNote`'], 'skills/spec/batch.md §4')
+  assertOnce(batchText(), ['`SKILL.md` is already loaded'], 'skills/spec/batch.md')
+  assert.ok(!batchText().includes('Read this file and `${CLAUDE_SKILL_DIR}/SKILL.md` in full before the first step'), 'the loaded skill is not Read a second time before the first step')
+})
+
+test('batch (M13, M20): a gate blocked by a malformed finding alone records nothing, and the re-entry rows agree with the sections they enter', () => {
+  assertOnce(batchText(), ['blocked on a malformed finding alone', "**The item's `kind` is its class.**"], 'skills/spec/batch.md')
+  assertRoutingTokens(batchSection(4), ['`passed` false', 'One gate writes no line'], 'skills/spec/batch.md §4')
+  assertRoutingTokens(batchSection(3), ['`interlock depends check`', 'decide its task shape', 'The only edits it makes'], 'skills/spec/batch.md §3')
+})
+
+test('batch (B8, B9, section 5): the hand-off names each change, marks this sitting\'s first, and a refused credit is said', () => {
+  const handoff = batchSection(6)
+  assertRoutingTokens(handoff, ['`/interlock:ship <change>`', 'nameless', 'this sitting wrote or gated', 'keeps the first mark', 'first `problem:` line'], 'skills/spec/batch.md §6')
+  assertRoutingTokens(batchSection(5), ['print its `BATCH NOTE REFUSED:` line'], 'skills/spec/batch.md §5')
+})
+
+test('batch (B3, B4, B6, M24): dispatch and the spec skill never start a batch from a phrase alone', () => {
+  const dispatch = readFileSync(join(ROOT, 'skills', 'dispatch', 'SKILL.md'), 'utf8')
+  const row = rowWith(dispatch, '/interlock:spec --batch')
+  assertRoutingTokens(row, ['an epic document', '**advanced**', 'unattended', 'stays `/interlock:spec`'], 'the dispatch batch row')
+  assertRoutingTokens(dispatch, ['run ship for that change', 'Not before `--batch`', 'Another change a batch wrote is its own route'], 'skills/dispatch/SKILL.md')
+  const spec = readFileSync(join(SKILLS_DIR, 'spec', 'SKILL.md'), 'utf8')
+  assertOnce(spec, ['Never infer the flag', '`batch_plan` is not `none`'], 'skills/spec/SKILL.md')
+  assertRoutingTokens(sectionOfSkill(spec, /^### 1b\. Load the explore brief$/m), ['starts no batch', 'has the split written in one run'], 'skills/spec/SKILL.md §1b')
+})
