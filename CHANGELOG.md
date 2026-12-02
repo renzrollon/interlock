@@ -7,6 +7,8 @@ this project adheres to Semantic Versioning 2.0.0.
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-02
+
 ### Added
 
 - `interlock depends add|drop|check|order` records which change, active or archived, a change builds on, in `openspec/changes/<change>/depends-on.json`, and says whether each base is open, built, landed or missing and whether its delta specs moved since. `docs/07-cli-and-configuration.md` documents the four verbs.
