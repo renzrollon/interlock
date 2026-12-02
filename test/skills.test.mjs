@@ -951,7 +951,7 @@ test('the spec skill declares what a change builds on, checks it alone after val
   const bulletAt = text.indexOf('interlock depends add')
   assert.ok(bulletAt !== -1, `${where} lost the declare bullet`)
   const bullet = text.slice(text.lastIndexOf('\n', bulletAt), text.indexOf('\n', bulletAt))
-  for (const t of ['--on', '--why', 'one command at a time', 'ADDED', 'name of its own', 'scenario title', '--again', 're-reading', 'first line', 'needs_human', 'DEPENDS: not reported by this CLI']) {
+  for (const t of ['--on', '--why', 'one command at a time', 'ADDED', 'name of its own', 'scenario title', '--again', 're-reading', 'first line', 'needs_human', 'write no delta', 'DEPENDS: not reported by this CLI', 'proposal.md']) {
     assert.ok(bullet.includes(t), `${where}: the depends bullet lost \`${t}\``)
   }
   const checkAt = text.indexOf(checkLine)
@@ -965,12 +965,18 @@ test('the spec skill declares what a change builds on, checks it alone after val
   const close = text.indexOf('\n```', checkAt)
   assert.equal(text.slice(open + '```bash\n'.length, close), checkLine, `${where}: the check line must be alone in its fence`)
   const after = text.slice(close, text.indexOf('**Width.**', close))
-  for (const t of ['lines', 'candidates', 'undeclared', 'errors', 'by mistake', 'right base', 'needs_human', 'first line', 'DEPENDS: not reported by this CLI']) {
+  for (const t of ['each entry of `lines`', 'candidates', 'undeclared', 'does not clear', 'errors', 'by mistake', 'right base', 'needs_human', 'first line', 'DEPENDS: not reported by this CLI']) {
     assert.ok(after.includes(t), `${where}: the sentences beside the check line lost \`${t}\``)
   }
+  // Both stops say the gate is skipped: a failed check, and any other failure of the verb.
+  assert.equal(after.split('without the artifact review').length - 1, 2, `${where}: each stop beside the check line says \`without the artifact review\``)
+  // The hand-off pin reads the one bullet, not the section: the wide-change bullet below it also says "no gate ran".
   const handoff = text.slice(text.indexOf('## 6. Hand off to the human'))
-  for (const t of ['builds on', 'no gate ran']) {
-    assert.ok(handoff.includes(t), `${where}: the hand-off list lost \`${t}\``)
+  const itemAt = handoff.indexOf('- What the change builds on:')
+  assert.ok(itemAt !== -1, `${where}: the hand-off list lost its builds-on bullet`)
+  const item = handoff.slice(itemAt, handoff.indexOf('\n', itemAt))
+  for (const t of ['BUILDS ON:', 'builds on nothing', 'replace the artifact review', 'no gate ran']) {
+    assert.ok(item.includes(t), `${where}: the hand-off bullet lost \`${t}\``)
   }
 })
 

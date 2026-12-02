@@ -9,7 +9,8 @@ this project adheres to Semantic Versioning 2.0.0.
 
 ### Added
 
-- `interlock depends add|drop|check|order` records which active change a change builds on, in `openspec/changes/<change>/depends-on.json`, and says whether each base is open, built, landed or missing and whether its delta specs moved since. `docs/07-cli-and-configuration.md` documents the four verbs.
+- `interlock depends add|drop|check|order` records which change, active or archived, a change builds on, in `openspec/changes/<change>/depends-on.json`, and says whether each base is open, built, landed or missing and whether its delta specs moved since. `docs/07-cli-and-configuration.md` documents the four verbs.
+- An input the dependency check cannot read is said, never counted as nothing found, and only where it could change the answer: a base whose task list cannot be read is `state not read`, never `open`; a sibling's unreadable record blocks only a change that reaches it through its bases; a backup file beside a delta is no input. The two read caps are `LIMITS.maxDependsRecordBytes` and `LIMITS.maxDependsSpecBytes`, printed by `interlock limits`.
 - The same record is read in four places: `interlock ready` blocks on an unbuilt, moved, missing, self or cyclic base or an undeclared one; the checkpoint card prints `builds on` rows; the artifact review brief names the bases; a ship run opens with a banner for each open, missing or moved base and each problem the check names. `docs/04-when-it-stops.md` has a heading for each banner.
 - `/interlock:spec` declares a base before writing deltas that lean on one, and runs `interlock depends check "<name>" --json` as a command of its own after validate.
 

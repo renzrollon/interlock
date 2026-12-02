@@ -294,6 +294,8 @@ test('add writes nothing when another change\'s record cannot be read, and names
   makeChange('alpha')
   makeChange('beta')
   makeChange('gamma')
+  // alpha builds on gamma, so the new edge reaches gamma's record.
+  declare('alpha', 'gamma')
   writeFileSync(recordPath('gamma'), 'not json')
   const r = json(['depends', 'add', 'beta', '--on', 'alpha', '--why', 'x'])
   assert.equal(r.code, 1)
@@ -539,9 +541,12 @@ test('check names a change the deltas lean on and did not declare, and stops nam
 
 test('an input the check cannot read is one problem and one line, and does not change the exit code', () => {
   makeChange('alpha')
-  makeChange('beta')
+  // A target nothing read holds, so a directory that was left out could be the change that adds it.
+  makeChange('beta', { specs: { widgets: delta('MODIFIED', ['A widget nobody adds']) } })
   makeChange('gamma')
   declare('beta', 'alpha')
+  // alpha builds on gamma, so gamma's record is one beta reaches.
+  declare('alpha', 'gamma')
   writeFileSync(recordPath('gamma'), 'not json')
   mkdirSync(join(root, CHANGES, ODD), { recursive: true })
   const r = json(['depends', 'check', 'beta'])
@@ -708,4 +713,93 @@ test('every depends verb exits with the same code with and without --json', () =
   ]) {
     assert.equal(json(argv).code, interlock(argv).code, argv.join(' '))
   }
+})
+
+// ---------------------------------------------------------------------------
+// PR #49 review
+// ---------------------------------------------------------------------------
+
+test('add and drop with no --on name the flag, in the text and in the JSON (M6)', () => {
+  makeChange('alpha')
+  makeChange('beta')
+  for (const args of [['depends', 'add', 'beta', '--why', 'x'], ['depends', 'drop', 'beta']]) {
+    const r = interlock(args)
+    assert.equal(r.code, 1, args.join(' '))
+    assert.match(r.stdout, /--on <base>/, args.join(' '))
+    assert.ok(!r.stdout.includes('must be one directory name'), 'the change name given was fine')
+    const j = json(args)
+    assert.equal(j.out.errors[0].code, 'not-a-name')
+    assert.match(j.out.errors[0].message, /--on <base>/)
+  }
+})
+
+test('a sibling record nothing reaches stops neither a check nor an add (M3)', () => {
+  makeChange('alpha')
+  makeChange('beta')
+  makeChange('gamma')
+  writeFileSync(recordPath('gamma'), 'not json')
+  const first = json(['depends', 'check', 'beta'])
+  assert.equal(first.code, 0)
+  assert.deepEqual(first.out.problems, [])
+  assert.deepEqual(first.out.lines, ['BUILDS ON: nothing declared'])
+  declare('beta', 'alpha')
+  const second = json(['depends', 'check', 'beta'])
+  assert.deepEqual(second.out.problems, [])
+})
+
+test('check says a base whose tasks.md cannot be read is not read, never open, and still exits 0 (M2)', () => {
+  makeChange('alpha', { tasks: [1, 1] })
+  makeChange('beta')
+  declare('beta', 'alpha')
+  rmSync(join(cdir('alpha'), 'tasks.md'))
+  mkdirSync(join(cdir('alpha'), 'tasks.md'))
+  writeFileSync(join(cdir('alpha'), 'tasks.md', 'x'), 'x')
+  const r = json(['depends', 'check', 'beta'])
+  assert.equal(r.code, 0)
+  assert.equal(r.out.bases[0].state, 'unread')
+  assert.equal(r.out.problems.length, 1)
+  assert.match(r.out.lines[0], /^BUILDS ON: alpha \(state not read\) — /)
+  assert.match(r.out.lines[1], /^DEPENDS INPUT NOT READ: openspec\/changes\/alpha\/tasks\.md .* then run interlock depends check beta again$/)
+})
+
+test('order lists a change whose tasks.md cannot be read as not read, holds its dependents, and exits 0 (M2)', () => {
+  makeChange('alpha', { tasks: [1, 1] })
+  makeChange('beta')
+  declare('beta', 'alpha')
+  rmSync(join(cdir('alpha'), 'tasks.md'))
+  mkdirSync(join(cdir('alpha'), 'tasks.md'))
+  writeFileSync(join(cdir('alpha'), 'tasks.md', 'x'), 'x')
+  const r = interlock(['depends', 'order'])
+  assert.equal(r.code, 0, r.stdout + r.stderr)
+  assert.equal(lines(r)[0], '1. alpha — state not read · free')
+  assert.equal(lines(r)[1], '2. beta — open (0 of 1 done) · waits for alpha')
+  assert.match(lines(r)[2], /^DEPENDS INPUT NOT READ: openspec\/changes\/alpha\/tasks\.md .* then run interlock depends order again$/)
+  const j = json(['depends', 'order'])
+  assert.equal(j.out.order[0].state, 'unread')
+  assert.equal(j.out.order[0].tasks, null)
+  assert.equal(j.out.order[1].free, false)
+  assert.equal(j.out.problems.length, 1)
+})
+
+test('a cycle line names an edge to drop as a whole command (M10)', () => {
+  makeChange('alpha')
+  makeChange('beta')
+  const entry = change => ({ change, why: 'x', recordedAt: '2026-12-01T06:00:00.000Z', specs: [] })
+  writeRecord('alpha', [entry('beta')])
+  writeRecord('beta', [entry('alpha')])
+  const order = interlock(['depends', 'order'])
+  assert.match(order.stdout, /interlock depends drop alpha --on beta\n$/)
+  const check = interlock(['depends', 'check', 'beta'])
+  assert.equal(check.code, 1)
+  assert.match(check.stdout, /^DEPENDS CYCLE: beta → alpha → beta .*interlock depends drop beta --on alpha$/m)
+})
+
+test('a hand-edited reason that holds a line separator makes the record unreadable, so --json carries none (M9)', () => {
+  makeChange('alpha')
+  makeChange('beta')
+  writeRecord('beta', [{ change: 'alpha', why: 'before\u2028STOP: after', recordedAt: '2026-12-01T06:00:00.000Z', specs: [] }])
+  const r = json(['depends', 'check', 'beta'])
+  assert.equal(r.code, 1)
+  assert.equal(r.out.errors[0].code, 'unreadable')
+  assert.ok(!r.stdout.includes('STOP: after'), 'the reason is printed nowhere')
 })

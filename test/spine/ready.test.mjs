@@ -834,3 +834,48 @@ test('each other finding blocks depends.bases-built with one blocker under its o
   ])
   assert.deepEqual(out.map(c => c.length), [1, 1, 1, 1, 1, 1])
 })
+
+// PR #49 review: an input that cannot change the answer does not block a change that declares nothing.
+
+test('a backup file beside an ADDED-only delta leaves depends.bases-built passing (M1)', () => {
+  makeChange()
+  writeFileSync(join(tmp, 'openspec', 'changes', CHANGE, 'specs', 'widget', 'spec.md~'), 'an editor backup\n')
+  writeFileSync(join(tmp, 'openspec', 'changes', CHANGE, 'specs', 'widget', 'notes 1.png'), 'an image\n')
+  const r = assess()
+  assert.equal(checkFor(r, DEPENDS_ID).status, 'pass', formatReadiness(r))
+  assert.match(checkFor(r, DEPENDS_ID).detail, /no base is declared/)
+  assert.equal(r.ready, true, formatReadiness(r))
+})
+
+test('a change with no record passes beside a sibling whose record cannot be read, and beside a directory with an odd name (M3)', () => {
+  makeChange()
+  makeSibling(SIBLING, { done: false })
+  writeFileSync(join(tmp, 'openspec', 'changes', SIBLING, 'depends-on.json'), '<<<<<<< HEAD\nnot json\n')
+  mkdirSync(join(tmp, 'openspec', 'changes', 'a copy of something'), { recursive: true })
+  const r = assess()
+  assert.equal(checkFor(r, DEPENDS_ID).status, 'pass', formatReadiness(r))
+  assert.equal(r.ready, true, formatReadiness(r))
+})
+
+test('a landed base passes, and the detail does not call it built (F-50ee1104)', () => {
+  makeChange()
+  const dir = join(tmp, 'openspec', 'changes', 'archive', `2026-12-01-${SIBLING}`)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'tasks.md'), '# Tasks\n\n- [x] 1.1 Build it in lib/alpha.mjs\n')
+  assert.equal(recordBase(tmp, CHANGE, SIBLING, 'builds on what landed').written, true)
+  const r = assess()
+  assert.equal(checkFor(r, DEPENDS_ID).status, 'pass', formatReadiness(r))
+  assert.match(checkFor(r, DEPENDS_ID).detail, /1 base read, each built or landed, and unchanged/)
+})
+
+test('a base whose tasks.md cannot be read blocks as an input not read, never as BASE_OPEN (M2)', () => {
+  makeChange()
+  const dir = makeSibling(SIBLING, { done: true })
+  assert.equal(recordBase(tmp, CHANGE, SIBLING, 'builds on it').written, true)
+  rmSync(join(dir, 'tasks.md'))
+  mkdirSync(join(dir, 'tasks.md'))
+  writeFileSync(join(dir, 'tasks.md', 'x'), 'x')
+  const r = assess()
+  assert.deepEqual(codes(r), ['DEPENDS_INPUT_UNREAD'])
+  assert.match(r.blockers[0].message, /alpha\/tasks\.md/)
+})

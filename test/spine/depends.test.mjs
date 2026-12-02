@@ -820,7 +820,8 @@ test('every finding in one result, and the lines come in the order of design §5
     { change: 'delta', why: WHY, recordedAt: RECORDED, specs: [{ path: WIDGETS, sha256: ZERO }] },
     entryFor('epsilon')
   ])
-  writeRecord('epsilon', [entryFor('beta')])
+  // zeta is a base of epsilon, so its record is on the way: a cycle through it is not established.
+  writeRecord('epsilon', [entryFor('beta'), entryFor('zeta')])
   writeFileSync(recordPath('zeta'), 'not json')
   writeFileSync(join(alpha, WIDGETS), `${readFileSync(join(alpha, WIDGETS), 'utf8')}\nedited\n`)
   const r = assess()
@@ -862,6 +863,8 @@ test('another change record that is off its schema is one problem and one line, 
   makeChange('beta')
   makeChange('gamma')
   writeRecord('beta', [entryFor('alpha')])
+  // The base builds on gamma, so gamma's record is one this change reaches.
+  writeRecord('alpha', [entryFor('gamma')])
   writeFileSync(recordPath('gamma'), `${POISON} not json`)
   const r = assess()
   assert.equal(r.problems.length, 1)
@@ -908,7 +911,8 @@ test('a living spec the change does not target is not its problem; one it target
 
 test('a directory that is not one plain name is left out, said once, and its name is echoed nowhere', () => {
   makeChange('alpha', { tasks: [5, 5] })
-  makeChange('beta')
+  // A target nothing read holds: the directory left out could be the change that adds it.
+  makeChange('beta', { specs: { widgets: delta({ MODIFIED: [TITLE] }) } })
   writeRecord('beta', [entryFor('alpha')])
   const odd = 'odd name`zzmark'
   mkdirSync(join(root, CHANGES, odd), { recursive: true })
@@ -945,6 +949,7 @@ test('assessDepends never throws: a failure it did not foresee is one problem wi
   assert.equal(r.problems.length, 1)
   assert.equal(r.problems[0].reason, 'the check could not finish')
   assert.ok(r.lines.some(l => l.startsWith('DEPENDS INPUT NOT READ:')))
+  assert.equal(r.ok, false, 'a check that could not finish did not pass (M4)')
   assert.equal(r.ok, r.errors.length === 0)
   assert.doesNotThrow(() => dep.assessDepends(root, 'nothing-here'))
 })
@@ -1086,6 +1091,7 @@ test('row: input not read', () => {
   makeChange('beta')
   makeChange('gamma')
   writeRecord('beta', [entryFor('alpha')])
+  writeRecord('alpha', [entryFor('gamma')])
   writeFileSync(recordPath('gamma'), 'not json')
   const r = assess()
   const s = surfaces(r)
@@ -1184,10 +1190,13 @@ test('a base hashed from raw bytes, and a base whose tasks.md cannot be read is 
   const bytes = Buffer.from([0xff, 0xfe, 0x00, 0x41, 0xc3, 0x28, 0x0a])
   writeFileSync(join(alpha, WIDGETS), bytes)
   mkdirSync(join(alpha, 'tasks.md'))
+  writeFileSync(join(alpha, 'tasks.md', 'x'), 'x')
   const r = dep.recordBase(root, 'beta', 'alpha', 'x')
   assert.deepEqual(r.errors, [])
   assert.equal(r.written, true)
-  assert.equal(r.state, 'open')
+  // The hashes are whole, so the record is written; the state was not read, and is not said to be open (M2).
+  assert.equal(r.state, 'unread')
+  assert.deepEqual(r.lines, ['recorded: beta builds on alpha (state not read)'])
   assert.deepEqual(JSON.parse(recordText('beta')).dependsOn[0].specs, [{ path: WIDGETS, sha256: sha(bytes) }])
 })
 
@@ -1296,6 +1305,8 @@ test('recordBase writes nothing when another change record cannot be read', () =
   makeChange('alpha')
   makeChange('beta')
   makeChange('gamma')
+  // alpha builds on gamma, so a cycle through gamma's record could close on the new edge.
+  writeRecord('alpha', [entryFor('gamma')])
   writeFileSync(recordPath('gamma'), 'not json')
   const r = dep.recordBase(root, 'beta', 'alpha', 'x')
   refusal(r, 'input-unread')
@@ -1462,4 +1473,363 @@ test('ok is false exactly when errors is not empty, over each kind of result', (
   assert.equal(assess('beta').ok, true)
   assert.equal(assess('gamma').ok, false)
   assert.equal(assess('delta').ok, false)
+})
+
+// ---------------------------------------------------------------------------
+// PR #49 review: what is and is not an input, and what a reader says of one
+// ---------------------------------------------------------------------------
+
+// A tasks.md that cannot be read on any platform or as any user: a directory, not empty.
+const breakTasks = name => {
+  rmSync(join(cdir(name), 'tasks.md'), { recursive: true, force: true })
+  mkdirSync(join(cdir(name), 'tasks.md'))
+  writeFileSync(join(cdir(name), 'tasks.md', 'x'), 'x')
+}
+
+test('a name that is no spec file is not an input: a backup and an image beside a delta are never a problem (M1)', () => {
+  const alpha = makeChange('alpha', { tasks: [5, 5] })
+  const beta = makeChange('beta')
+  writeRecord('beta', [entryFor('alpha')])
+  for (const dir of [alpha, beta]) {
+    writeFileSync(join(dir, 'specs', 'widgets', 'spec.md~'), 'backup')
+    writeFileSync(join(dir, 'specs', 'widgets', 'notes 1.png'), 'image')
+  }
+  // In the change's own specs only specs/<capability>/spec.md is read, so an odd .md is not one of them either.
+  writeFileSync(join(beta, 'specs', 'widgets', 'spec copy.md'), 'a copy')
+  const r = assess()
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual(r.bases[0].moved, { changed: [], added: [], removed: [] })
+  assert.deepEqual(surfaces(r).blockers, [])
+  const again = dep.recordBase(root, 'beta', 'alpha', 'x', { again: true })
+  assert.deepEqual(again.errors, [], 'the same names do not stop a record')
+
+  const none = makeChange('gamma')
+  writeFileSync(join(none, 'specs', 'widgets', 'spec.md~'), 'backup')
+  assert.deepEqual(assess('gamma').problems, [], 'a change with no base and only ADDED deltas reads as before')
+})
+
+test('a .md of a base whose name is not plain cannot be hashed, so it is said; so is a directory under the change own specs (M1)', () => {
+  const alpha = makeChange('alpha', { tasks: [5, 5] })
+  const beta = makeChange('beta')
+  writeRecord('beta', [entryFor('alpha')])
+  writeFileSync(join(alpha, 'specs', 'widgets', 'spec copy.md'), 'a copy')
+  let r = assess()
+  assert.equal(r.problems.length, 1)
+  assert.ok(r.problems[0].input.endsWith('alpha/specs'), r.problems[0].input)
+  assert.ok(!JSON.stringify(r).includes('spec copy'))
+  refusal(dep.recordBase(root, 'beta', 'alpha', 'x', { again: true }), 'input-unread')
+
+  rmSync(join(alpha, 'specs', 'widgets', 'spec copy.md'))
+  mkdirSync(join(beta, 'specs', 'odd cap'))
+  writeFileSync(join(beta, 'specs', 'odd cap', 'spec.md'), delta({ MODIFIED: [TITLE] }))
+  r = assess()
+  assert.equal(r.problems.length, 1)
+  assert.ok(r.problems[0].input.endsWith('beta/specs'), r.problems[0].input)
+  assert.ok(!JSON.stringify(r).includes('odd cap'))
+})
+
+test('a base whose tasks.md cannot be read is not open: its state is not read, on every surface (M2)', () => {
+  makeChange('alpha', { tasks: [1, 1] })
+  makeChange('beta')
+  writeRecord('beta', [entryFor('alpha')])
+  assert.equal(assess().bases[0].state, 'built')
+  breakTasks('alpha')
+  const r = assess()
+  assert.equal(r.bases[0].state, 'unread')
+  assert.equal(r.bases[0].tasks, null)
+  assert.deepEqual(r.bases[0].moved, { changed: [], added: [], removed: [] }, 'the hashes were read')
+  assert.equal(r.problems.length, 1)
+  assert.ok(r.problems[0].input.endsWith('alpha/tasks.md'), r.problems[0].input)
+  assert.deepEqual(r.errors, [])
+  assert.ok(r.lines[0].startsWith('BUILDS ON: alpha (state not read) — '), r.lines[0])
+  assert.equal(r.lines.filter(l => l.startsWith('DEPENDS INPUT NOT READ:')).length, 1)
+  const s = surfaces(r)
+  assert.deepEqual(s.blockers.map(b => b.code), ['DEPENDS_INPUT_UNREAD'], 'no BASE_OPEN: nobody is sent to build a built base')
+  assert.equal(s.banners.length, 1)
+  assert.ok(s.banners[0].startsWith('DEPENDS INPUT NOT READ:'), s.banners[0])
+  assert.ok(s.rows.includes('builds on: alpha · state not read · unchanged — ' + WHY), JSON.stringify(s.rows))
+  assert.ok(s.brief.includes('alpha (state not read)'), s.brief)
+})
+
+test('a base that could not be looked up is not missing: one problem, state not read, movement unknown (M4)', () => {
+  makeChange('beta')
+  writeRecord('beta', [{ change: 'delta', why: WHY, recordedAt: RECORDED, specs: [] }])
+  assert.deepEqual(codes(assess()), ['missing-base'])
+  // The archive is where a base that is not active is looked for; a file in its place cannot be listed.
+  writeFileSync(join(root, CHANGES, 'archive'), 'not a directory')
+  const r = assess()
+  assert.deepEqual(r.errors, [], 'whether the base is missing is not established')
+  assert.equal(r.bases[0].state, 'unread')
+  assert.equal(r.bases[0].moved, null)
+  assert.equal(r.problems.length, 1)
+  assert.ok(r.problems[0].input.endsWith('changes/delta'), r.problems[0].input)
+  assert.ok(!r.lines.includes('BUILDS ON: nothing declared'))
+  assert.deepEqual(surfaces(r).blockers.map(b => b.code), ['DEPENDS_INPUT_UNREAD'])
+  refusal(dep.recordBase(root, 'beta', 'delta', 'x', { again: true }), 'input-unread')
+})
+
+test('a record nothing on the way reaches is not this change problem, and one a base reaches is (M3)', () => {
+  makeChange('alpha', { tasks: [5, 5] })
+  makeChange('beta')
+  makeChange('gamma')
+  writeFileSync(recordPath('gamma'), 'not json')
+  let r = assess()
+  assert.deepEqual(r.problems, [], 'no base declared: a sibling record cannot hide a cycle through this change')
+  assert.deepEqual(r.lines, ['BUILDS ON: nothing declared'])
+  assert.deepEqual(surfaces(r).blockers, [])
+
+  writeRecord('beta', [entryFor('alpha')])
+  r = assess()
+  assert.deepEqual(r.problems, [], 'alpha is read and builds on nothing')
+  assert.deepEqual(surfaces(r).blockers, [])
+
+  writeRecord('alpha', [entryFor('gamma')])
+  r = assess()
+  assert.equal(r.problems.length, 1)
+  assert.ok(r.problems[0].input.includes('gamma'))
+  assert.deepEqual(surfaces(r).blockers.map(b => b.code), ['DEPENDS_INPUT_UNREAD'])
+})
+
+test('a directory that is not one plain name is no problem for a change that leaves no target open (M3)', () => {
+  living('widgets', [BLUE])
+  makeChange('alpha', { tasks: [5, 5], specs: { widgets: delta({ ADDED: [TITLE] }) } })
+  mkdirSync(join(root, CHANGES, 'odd name`zzmark'), { recursive: true })
+  for (const specs of [undefined, { widgets: delta({ MODIFIED: [BLUE] }) }, { widgets: delta({ MODIFIED: [TITLE] }) }]) {
+    rmSync(cdir('beta'), { recursive: true, force: true })
+    makeChange('beta', specs ? { specs } : {})
+    if (specs && specs.widgets.includes(TITLE)) writeRecord('beta', [entryFor('alpha')])
+    const r = assess()
+    assert.deepEqual(r.problems, [], 'ADDED only, a target the living spec holds, and a target a declared base adds')
+    assert.deepEqual(r.undeclared, [])
+  }
+})
+
+test('an input the search never needed is not read: an unreadable delta of another change beside a settled target (M12)', () => {
+  living('widgets', [BLUE])
+  makeChange('beta', { specs: { widgets: delta({ MODIFIED: [BLUE] }) } })
+  makeChange('gamma', { specs: {} })
+  writeFileSync(join(outside, 'spec.md'), delta({ ADDED: [BLUE] }))
+  mkdirSync(join(cdir('gamma'), 'specs', 'widgets'), { recursive: true })
+  symlinkSync(join(outside, 'spec.md'), join(cdir('gamma'), WIDGETS))
+  const r = assess()
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual(r.undeclared, [])
+})
+
+test('a check that could not finish is an error and says nothing about bases (M4)', () => {
+  makeChange('beta')
+  for (const [r, reason] of [
+    [dep.assessDepends(null, 'beta'), 'the check could not finish'],
+    [dep.assessDepends(root, 'my change`zzmark'), 'the change directory name is not one plain name'],
+    [dep.assessDepends(root, undefined), 'the check could not finish']
+  ]) {
+    assert.deepEqual(r.errors.map(e => e.code), ['failed'])
+    assert.equal(r.ok, false)
+    assert.equal(r.lines.length, 1)
+    assert.ok(r.lines[0].startsWith('DEPENDS INPUT NOT READ:'), r.lines[0])
+    assert.ok(r.lines[0].includes(reason), r.lines[0])
+    assert.ok(!r.lines.some(l => l.includes('nothing declared')))
+    assert.ok(!JSON.stringify(r.lines).includes('zzmark'), 'a name that is not plain is echoed in no line')
+    assert.deepEqual(dep.readinessBlockers(r).map(b => b.code), ['DEPENDS_INPUT_UNREAD'])
+    assert.deepEqual(dep.shipBanners(r), r.lines)
+    assert.deepEqual(dep.cardRows(r), ['builds on: not read (the check could not finish)'])
+    assert.equal(dep.briefLine(r), 'BASES: not read (the check could not finish)')
+  }
+})
+
+test('a CR LF copy of a spec hashes as the LF one, and any other byte still counts (M8)', () => {
+  const lf = Buffer.from('## ADDED Requirements\n\n### Requirement: A\n')
+  const crlf = Buffer.from('## ADDED Requirements\r\n\r\n### Requirement: A\r\n')
+  const entry = bytes => dep.buildEntry({ change: 'alpha', why: 'x', recordedAt: RECORDED, files: [{ path: WIDGETS, bytes }] }).specs[0].sha256
+  assert.equal(entry(lf), sha(lf), 'a file with no CR LF pair is hashed byte for byte')
+  assert.equal(entry(crlf), entry(lf))
+  assert.notEqual(entry(Buffer.from('a\rb\n')), entry(Buffer.from('ab\n')), 'a lone CR is kept')
+  assert.equal(entry(lf.toString('utf8')), entry(lf), 'text is hashed as its bytes')
+
+  const alpha = makeChange('alpha', { tasks: [5, 5] })
+  makeChange('beta')
+  assert.equal(dep.recordBase(root, 'beta', 'alpha', 'x').written, true)
+  const text = readFileSync(join(alpha, WIDGETS), 'utf8')
+  writeFileSync(join(alpha, WIDGETS), text.replace(/\n/g, '\r\n'))
+  assert.deepEqual(assess().bases[0].moved, { changed: [], added: [], removed: [] }, 'a checkout that converts line endings is not a move')
+  writeFileSync(join(alpha, WIDGETS), text.replace(/\n/g, '\r\n') + 'edited\r\n')
+  assert.deepEqual(assess().bases[0].moved.changed, [WIDGETS])
+})
+
+test('a hand-edited reason holding a line break of any kind, or a sha256 that is not one, is an unreadable record (M9)', () => {
+  const withWhy = why => dep.validateRecord(record([{ ...VALID_ENTRY, why }]))
+  const whyReason = withWhy('a\nb').reason
+  for (const ch of ['\u2028', '\u2029', '\u0085', '\u0000', '\u001b', '\u009b', '\r']) {
+    const r = withWhy('before' + ch + 'after')
+    assert.equal(r.ok, false, 'U+' + ch.charCodeAt(0).toString(16))
+    assert.equal(r.reason, whyReason)
+  }
+  assert.equal(withWhy('a\tb').ok, true, 'a tab is still one line')
+  assert.equal(withWhy('a\u2028b').ok, false, 'the test keeps no state: the same call answers the same twice')
+  assert.equal(withWhy('a\u2028b').ok, false)
+
+  const withSha = sha256 => dep.validateRecord(record([{ ...VALID_ENTRY, specs: [{ path: WIDGETS, sha256 }] }]))
+  const shaReason = withSha(7).reason
+  for (const bad of ['zz', '', ZERO.slice(1), ZERO + '0', ZERO.replace('0', 'G'), ZERO.replace('0', 'A')]) {
+    const r = withSha(bad)
+    assert.equal(r.ok, false, JSON.stringify(bad))
+    assert.equal(r.reason, shaReason)
+  }
+  assert.equal(withSha(ZERO).ok, true)
+})
+
+test('an input-not-read line and a cycle line each end with a command that can run as printed (M10)', () => {
+  makeChange('alpha', { tasks: [5, 5] })
+  makeChange('beta', { tasks: [5, 5] })
+  makeChange('gamma')
+  writeRecord('beta', [entryFor('alpha')])
+  writeRecord('alpha', [entryFor('gamma')])
+  writeFileSync(recordPath('gamma'), 'not json')
+  let r = assess()
+  const line = r.lines.find(l => l.startsWith('DEPENDS INPUT NOT READ:'))
+  assert.ok(line.endsWith('then run interlock depends check beta again'), line)
+  assert.ok(surfaces(r).blockers[0].message.endsWith('then run interlock depends check beta again'))
+
+  writeRecord('alpha', [entryFor('beta')])
+  r = assess()
+  const cycle = r.lines.find(l => l.startsWith('DEPENDS CYCLE:'))
+  assert.ok(cycle.includes('beta → alpha → beta'), cycle)
+  assert.ok(cycle.endsWith('interlock depends drop beta --on alpha'), cycle)
+  assert.equal(dep.dropEdge(['a', 'b', 'c', 'a'], 1), 'interlock depends drop b --on c')
+  assert.equal(dep.dropEdge([]), 'interlock depends drop <change> --on <base>')
+})
+
+test('a specs directory that is itself a link is not walked: nothing under it is named, and movement is unknown (M11)', () => {
+  const alpha = makeChange('alpha', { tasks: [5, 5] })
+  makeChange('beta')
+  writeRecord('beta', [entryFor('alpha')])
+  mkdirSync(join(outside, 'deep', 'deeper'), { recursive: true })
+  writeFileSync(join(outside, 'x.md'), 'outside')
+  writeFileSync(join(outside, 'deep', 'deeper', 'zzmark.md'), 'outside')
+  rmSync(join(alpha, 'specs'), { recursive: true, force: true })
+  symlinkSync(outside, join(alpha, 'specs'))
+  const r = assess()
+  assert.equal(r.problems.length, 1)
+  assert.ok(r.problems[0].input.endsWith('alpha/specs'), r.problems[0].input)
+  assert.equal(r.problems[0].reason, 'is a link, not followed')
+  assert.equal(r.bases[0].moved, null, 'not moved: which files it holds is not known')
+  assert.ok(!r.lines.some(l => l.startsWith('BASE MOVED:')))
+  const all = JSON.stringify([r, surfaces(r)])
+  assert.ok(!all.includes('x.md') && !all.includes('zzmark') && !all.includes(outside), all)
+  assert.ok(surfaces(r).rows.includes('builds on: alpha · built · movement unknown — ' + WHY))
+  refusal(dep.recordBase(root, 'beta', 'alpha', 'x', { again: true }), 'input-unread')
+})
+
+test('a spec directory that cannot be listed leaves movement unknown, never a removed file (F-1e1d914e)', { skip: typeof process.getuid === 'function' && process.getuid() === 0 }, () => {
+  const alpha = makeChange('alpha', { tasks: [5, 5] })
+  makeChange('beta')
+  writeRecord('beta', [entryFor('alpha')])
+  chmodSync(join(alpha, 'specs', 'widgets'), 0o000)
+  try {
+    const r = assess()
+    assert.equal(r.bases[0].moved, null)
+    assert.ok(!r.lines.some(l => l.startsWith('BASE MOVED:')), r.lines.join(' | '))
+    assert.ok(r.problems.some(p => p.input.endsWith('alpha/specs') && p.reason.startsWith('could not be listed')), JSON.stringify(r.problems))
+    assert.ok(!surfaces(r).blockers.some(b => b.code === 'BASE_MOVED'))
+  } finally {
+    chmodSync(join(alpha, 'specs', 'widgets'), 0o755)
+  }
+})
+
+test('a long list of moved files is cut in the line and the row, and whole in the object', () => {
+  const alpha = makeChange('alpha', { tasks: [5, 5] })
+  makeChange('beta')
+  writeRecord('beta', [entryFor('alpha')])
+  const added = Array.from({ length: 12 }, (_, i) => 'specs/capability-number-' + String(i).padStart(2, '0') + '/spec.md')
+  for (const path of added) put(join(CHANGES, 'alpha', path), delta({ ADDED: ['A thing SHALL hold'] }))
+  const r = assess()
+  assert.deepEqual(r.bases[0].moved.added, added)
+  const line = r.lines.find(l => l.startsWith('BASE MOVED:'))
+  assert.ok(line.includes('…'), line)
+  assert.ok(line.includes(added[0]) && !line.includes(added[11]), line)
+  assert.ok(line.includes('--again'), 'the next step is still there')
+  const row = surfaces(r).rows.find(x => x.startsWith('builds on: alpha'))
+  assert.ok(row.includes('…') && !row.includes(added[11]), row)
+  assert.ok(alpha)
+})
+
+test('every write is searched for a cycle, a re-record included (F-8fb75137)', () => {
+  makeChange('alpha', { tasks: [5, 5] })
+  makeChange('beta', { tasks: [5, 5] })
+  makeChange('gamma', { tasks: [5, 5] })
+  writeRecord('beta', [entryFor('alpha')])
+  // A record edited by hand closes the cycle after the edge was recorded.
+  writeRecord('alpha', [entryFor('beta')])
+  const before = recordText('beta')
+  const again = dep.recordBase(root, 'beta', 'alpha', 'x', { again: true })
+  refusal(again, 'cycle')
+  assert.ok(again.errors[0].message.includes('beta → alpha → beta'), again.errors[0].message)
+  assert.ok(again.errors[0].message.includes('beta is on it'), again.errors[0].message)
+  assert.ok(again.errors[0].message.endsWith('interlock depends drop beta --on alpha'), again.errors[0].message)
+  assert.equal(recordText('beta'), before)
+
+  // A new edge that is not the one on the cycle is refused the same way, and is not blamed for it.
+  const other = dep.recordBase(root, 'beta', 'gamma', 'x')
+  refusal(other, 'cycle')
+  assert.ok(!other.errors[0].message.includes('would close'), other.errors[0].message)
+
+  // The edge that would close one names an edge that exists.
+  rmSync(recordPath('alpha'))
+  const closing = dep.recordBase(root, 'alpha', 'beta', 'x')
+  refusal(closing, 'cycle')
+  assert.ok(closing.errors[0].message.includes('this edge would close it'), closing.errors[0].message)
+  assert.ok(closing.errors[0].message.endsWith('interlock depends drop beta --on alpha'), closing.errors[0].message)
+})
+
+test('a record nothing on the way reaches does not stop a write (M3)', () => {
+  makeChange('alpha')
+  makeChange('beta')
+  makeChange('gamma')
+  writeFileSync(recordPath('gamma'), 'not json')
+  const r = dep.recordBase(root, 'beta', 'alpha', 'x')
+  assert.deepEqual(r.errors, [])
+  assert.equal(r.written, true)
+})
+
+test('a write refused because the changes directory links out of the root removes nothing there (M13)', () => {
+  const real = join(outside, 'changes')
+  mkdirSync(join(real, 'alpha'), { recursive: true })
+  mkdirSync(join(real, 'beta'), { recursive: true })
+  writeFileSync(join(real, 'alpha', 'tasks.md'), tasksText(1, 1))
+  writeFileSync(join(real, 'beta', 'tasks.md'), tasksText(0, 1))
+  const planted = join(real, 'beta', '.depends-on.json.999-abcdef01.tmp')
+  writeFileSync(planted, 'another writer')
+  mkdirSync(join(root, 'openspec'), { recursive: true })
+  symlinkSync(real, join(root, CHANGES))
+  const r = dep.recordBase(root, 'beta', 'alpha', 'x')
+  assert.equal(r.written, false)
+  assert.equal(r.errors.length, 1)
+  assert.ok(existsSync(planted), 'the file outside the root is still there')
+  assert.deepEqual(readdirSync(join(real, 'beta')).sort(), ['.depends-on.json.999-abcdef01.tmp', 'tasks.md'])
+})
+
+test('add and drop with no base named say which flag is missing (M6)', () => {
+  makeChange('alpha')
+  makeChange('beta')
+  for (const r of [dep.recordBase(root, 'beta', '', 'x'), dep.dropBase(root, 'beta', '')]) {
+    refusal(r, 'not-a-name')
+    assert.ok(r.errors[0].message.includes('--on <base>'), r.errors[0].message)
+    assert.ok(!r.errors[0].message.includes('must be one directory name'), 'the change name given was fine')
+  }
+})
+
+test('the two read caps are published limits, not constants of the module (M7)', async () => {
+  const { LIMITS, formatLimits } = await import('../../lib/limits.mjs')
+  assert.ok(Number.isInteger(LIMITS.maxDependsRecordBytes) && LIMITS.maxDependsRecordBytes > 0)
+  assert.ok(Number.isInteger(LIMITS.maxDependsSpecBytes) && LIMITS.maxDependsSpecBytes > 0)
+  const table = formatLimits()
+  assert.ok(table.includes(String(LIMITS.maxDependsRecordBytes)) && /depends record read cap/.test(table))
+  assert.ok(/depends spec read cap/.test(table))
+  const src = readFileSync(join(HERE, '..', '..', 'lib', 'depends.mjs'), 'utf8')
+  assert.ok(src.includes('LIMITS.maxDependsRecordBytes') && src.includes('LIMITS.maxDependsSpecBytes'))
+  assert.ok(!/_CAP = \d/.test(src), 'no cap is a literal of the module')
+
+  makeChange('beta')
+  writeFileSync(recordPath('beta'), ' '.repeat(LIMITS.maxDependsRecordBytes + 1))
+  assert.deepEqual(codes(assess()), ['unreadable'], 'a record over the cap is unreadable, never no bases')
 })

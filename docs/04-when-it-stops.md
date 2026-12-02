@@ -291,7 +291,7 @@ The `interlock` your shell found is not the release the plugin is. `interlock ru
 
 ### `DEPENDS CYCLE`
 
-**`DEPENDS CYCLE: a → b → a`** means the records of the changes named form a loop, so none of them can be built first. A person drops one edge with `interlock depends drop`. The run goes on.
+**`DEPENDS CYCLE: a → b → a`** means the records of the changes named form a loop, so none of them can be built first. A person drops one edge: the banner ends with one `interlock depends drop <change> --on <base>` line that would do it. The run goes on.
 
 ### `DEPENDS RECORD UNREADABLE`
 
@@ -299,7 +299,7 @@ The `interlock` your shell found is not the release the plugin is. `interlock ru
 
 ### `DEPENDS INPUT NOT READ`
 
-**`DEPENDS INPUT NOT READ: <path> (<reason>)`** means a file the check needed could not be read, such as another change's record or a delta spec, so a cycle or an undeclared base through it is not established. Fix the file named, then run `interlock depends check` again. The run goes on.
+**`DEPENDS INPUT NOT READ: <path> (<reason>)`** means something the check needed could not be read: the record of a change this one reaches through its bases, a delta spec, a base's `tasks.md` (the base then reads `state not read`, never `open`), or the check itself, which could not finish. What it would have said is not established, so `interlock ready` blocks on it. Fix the input named, then run the `interlock depends check` line the banner ends with. The run goes on.
 
 ### `CLOSE ALREADY RECORDED`, `ORIGINAL CLOSE UNAVAILABLE` and `STAGE MARKER CLEARED`
 

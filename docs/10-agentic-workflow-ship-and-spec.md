@@ -141,7 +141,7 @@ Stock `/openspec-propose` produces the same OpenSpec files (minus the ledger and
 | Artifact review blockers | `interlock gate` + you | Spec is wrong; re-spec or edit markdown |
 | The checkpoint | **you** | Always, unless you passed `--continue` *and* `interlock ready` exited 0 |
 
-`--continue` asks `interlock ready` whether the change may skip the read. Ready checks implementability, review result present, ledger valid, scenarios mapped to tasks, vague-task phrases, bases built (`depends.bases-built`: what the change builds on is built and unchanged), risk class, test profile. It does **not** check "is this the change I wanted." Full table: [05](./05-continuity.md).
+`--continue` asks `interlock ready` whether the change may skip the read. Ready checks implementability, review result present, ledger valid, scenarios mapped to tasks, vague-task phrases, bases built (`depends.bases-built`: what the change builds on is built or landed, and unchanged), risk class, test profile. It does **not** check "is this the change I wanted." Full table: [05](./05-continuity.md).
 
 ---
 

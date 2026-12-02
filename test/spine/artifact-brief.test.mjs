@@ -1054,3 +1054,28 @@ test('a missing base is on BASES: and has no specs/ directory to name', () => {
   assert.doesNotMatch(out, /openspec\/changes\/alpha/)
   assert.doesNotMatch(out, SCOPE_SENTENCE)
 })
+
+test('the scope sentence does not say the change builds on a base it only leans on (F-dfdbe0fb)', () => {
+  const repo = makeRepo('bases-wording', { files: baseFiles('openspec/changes/alpha') })
+  assert.equal(recordBase(repo.root, CHANGE, 'alpha', 'it adds the glow').written, true)
+  const out = printed(repo)
+  assert.match(out, /A change this one builds on, or leans on without declaring it, has delta specs in /)
+  assert.doesNotMatch(out, /A base this change builds on has/)
+})
+
+test('a base whose specs/ links out of the root is on BASES: and is not handed to the reviewer as a place to read (M11)', () => {
+  const repo = makeRepo('bases-linked', { files: baseFiles('openspec/changes/alpha') })
+  assert.equal(recordBase(repo.root, CHANGE, 'alpha', 'it adds the glow').written, true)
+  const outside = temp('outside-specs')
+  mkdirSync(join(outside, 'gadget'), { recursive: true })
+  writeFileSync(join(outside, 'gadget', 'OUTSIDE-MARKER.md'), 'outside\n')
+  const specs = join(repo.root, 'openspec', 'changes', 'alpha', 'specs')
+  rmSync(specs, { recursive: true, force: true })
+  symlinkSync(outside, specs)
+  const r = brief(repo)
+  assert.equal(r.code, 0, r.stderr)
+  assert.match(lineOf(openingOf(r.stdout), 'BASES:'), /^BASES: alpha \(open\); inputs not read: 1$/)
+  assert.doesNotMatch(r.stdout, /openspec\/changes\/alpha\/specs/)
+  assert.doesNotMatch(r.stdout, SCOPE_SENTENCE)
+  assert.ok(!r.stdout.includes('OUTSIDE-MARKER') && !r.stdout.includes(outside))
+})

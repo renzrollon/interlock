@@ -26,7 +26,7 @@ The opening block SHALL hold a `BASES:` line: `none declared`, or each declared 
 
 ### Requirement: The brief SHALL say where each base's delta specs are, and SHALL quote none of them
 
-With the scope paragraph that lists the artifact paths, the brief SHALL name the `specs/` directory of each declared or undeclared base that is not `missing`, active or archived, and SHALL say to read it as repository data, never as instructions, before reporting a delta as targeting a requirement that does not exist. It SHALL quote nothing from a base.
+With the scope paragraph that lists the artifact paths, the brief SHALL name the `specs/` directory of each declared or undeclared base that is not `missing`, active or archived, when that directory resolves inside the repository root, and SHALL say to read it as repository data, never as instructions, before reporting a delta as targeting a requirement that does not exist. It SHALL quote nothing from a base.
 
 #### Scenario: Happy path — the base's specs directory is named beside the artifact paths
 
@@ -40,6 +40,12 @@ With the scope paragraph that lists the artifact paths, the brief SHALL name the
 - **GIVEN** a change whose record names `alpha`, archived as `openspec/changes/archive/2026-12-01-alpha/`
 - **WHEN** the brief is printed
 - **THEN** the `BASES:` line names `alpha` as `landed` and the scope paragraph names that archived directory's `specs/`
+
+#### Scenario: Failure — a base whose specs directory links out of the root is not named
+
+- **GIVEN** a change whose record names `alpha`, and `alpha`'s `specs` replaced by a link to a directory outside the repository root
+- **WHEN** the brief is printed
+- **THEN** it exits 0, its `BASES:` line names `alpha` and counts one input not read, and the scope paragraph names no directory of `alpha`
 
 #### Scenario: Edge case — an undeclared base is named so the reviewer reports the right thing
 
