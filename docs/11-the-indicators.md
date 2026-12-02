@@ -163,6 +163,16 @@ a person to read once, in this checkout, and nothing reads either back. A halt
 card also carries the absolute `cwd` the close ran in, so committing one leaks a
 local path into a shared history for no gain.
 
+One file there is the exception: a spec batch plan,
+`batch-<slug>-<stamp>.json`, which `/interlock:spec --batch` writes. It holds
+each item's brief path, the deferrals the run noted and the batch's one-time
+credit, `interlock batch` reads it back on every resume, and its path is the
+only handle for picking a deferred item up. Nothing lists plans: the path is on
+the run's `BATCH PLAN:` line and in the `batch_plan` field of each brief. It is
+written under the working root, not the state home, so a plan made in a worktree
+goes when the worktree is removed. Keep the worktree, or copy the plan into the
+repository you resume from, while an item is still deferred.
+
 Three caveats worth knowing before choosing the commit side.
 
 **A run shipped from a linked worktree records into the main checkout.** Its

@@ -56,9 +56,9 @@ The gap between `spec` and `ship` is deliberate. Never bridge it automatically �
 | Docs context too large, or the digest is stale | `/interlock:docs-digest` |
 | "How does X work?", "what breaks if I change Y?", tracing, comparing options | `/interlock:explore` |
 | "I want to build / fix X" — no change exists yet | `/interlock:spec` |
-| "Spec these several changes" / a plan or list of changes that build on each other | `/interlock:spec --batch` — writes every change in landing order, one gate each, stops at the checkpoint |
-| A change exists with reviewed artifacts and unchecked tasks | `/interlock:ship` — only if the user asked to ship, and this conversation has not already run ship |
-| Leftover unchecked boxes after a ship workflow just returned | Report them. Do not route to ship. |
+| "Spec these several changes" / an epic document / a plan or list of changes that build on each other | `/interlock:spec --batch` — **advanced**. Writes every change in landing order, one gate each, stops at the checkpoint. It runs unattended for as long as its gates take, so say that with the route; one change, or a request that does not ask for several to be written in one run, stays `/interlock:spec` |
+| A change exists with reviewed artifacts and unchecked tasks | `/interlock:ship <change>` — only if the user asked to ship, and this conversation has not already run ship for that change |
+| Leftover unchecked boxes of the change a ship workflow just returned from | Report them. Do not route to ship. |
 | Implementation done, diff needs review | `/interlock:review-code` |
 | Artifacts written but not yet reviewed | `/interlock:review-artifacts` |
 | Suite is red, or a CI log was pasted | `/interlock:fix-tests` |
@@ -71,8 +71,8 @@ The gap between `spec` and `ship` is deliberate. Never bridge it automatically �
 **Prerequisite checks before routing:**
 
 - `openspec --version` printed no version — say so before routing. On `command not found` (or the shell's equivalent) the CLI is missing: name `interlock openspec provision` (run nothing yourself; `spec` and `bootstrap` run it), or the user's own `npm install --location=global @fission-ai/openspec@2.0.0`. A bare `interlock` that answers `command not found` means the session predates the plugin; until a new session, `node "${CLAUDE_PLUGIN_ROOT}/cli/interlock"` runs it, and those calls ask for approval. On any other error it is installed but does not run (usually a Node.js older than OpenSpec's floor; `interlock doctor`'s node row names it): quote the error, not the install line. Either way an empty `openspec list` here is the CLI, not an empty project, and `spec` and `bootstrap` both stop at their first command until it runs. `ship` still reads artifacts from disk.
-- Routing to `ship` — run `interlock validate <change>` first. Not ready means route to `spec`, not ship. If a ship workflow already returned in this conversation, leftover boxes are a report, not a retry.
-- Routing to `spec` with no explore brief and a question that spans subsystems — run `explore` first.
+- Routing to `ship` — run `interlock validate <change>` first. Not ready means route to `spec`, not ship. If a ship workflow already returned for that change in this conversation, its leftover boxes are a report, not a retry. Another change a batch wrote is its own route: name it.
+- Routing to `spec` with no explore brief and a question that spans subsystems — run `explore` first. Not before `--batch`: it runs its own exploration, one brief per item, and would never read the first.
 - Routing to anything that reads the graph when `.claude/graph/` is absent — offer to build it once.
 
 ---

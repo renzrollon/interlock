@@ -17,7 +17,7 @@
 
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -230,4 +230,49 @@ test('readArtifactGate writes nothing and never throws on a root that does not e
   const missing = join(tmp, `nothing-${n++}`)
   const r = readArtifactGate(missing, 'alpha')
   assert.equal(r.reading, 'none')
+})
+
+// --- PR #50 review (M1) and blast radius (B2) ----------------------------------
+
+test('M1: a .claude that cannot be searched reads "not read", never as no findings file', {
+  skip: IS_ROOT ? 'root ignores mode bits' : false
+}, () => {
+  const dir = root()
+  writeFileSync(metrics(dir, 'alpha', '20261101-080000'), record([]))
+  assert.equal(readArtifactGate(dir, 'alpha').reading, 'passed')
+  const claude = join(dir, '.claude')
+  chmodSync(claude, 0o000)
+  try {
+    const r = readArtifactGate(dir, 'alpha')
+    assert.equal(r.reading, 'not read')
+    assert.equal(r.reason, 'EACCES')
+    assert.equal(r.file, null)
+  } finally {
+    chmodSync(claude, 0o755)
+  }
+})
+
+test('M1: a metrics path that is not a directory reads "not read", and only an absent one reads none', () => {
+  const dir = mkdtempSync(join(tmp, `root${n++}-`))
+  mkdirSync(join(dir, '.claude'))
+  writeFileSync(join(dir, '.claude', 'metrics'), 'a file where the directory should be\n')
+  const r = readArtifactGate(dir, 'alpha')
+  assert.equal(r.reading, 'not read')
+  assert.equal(r.reason, 'ENOTDIR')
+})
+
+test('B2: a findings file that links out of the repository is not followed: it reads "not read" with a fixed reason', () => {
+  const dir = root()
+  const outside = join(tmp, `outside-${n++}.json`)
+  writeFileSync(outside, record([]))
+  symlinkSync(outside, metrics(dir, 'alpha', '20261101-080000'))
+  const r = readArtifactGate(dir, 'alpha')
+  assert.equal(r.file, rel('alpha', '20261101-080000'))
+  assert.equal(r.reading, 'not read')
+  assert.match(r.reason, /outside the repository root/)
+  // A link that stays inside the repository is read.
+  const inside = root()
+  writeFileSync(join(inside, 'kept.json'), record([blocker('openspec/changes/alpha/design.md', 'b')]))
+  symlinkSync(join(inside, 'kept.json'), metrics(inside, 'alpha', '20261101-080000'))
+  assert.equal(readArtifactGate(inside, 'alpha').reading, 'blocked')
 })

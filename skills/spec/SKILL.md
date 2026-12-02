@@ -103,18 +103,18 @@ Prefer a durable handoff over re-deriving discovery from chat. See `${CLAUDE_PLU
 
 1. `--brief <path>` given → read that file, skip matching.
 2. Otherwise: `ls -t .claude/handoff/explore-*.md 2>/dev/null | head -5`
-3. Pick the newest brief whose `## Meta` topic, slug, or `suggested_change_name` overlaps the request (or the newest one if only a single recent brief exists and the topic is vague).
+3. Pick the newest brief whose `## Meta` topic, slug, or `suggested_change_name` overlaps the request (or the newest one if only a single recent brief exists and the topic is vague). A brief whose `batch_plan` is not `none` is one item's brief of a batch: match it only when the request names its `suggested_change_name`, never as the newest one, and when every brief listed is a batch's, list again with a longer `head` before deciding that none matches.
 4. **Read the matched brief first.** Prefer its recommendations over re-exploring; reopen code only for gaps or contradictions.
 5. From `## Pending Clarifications`, ask only what genuinely blocks a correct proposal. Skip anything already covered by `## Assumptions Made` that the user does not contest.
 6. If `suggested_change_name` is set and the user gave no name, use it.
 
 No matching brief is fine — but if none exists and `--no-explore` was not passed, **run `/interlock:explore --autonomous` now** and require a decision-oriented brief: conclusions, a recommended direction, options with a winner, assumptions, pending clarifications, and only cited `file:line` spans. Do not ask for an inventory of every file touched. Use the brief it writes. A spec built on unexplored ground is the most expensive kind to get wrong.
 
-`--batch` writes an epic's changes in one run, each from its own brief by path, and loads this skill one time.
+`--batch` writes an epic's changes in one run, each from its own brief by path, and loads this skill one time. Never infer the flag: without it this skill writes one change and starts no batch, whatever the request names.
 
 Spec spawns nothing itself. The only workers on this path are explore's investigators and the artifact gate's reviewer, and each is routed by role: explore reads `interlock routing explore-investigator` and the gate reads `interlock routing artifact-reviewer`, and each passes what it prints. The cost policy is read from the CLI, never from this skill, so do not name a model or an effort level when you hand off to explore.
 
-**One change or an epic.** Decide the width before writing. A request that spans many subsystems, or one whose brief reads "cover everything", does not converge at the artifact gate, because a reader of a change that size always finds more. Split it into an epic of briefs, each brief one change with its own gate, and say the split at the checkpoint. Section 4 then measures it: `interlock validate` reports the width once the delta specs exist, and a wide change stops there.
+**One change or an epic.** Decide the width before writing. A request that spans many subsystems, or one whose brief reads "cover everything", does not converge at the artifact gate, because a reader of a change that size always finds more. Split it into an epic of briefs, each brief one change with its own gate, and say the split at the checkpoint, where `/interlock:spec --batch` is how the owner has the split written in one run. Section 4 then measures it: `interlock validate` reports the width once the delta specs exist, and a wide change stops there.
 
 ### 1c. Check the ground is current
 

@@ -155,8 +155,12 @@ function freshRun(ctx) {
   ctx.put(`openspec/changes/${CHANGE}/tasks.md`, TASKS_MD)
 }
 
-/** A spec batch plan of two unwritten items, the second built on the scratch change too. */
-const BATCH_PLAN = '.claude/handoff/batch-smoke-20261202-100000.json'
+/**
+ * A spec batch plan of two unwritten items, the second built on the scratch change too.
+ * It sits outside `.claude/handoff/`, so the `run close --halt` row further down is
+ * still the row that makes that directory for its resume card (PR #50 blast radius, B13).
+ */
+const BATCH_PLAN = 'briefs/batch-smoke-20261202-100000.json'
 const putBatchPlan = ctx =>
   ctx.put(BATCH_PLAN, {
     schema: 'interlock.spec-batch/1',
@@ -324,7 +328,7 @@ export const INVENTORY = [
   // orders them, status reads both as planned, and the one writer records a deferral and refuses
   // a credit for a batch that is not all clean.
   { bin: I, argv: ['batch', 'check', BATCH_PLAN, '--json'], codes: [0], keys: ['ok', 'problems', 'order', 'over', 'cap', 'lines'], setup: putBatchPlan, check: r => (stepOf(r).order.join(' ') === 'smoke-alpha smoke-beta' ? '' : 'not in landing order') },
-  { bin: I, argv: ['batch', 'status', BATCH_PLAN, '--json'], codes: [0], keys: ['plan', 'items', 'next', 'gates', 'allClean', 'credited', 'lines'], setup: putBatchPlan, check: r => (stepOf(r).next === 'smoke-alpha' && stepOf(r).items.every(i => i.state === 'planned') ? '' : 'not every item planned') },
+  { bin: I, argv: ['batch', 'status', BATCH_PLAN, '--json'], codes: [0], keys: ['plan', 'items', 'next', 'gates', 'allClean', 'credited'], setup: putBatchPlan, check: r => (stepOf(r).next === 'smoke-alpha' && stepOf(r).items.every(i => i.state === 'planned') ? '' : 'not every item planned') },
   { bin: I, argv: ['batch', 'note', BATCH_PLAN, 'smoke-beta', '--defer', 'smoke', '--json'], codes: [0], keys: ['ok', 'plan', 'change', 'lines'], setup: putBatchPlan },
   { bin: I, argv: ['batch', 'note', BATCH_PLAN, '--credit', '--json'], codes: [1], keys: ['ok', 'problem', 'lines'], setup: putBatchPlan, check: r => (/not every item is clean/.test(stepOf(r).problem) ? '' : 'not refused as not all clean') },
 

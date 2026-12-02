@@ -800,6 +800,18 @@ const UNREAD_BY_NAME = [
   'interlock depends add "<name>" --on "<base>" --why "<one line>"'
 ]
 
+// PR #50 blast radius, B14: the unread list above is one list for four files, so a batch
+// line fenced in `SKILL.md` or `continuity.md` would pass it unnoticed. The batch lines
+// belong to the batch procedure alone (spec/batch-run, "The spec skill SHALL publish
+// `--batch` and keep the procedure in a file of its own").
+test('the batch lines are fenced in skills/spec/batch.md and in no other skill file', () => {
+  const isBatch = l => l.line.startsWith('interlock batch ')
+  const elsewhere = SKILL_FILES.filter(f => f !== 'skills/spec/batch.md').flatMap(fencedCommandLines).filter(isBatch)
+  assert.deepEqual(elsewhere.map(l => `${l.file}:${l.n}: ${l.line}`), [], 'a batch line is fenced outside the batch procedure')
+  const own = new Set(fencedCommandLines('skills/spec/batch.md').filter(isBatch).map(l => l.line))
+  for (const line of UNREAD_BY_NAME.filter(l => l.startsWith('interlock batch '))) assert.ok(own.has(line), `batch.md no longer fences: ${line}`)
+})
+
 test('every fenced openspec and interlock line in the three skills is one the meter classifies or names as unread', () => {
   const all = SKILL_FILES.flatMap(fencedCommandLines)
   assert.ok(all.length >= 10, `only ${all.length} fenced command lines found`)

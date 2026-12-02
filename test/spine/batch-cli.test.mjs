@@ -13,7 +13,7 @@
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -311,4 +311,102 @@ test('a second credit is refused as already credited', () => {
   assert.equal(again.code, 1)
   assert.match(again.out.problem, /already credited/)
   assert.equal(readFileSync(planFile, 'utf8'), bytes)
+})
+
+// --- PR #50 review (comment 7342592655) and blast radius (7342638605) -----------
+
+const IS_ROOT = typeof process.getuid === 'function' && process.getuid() === 0
+
+test('M2: a refused status and a refused note name the check with --resume, and that check adds no problem', () => {
+  makeChange('alpha')
+  writePlan([item('alpha', [], { kind: 'chore' })])
+  const status = json(['batch', 'status', planFile])
+  assert.equal(status.code, 1)
+  assert.equal(status.out.problems.length, 1)
+  assert.ok(status.out.lines.some(l => l.includes(`interlock batch check ${planFile} --resume`)), status.out.lines.join(' | '))
+  const note = interlock(['batch', 'note', planFile, 'alpha', '--defer', 'x'])
+  assert.match(note.stdout, /interlock batch check \S+ --resume/)
+  // What it names reports the one problem; the bare check would add "already a change".
+  assert.deepEqual(json(['batch', 'check', planFile, '--resume']).out.problems, status.out.problems)
+  assert.equal(json(['batch', 'check', planFile]).out.problems.length, 2)
+})
+
+test('M21: the status object carries no lines, and a refused one carries the check\'s fields', () => {
+  writePlan([item('alpha')])
+  const ok = json(['batch', 'status', planFile])
+  assert.equal(ok.code, 0)
+  assert.deepEqual(Object.keys(ok.out).sort(), ['allClean', 'cap', 'credited', 'gates', 'items', 'next', 'ok', 'order', 'over', 'plan', 'title'])
+  writePlan([item('alpha'), item('alpha')])
+  const refused = json(['batch', 'status', planFile])
+  assert.equal(refused.code, 1)
+  assert.deepEqual(Object.keys(refused.out).sort(), ['cap', 'lines', 'ok', 'order', 'over', 'problems'])
+})
+
+test('M7: a reason is stored as plain words, and one that begins with a dash is refused with nothing written', () => {
+  writePlan([item('alpha')])
+  const noted = interlock(['batch', 'note', planFile, 'alpha', '--defer', 'the heading `Requirement: X` said "no" $(date)'])
+  assert.equal(noted.code, 0, noted.stdout + noted.stderr)
+  const stored = JSON.parse(readFileSync(planFile, 'utf8')).items[0].deferred
+  assert.equal(stored, 'the heading Requirement: X said "no" $(date)')
+  const bytes = readFileSync(planFile, 'utf8')
+  const dashed = interlock(['batch', 'note', planFile, 'alpha', '--defer', '--foo bar'])
+  assert.notEqual(dashed.code, 0)
+  assert.equal(readFileSync(planFile, 'utf8'), bytes)
+})
+
+test('M4: check --resume prints one BATCH RESUMED line naming what it took as the plan\'s own, in its text and in lines', () => {
+  makeChange('alpha')
+  writePlan([item('alpha'), item('beta', ['alpha'])])
+  const text = interlock(['batch', 'check', planFile, '--resume'])
+  assert.equal(text.code, 0)
+  const resumed = text.stdout.split('\n').filter(l => l.startsWith('BATCH RESUMED:'))
+  assert.equal(resumed.length, 1)
+  assert.match(resumed[0], /1 item\(s\).*alpha \(a change\)/)
+  assert.deepEqual(json(['batch', 'check', planFile, '--resume']).out.lines.filter(l => l.startsWith('BATCH RESUMED:')), resumed)
+})
+
+test('B2: the checkpoint card and the batch card read one findings file the same way', () => {
+  makeChange('alpha')
+  writePlan([item('alpha')])
+  const cards = () => ({
+    gate: interlock(['checkpoint', 'alpha']).stdout.split('\n').find(l => l.startsWith('gate:')),
+    row: interlock(['batch', 'status', planFile]).stdout.split('\n').find(l => l.startsWith('1. alpha'))
+  })
+  const finding = severity => ({ severity, file: 'openspec/changes/alpha/design.md', line: 3, title: severity, description: 'd' })
+
+  writeGate('alpha', [finding('warning')])
+  let c = cards()
+  assert.equal(c.gate, 'gate: passed · blocker 0 · warning 1 · suggestion 0 · malformed 0')
+  assert.match(c.row, /^1\. alpha — clean \(warning 1\)/)
+
+  writeGate('alpha', [finding('blocker'), finding('warning')])
+  c = cards()
+  assert.equal(c.gate, 'gate: blocked · blocker 1 · warning 1 · suggestion 0 · malformed 0')
+  assert.match(c.row, /^1\. alpha — blocked \(blocker 1 · warning 1\)/)
+
+  writeFileSync(join(root, '.claude', 'metrics', 'review-artifacts-alpha-20261201-100000.json'), '{ not json')
+  c = cards()
+  assert.match(c.gate, /^gate: \.claude\/metrics\/review-artifacts-alpha-20261201-100000\.json was not read \(/)
+  assert.match(c.row, /^1\. alpha — unread: the findings file could not be read/)
+})
+
+test('B2: a metrics directory that cannot be listed is said on both cards, and neither says there is no findings file', {
+  skip: IS_ROOT ? 'root ignores mode bits' : false
+}, () => {
+  makeChange('alpha')
+  writeGate('alpha')
+  writePlan([item('alpha')])
+  const metricsDir = join(root, '.claude', 'metrics')
+  chmodSync(metricsDir, 0o000)
+  try {
+    const card = interlock(['checkpoint', 'alpha'])
+    assert.equal(card.code, 0, card.stderr)
+    const gate = card.stdout.split('\n').find(l => l.startsWith('gate:'))
+    assert.equal(gate, 'gate: .claude/metrics could not be listed (EACCES)')
+    assert.ok(!/no findings file is recorded/.test(card.stdout))
+    const row = interlock(['batch', 'status', planFile]).stdout.split('\n').find(l => l.startsWith('1. alpha'))
+    assert.match(row, /^1\. alpha — unread: \.claude\/metrics could not be listed \(EACCES\)/)
+  } finally {
+    chmodSync(metricsDir, 0o755)
+  }
 })

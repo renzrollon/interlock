@@ -38,6 +38,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -94,7 +95,10 @@ function writeChange(root, name, { ready = true, tasks = 2, capabilities = 1, le
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'proposal.md'), '# P\nwhy\n')
   if (!ready) return dir
-  writeFileSync(join(dir, 'design.md'), '# D\nhow\n')
+  // The design names D1, so the fixture's own `agent_resolved` row is a valid one:
+  // without it every fixture ledger was invalid and the card's count sat over a
+  // ledger `interlock ledger` refuses (PR #50 review, M3).
+  writeFileSync(join(dir, 'design.md'), '# D\nhow (D1)\n')
   writeFileSync(join(dir, 'tasks.md'), Array.from({ length: tasks }, (_, i) => `- [ ] 1.${i + 1} task ${i + 1}`).join('\n') + '\n')
   for (let c = 0; c < capabilities; c += 1) {
     mkdirSync(join(dir, 'specs', `cap${c}`), { recursive: true })
@@ -861,7 +865,12 @@ test('a gate with blockers reads blocked and the row carries the counts, the fin
   const root = makeRoot()
   writeChange(root, 'alpha', { needsHuman: 1, tasks: 3, capabilities: 2 })
   writeGate(root, 'alpha', [blocker('openspec/changes/alpha/design.md', 'b1'), blocker('openspec/changes/alpha/design.md', 'b2'), warning('w')], '20261201-100000')
-  const r = read(root, writePlan(root, planOf([item('alpha', [], { brief: '/some/brief.md' }), item('beta', ['alpha'])])))
+  // A recorded brief is looked at on every read (PR #50 review, M12; spec/batch-run,
+  // "Each item of the status JSON SHALL carry the fields a reader needs"), so the
+  // fixture's brief is a file that exists inside the root.
+  const brief = '.claude/handoff/explore-alpha-20261202-090000.md'
+  writeFileSync(join(root, brief), '# brief\n')
+  const r = read(root, writePlan(root, planOf([item('alpha', [], { brief }), item('beta', ['alpha'])])))
   const a = entry(r, 'alpha')
   assert.equal(a.state, 'blocked')
   assert.equal(a.change, 'alpha')
@@ -873,7 +882,9 @@ test('a gate with blockers reads blocked and the row carries the counts, the fin
   assert.equal(a.width.tasks, 3)
   assert.equal(a.width.wide, false)
   assert.deepEqual(a.after, [])
-  assert.equal(a.brief, '/some/brief.md')
+  assert.equal(a.brief, brief)
+  assert.equal(a.briefNote, null)
+  assert.equal(a.ledgerInvalid, 0)
   assert.ok(!a.reason)
   assert.equal(r.gates.blocked, 1)
 })
@@ -1381,4 +1392,374 @@ test('a credit refuses a plan with an item that is merely planned, and one with 
   const bytes = readFileSync(plan, 'utf8')
   assert.equal(noteItem(root, plan, null, { credit: true }).ok, false)
   assert.equal(readFileSync(plan, 'utf8'), bytes)
+})
+
+// ---------------------------------------------------------------------------
+// PR #50 review (comment 7342592655, ids M1 to M27; round 0, ids F-…)
+// ---------------------------------------------------------------------------
+
+test('M1: an archive that cannot be listed is said: the first check refuses, and an item with no directory reads unread, never planned', {
+  skip: IS_ROOT ? 'root ignores mode bits' : false
+}, () => {
+  const root = makeRoot()
+  archive(root, 'alpha')
+  const plan = writePlan(root, planOf([item('alpha'), item('beta', ['alpha'])]))
+  assert.equal(stateOf(read(root, plan), 'alpha'), 'landed', 'readable, the archived item is landed')
+  const archiveDir = join(root, 'openspec', 'changes', 'archive')
+  chmodSync(archiveDir, 0o000)
+  try {
+    const first = assessBatch(root, plan, {})
+    assert.equal(first.ok, false)
+    assert.ok(first.problems.some(p => /openspec\/changes\/archive could not be listed \(EACCES\)/.test(p)), first.problems.join(' | '))
+    const r = read(root, plan)
+    assert.equal(r.ok, true)
+    assert.equal(stateOf(r, 'alpha'), 'unread')
+    assert.match(entry(r, 'alpha').reason, /openspec\/changes\/archive could not be listed \(EACCES\)/)
+    assert.equal(r.next, null, 'a landed change is never written again because its archive could not be read')
+    assert.equal(stateOf(r, 'beta'), 'unread')
+    assert.equal(r.allClean, false)
+  } finally {
+    chmodSync(archiveDir, 0o755)
+  }
+})
+
+test('M1: an after entry that could only be an archived change is not called unknown when the archive cannot be listed', {
+  skip: IS_ROOT ? 'root ignores mode bits' : false
+}, () => {
+  const root = makeRoot()
+  archive(root, 'omega')
+  const plan = writePlan(root, planOf([item('alpha', ['omega'])]))
+  assert.equal(read(root, plan).ok, true)
+  const archiveDir = join(root, 'openspec', 'changes', 'archive')
+  chmodSync(archiveDir, 0o000)
+  try {
+    const r = read(root, plan)
+    assert.equal(r.ok, false)
+    assert.match(r.problems.join('\n'), /after entry 1 could not be looked up: openspec\/changes\/archive could not be listed/)
+    assert.ok(!/names neither/.test(r.problems.join('\n')))
+  } finally {
+    chmodSync(archiveDir, 0o755)
+  }
+})
+
+test('M1: a .claude that cannot be searched reads a clean item unread, never written and never gated again', {
+  skip: IS_ROOT ? 'root ignores mode bits' : false
+}, () => {
+  const root = makeRoot()
+  writeChange(root, 'alpha')
+  writeGate(root, 'alpha', [])
+  // The plan sits outside `.claude` here, so only the gate's own input is unreadable.
+  mkdirSync(join(root, 'plans'))
+  const plan = join(root, 'plans', 'batch.json')
+  writeFileSync(plan, JSON.stringify(planOf([item('alpha'), item('beta', ['alpha'])])))
+  assert.equal(stateOf(read(root, plan), 'alpha'), 'clean')
+  const claude = join(root, '.claude')
+  chmodSync(claude, 0o000)
+  try {
+    assertUnread(read(root, plan), '.claude unsearchable')
+  } finally {
+    chmodSync(claude, 0o755)
+  }
+})
+
+test('M2: status and note name the check with --resume, the form that does not refuse the plan\'s own items', () => {
+  const root = makeRoot()
+  writeChange(root, 'alpha')
+  const plan = writePlan(root, planOf([item('alpha', [], { kind: 'chore' })]))
+  const r = read(root, plan)
+  assert.equal(r.ok, false)
+  assert.equal(r.problems.length, 1)
+  const named = r.lines.find(l => l.includes('interlock batch check'))
+  assert.match(named, /interlock batch check \S+ --resume and fix what it names$/)
+  // The command it names reports the same problems, no "already a change" added.
+  const resumed = assessBatch(root, plan, { resume: true })
+  assert.deepEqual(resumed.problems, r.problems)
+  assert.match(noteItem(root, plan, 'alpha', { defer: 'x' }).problem, /interlock batch check \S+ --resume/)
+})
+
+test('M3: an invalid ledger row is counted beside the needs_human rows, never dropped', () => {
+  const root = makeRoot()
+  const dir = writeChange(root, 'alpha')
+  writeGate(root, 'alpha', [])
+  writeFileSync(
+    join(dir, 'decisions.md'),
+    serializeLedger('alpha', [
+      { id: 'D1', question: 'Name the module', class: 'agent_resolved', resolution: 'x', evidence: 'design.md D1' },
+      { id: 'D2', question: 'An unknown class', class: 'maybe', resolution: 'x', evidence: 'y' },
+      { id: 'D9', question: 'An id the design never names', class: 'agent_resolved', resolution: 'x', evidence: 'design.md' }
+    ])
+  )
+  const r = read(root, writePlan(root, planOf([item('alpha')])))
+  const a = entry(r, 'alpha')
+  assert.equal(a.state, 'clean')
+  assert.equal(a.needsHuman, 0)
+  assert.equal(a.ledgerInvalid, 2)
+  assert.match(rowOf(cardLines(r), 'alpha'), /needs you: 0 · ledger invalid 2/)
+  // A valid ledger prints no such part.
+  const ok = makeRoot()
+  writeChange(ok, 'alpha', { needsHuman: 1 })
+  const row = rowOf(cardLines(read(ok, writePlan(ok, planOf([item('alpha')])))), 'alpha')
+  assert.match(row, /needs you: 1/)
+  assert.ok(!row.includes('ledger invalid'))
+})
+
+test('M4: --resume says which names it took as the plan\'s own, and the first check and a fresh plan say nothing', () => {
+  const root = makeRoot()
+  writeChange(root, 'alpha')
+  archive(root, 'beta')
+  writeGate(root, 'gamma', [])
+  const plan = writePlan(root, planOf([item('alpha'), item('beta'), item('gamma'), item('delta')]))
+  const r = assessBatch(root, plan, { resume: true })
+  assert.equal(r.ok, true)
+  const line = r.lines.find(l => l.startsWith('BATCH RESUMED:'))
+  assert.ok(line, r.lines.join(' | '))
+  assert.match(line, /3 item\(s\)/)
+  for (const part of ['alpha (a change)', 'beta (archived)', 'gamma (a findings file)']) assert.ok(line.includes(part), part)
+  assert.ok(!line.includes('delta'))
+  assert.match(line, /without --resume/)
+  const fresh = makeRoot()
+  const freshPlan = writePlan(fresh, planOf([item('alpha')]))
+  for (const opts of [{}, { resume: true }]) assert.ok(!assessBatch(fresh, freshPlan, opts).lines.some(l => l.startsWith('BATCH RESUMED:')))
+  assert.ok(!read(root, plan).lines.some(l => l.startsWith('BATCH RESUMED:')), 'status and note do not print it')
+})
+
+test('M11: a brief another item already holds is refused, and the plan is untouched', () => {
+  const { root, plan, brief } = noteFixture()
+  assert.equal(noteItem(root, plan, 'alpha', { brief }).ok, true)
+  const bytes = readFileSync(plan, 'utf8')
+  // The same file by a relative path is still the same file.
+  for (const again of [brief, '.claude/handoff/explore-alpha-20261202-090000.md']) {
+    const r = noteItem(root, plan, 'beta', { brief: again })
+    assert.equal(r.ok, false)
+    assert.match(r.problem, /already recorded for alpha/)
+    assert.equal(readFileSync(plan, 'utf8'), bytes)
+  }
+  assert.equal(noteItem(root, plan, 'alpha', { brief }).ok, true, 'an item may record its own brief again')
+})
+
+test('M12: a recorded brief is looked at on every read: gone or outside the repository, it reads null with why', () => {
+  const root = makeRoot()
+  const outside = join(tmp, `outside-${n++}.md`)
+  writeFileSync(outside, '# elsewhere\n')
+  const plan = writePlan(
+    root,
+    planOf([
+      item('alpha', [], { brief: '.claude/handoff/explore-alpha-gone.md' }),
+      item('beta', [], { brief: outside }),
+      item('gamma')
+    ])
+  )
+  const r = read(root, plan)
+  assert.equal(r.ok, true)
+  assert.equal(entry(r, 'alpha').brief, null)
+  assert.equal(entry(r, 'alpha').briefNote, 'brief not found')
+  assert.equal(entry(r, 'beta').brief, null)
+  assert.equal(entry(r, 'beta').briefNote, 'brief outside the repository')
+  assert.equal(entry(r, 'gamma').briefNote, null)
+  const lines = cardLines(r)
+  assert.match(rowOf(lines, 'alpha'), /brief not found/)
+  assert.match(rowOf(lines, 'beta'), /brief outside the repository/)
+  assert.match(rowOf(lines, 'gamma'), /no brief/)
+})
+
+test('F-60a6d253: a brief outside the repository, or behind a link that leaves it, is refused by note', () => {
+  const { root, plan } = noteFixture()
+  const bytes = readFileSync(plan, 'utf8')
+  const outside = join(tmp, `outside-${n++}.md`)
+  writeFileSync(outside, '# elsewhere\n')
+  const link = join(root, '.claude', 'handoff', 'explore-link.md')
+  symlinkSync(outside, link)
+  for (const brief of [outside, link, '../x.md']) {
+    const r = noteItem(root, plan, 'alpha', { brief })
+    assert.equal(r.ok, false, brief)
+    assert.match(r.problem, /not a file inside the repository|does not exist as a file/, brief)
+    assert.equal(readFileSync(plan, 'utf8'), bytes, brief)
+  }
+})
+
+test('M14: a name OpenSpec would refuse or read as a flag is a problem named by position, never quoted', () => {
+  for (const bad of ['--help', 'Alpha', '.hidden', 'a_b', 'a--b', '-x']) {
+    const root = makeRoot()
+    const out = assessBatch(root, writePlan(root, planOf([item('alpha'), item(bad)])), {})
+    assert.equal(out.ok, false, bad)
+    assert.ok(out.problems.some(p => /^item 2 has a change name that is not /.test(p)), `${bad}: ${out.problems.join(' | ')}`)
+    assert.ok(!JSON.stringify(out.problems).includes(bad), `${bad} is not quoted`)
+  }
+  const root = makeRoot()
+  assert.equal(assessBatch(root, writePlan(root, planOf([item('add-2-things'), item('x9')])), {}).ok, true)
+})
+
+test('M15: a plan over the byte cap, a plan that is a link and a plan that is not a file are each refused, by every reader', () => {
+  const root = makeRoot()
+  const big = writePlan(root, JSON.stringify(planOf([item('alpha', [], { intent: 'x'.repeat(LIMITS.maxBatchPlanBytes) })])), 'batch-big.json')
+  const real = writePlan(root, planOf([item('alpha')]), 'batch-real.json')
+  const link = join(root, '.claude', 'handoff', 'batch-link.json')
+  symlinkSync(real, link)
+  const dir = join(root, '.claude', 'handoff', 'batch-dir.json')
+  mkdirSync(dir)
+  const cases = { [big]: /over the \d+-byte cap/, [link]: /the plan is a link/, [dir]: /not a regular file/ }
+  for (const [path, why] of Object.entries(cases)) {
+    for (const r of [assessBatch(root, path, {}), assessBatch(root, path, { resume: true }), read(root, path)]) {
+      assert.equal(r.ok, false, path)
+      assert.equal(r.problems.length, 1, path)
+      assert.match(r.problems[0], why, path)
+    }
+    const noted = noteItem(root, path, 'alpha', { defer: 'x' })
+    assert.equal(noted.ok, false, path)
+    assert.match(noted.problem, why, path)
+  }
+  // The file a link points to never gets a note meant for the link.
+  assert.equal(planJson(real).items[0].deferred, undefined)
+  assert.ok(statSync(link, { throwIfNoEntry: false }), 'the link is left as it was')
+})
+
+test('M15: a plan too deep to order is one problem, never a throw', () => {
+  const root = makeRoot()
+  // A chain as long as the byte cap allows: each item after the one before it.
+  const items = []
+  for (let i = 0; JSON.stringify(items).length < LIMITS.maxBatchPlanBytes - 400; i += 1) {
+    items.push({ change: `c${i}`, intent: 'i', kind: 'feature', after: i ? [`c${i - 1}`] : [] })
+  }
+  const plan = writePlan(root, JSON.stringify({ schema: BATCH_SCHEMA, title: 't', source: 's', items }))
+  let r
+  assert.doesNotThrow(() => {
+    r = assessBatch(root, plan, { shallow: true })
+  })
+  assert.equal(typeof r.ok, 'boolean')
+  assert.ok(Array.isArray(r.problems) && Array.isArray(r.lines))
+  if (!r.ok) assert.match(r.problems[0], /could not be assessed/)
+})
+
+test('M22: a plan outside the repository is refused the same by check, status and note', () => {
+  const root = makeRoot()
+  const other = makeRoot()
+  const plan = writePlan(other, planOf([item('alpha')]))
+  for (const r of [assessBatch(root, plan, {}), assessBatch(root, plan, { resume: true }), read(root, plan)]) {
+    assert.equal(r.ok, false)
+    assert.match(r.problems[0], /the plan is outside the repository root/)
+  }
+  const noted = noteItem(root, plan, 'alpha', { defer: 'x' })
+  assert.equal(noted.ok, false)
+  assert.match(noted.problem, /the plan is outside the repository root/)
+  assert.equal(planJson(plan).items[0].deferred, undefined)
+})
+
+test('M16: a noted reason is stored as one printable line of bounded length', () => {
+  const { root, plan } = noteFixture()
+  const reason = `stop \u001b[31mred\u001b[0m \u202eevil\u200b \`interlock x\`\nnext line ${'y'.repeat(400)}`
+  assert.equal(noteItem(root, plan, 'alpha', { defer: reason }).ok, true)
+  const stored = planJson(plan).items.find(i => i.change === 'alpha').deferred
+  assert.ok(!/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff`]/.test(stored), JSON.stringify(stored))
+  assert.ok(stored.length <= 200, `stored ${stored.length} characters`)
+  assert.ok(stored.startsWith('stop'))
+  assert.ok(stored.endsWith('…'))
+  const r = read(root, plan)
+  assert.equal(entry(r, 'alpha').reason, stored)
+  // A hand-edited title of any length is one bounded line on the card.
+  const long = makeRoot()
+  const card = cardLines(read(long, writePlan(long, planOf([item('alpha')], { title: 'T'.repeat(5000) }))))
+  assert.ok(card[0].length < 400, `the title line is ${card[0].length} characters`)
+})
+
+test('M17: a printed command quotes a plan path that is not one shell word', () => {
+  const root = makeRoot()
+  mkdirSync(join(root, 'my plans'))
+  const plan = join(root, 'my plans', 'batch one.json')
+  writeFileSync(plan, JSON.stringify(planOf([item('alpha', [], { deferred: 'no progress' }), item('beta', [], { kind: 'chore' })])))
+  const bad = read(root, plan)
+  assert.equal(bad.ok, false)
+  assert.ok(bad.lines.some(l => l.includes(`interlock batch check '${plan}' --resume`)), bad.lines.join(' | '))
+  writeFileSync(plan, JSON.stringify(planOf([item('alpha', [], { deferred: 'no progress' })])))
+  const row = rowOf(cardLines(read(root, plan)), 'alpha')
+  assert.ok(row.endsWith(`clear with: interlock batch note '${plan}' alpha --clear`), row)
+  assert.ok(!row.includes('`'))
+  // A path that is one shell word is printed bare.
+  const plain = writePlan(root, planOf([item('alpha', [], { deferred: 'no progress' })]))
+  assert.ok(rowOf(cardLines(read(root, plain)), 'alpha').endsWith(`interlock batch note ${plain} alpha --clear`))
+})
+
+test('M18: an input that failed is named by path and code, and blanks no field that was read', {
+  skip: IS_ROOT ? 'root ignores mode bits' : false
+}, () => {
+  const root = makeRoot()
+  const dir = writeChange(root, 'alpha')
+  writeGate(root, 'alpha', [blocker('openspec/changes/alpha/design.md', 'b1')])
+  const plan = writePlan(root, planOf([item('alpha'), item('beta', ['alpha'])]))
+  const tasks = join(dir, 'tasks.md')
+  chmodSync(tasks, 0o000)
+  try {
+    const r = read(root, plan)
+    assertUnread(r, 'tasks.md unreadable')
+    const a = entry(r, 'alpha')
+    assert.match(a.reason, /openspec\/changes\/alpha\/tasks\.md could not be read \(EACCES\)/)
+    assert.ok(!/change directory/.test(a.reason))
+    assert.equal(a.findings, findingsPath('alpha', '20261201-100000'), 'the gate was read, so its file is named')
+    assert.equal(a.gate.blocker, 1)
+  } finally {
+    chmodSync(tasks, 0o644)
+  }
+  // An unreadable ledger leaves the gate that was read in place too.
+  const other = makeRoot()
+  writeChange(other, 'alpha', { ledger: 'dir' })
+  writeGate(other, 'alpha', [])
+  const o = entry(read(other, writePlan(other, planOf([item('alpha')]))), 'alpha')
+  assert.equal(o.state, 'unread')
+  assert.match(o.reason, /openspec\/changes\/alpha\/decisions\.md could not be read \(E[A-Z]+\)/)
+  assert.equal(o.needsHuman, 'not read')
+  assert.deepEqual({ blocker: o.gate.blocker, warning: o.gate.warning }, { blocker: 0, warning: 0 })
+  assert.equal(o.findings, findingsPath('alpha', '20261201-100000'))
+})
+
+test('M19: a wide row shows the gate it was read with', () => {
+  const root = makeRoot()
+  writeChange(root, 'alpha', { capabilities: LIMITS.maxChangeCapabilities + 1 })
+  writeGate(root, 'alpha', [blocker('openspec/changes/alpha/design.md', 'b1'), warning('w')])
+  const r = read(root, writePlan(root, planOf([item('alpha')])))
+  assert.equal(stateOf(r, 'alpha'), 'wide')
+  assert.match(rowOf(cardLines(r), 'alpha'), /^1\. alpha — wide \(blocker 1 · warning 1\)/)
+  const bare = makeRoot()
+  writeChange(bare, 'alpha', { capabilities: LIMITS.maxChangeCapabilities + 1 })
+  assert.match(rowOf(cardLines(read(bare, writePlan(bare, planOf([item('alpha')])))), 'alpha'), /^1\. alpha — wide ·/)
+})
+
+test('M21: a shallow read stops after the check and reads no item', () => {
+  const root = makeRoot()
+  writeChange(root, 'alpha')
+  const plan = writePlan(root, planOf([item('alpha'), item('beta', ['alpha'])]))
+  const r = assessBatch(root, plan, { resume: true, shallow: true })
+  assert.equal(r.ok, true)
+  assert.deepEqual(r.order, ['alpha', 'beta'])
+  assert.ok(!('items' in r) && !('next' in r))
+  assert.equal(assessBatch(root, plan, { shallow: true }).ok, false, 'the check still refuses a name that exists')
+})
+
+test('F-385827fa: a write that is refused leaves the plan as it was and no temporary file beside it', {
+  skip: IS_ROOT ? 'root ignores mode bits' : false
+}, () => {
+  const { root, plan } = noteFixture()
+  const bytes = readFileSync(plan, 'utf8')
+  const dir = join(root, '.claude', 'handoff')
+  const before = readdirSync(dir).sort()
+  chmodSync(dir, 0o555)
+  try {
+    const r = noteItem(root, plan, 'alpha', { defer: 'no progress' })
+    assert.equal(r.ok, false)
+    assert.match(r.problem, /the plan was not written/)
+  } finally {
+    chmodSync(dir, 0o755)
+  }
+  assert.equal(readFileSync(plan, 'utf8'), bytes)
+  assert.deepEqual(readdirSync(dir).sort(), before)
+})
+
+test('M22: a plan named through another spelling of the root is inside it, and a note writes the file itself', () => {
+  const root = makeRoot()
+  const plan = writePlan(root, planOf([item('alpha')]))
+  const alias = join(tmp, `alias-${n++}`)
+  symlinkSync(root, alias)
+  const through = join(alias, '.claude', 'handoff', 'batch-demo-20261202-100000.json')
+  assert.equal(read(root, through).ok, true)
+  assert.equal(noteItem(root, through, 'alpha', { defer: 'no progress' }).ok, true)
+  assert.equal(planJson(plan).items[0].deferred, 'no progress')
+  assert.deepEqual(readdirSync(join(root, '.claude', 'handoff')), ['batch-demo-20261202-100000.json'])
 })

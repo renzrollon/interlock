@@ -120,7 +120,15 @@ On a mods host the flow is drawn live, in the status line and in `/interlock-spe
 
 ### Several changes in one run: `--batch`
 
-`/interlock:spec --batch <plan>` takes a plan of several changes, usually the briefs of an epic, and runs the steps above for each in landing order, bases first. It declares each `after` entry with `interlock depends add`, gates each item once, records blockers and leaves them, and defers an item whose base is wide, unread, deferred or blocked outside its task list. It never ships: `--continue` is ignored. `interlock batch check` reads the plan before anything is written, `interlock batch status` derives each item's state from the repository, and `interlock batch note` is the only writer of the plan. At the end it prints the batch card once, suggests review policy, marks each change's checkpoint, and stops with `GOAL MET`. Ship the changes one at a time afterwards. The stop lines are in [04](./04-when-it-stops.md), the verbs in [07](./07-cli-and-configuration.md#several-changes-in-one-spec-run-interlock-batch).
+`/interlock:spec --batch <epic, list or request>` drafts a plan of several changes, usually the briefs of an epic, and runs the steps above for each in landing order, bases first. It declares each `after` entry with `interlock depends add`, gates each item once, records blockers and leaves them, and defers an item that has no directory yet when a base of it in the plan is wide, unread, deferred or blocked outside its task list. It never ships: `--continue` is ignored. `interlock batch check` reads the plan before anything is written, `interlock batch status` derives each item's state from the repository, and `interlock batch note` is the only verb that writes the plan. At the end it prints the batch card once, suggests review policy, marks each change's checkpoint, and stops with `GOAL MET`. The stop lines are in [04](./04-when-it-stops.md), the verbs in [07](./07-cli-and-configuration.md#several-changes-in-one-spec-run-interlock-batch).
+
+Afterwards:
+
+- **Read the card's first row first.** Its rows are in landing order, so a change is read after the ones it builds on. Each row carries the gate's counts and the ledger questions that need you.
+- **Pick up a deferred item** by running `/interlock:spec --batch <plan file>` again once what its row names is settled. The plan's path is on the run's `BATCH PLAN:` line; a plan file is always a resume, so check a plan you wrote by hand with `interlock batch check <plan>` first. A noted deferral is cleared with the command its row prints.
+- **Put an item past the cap in a new plan.** A resume does not pick it up.
+- **Name the change on every command.** With several active changes a nameless `interlock` line or `/interlock:ship` refuses and lists them. Ship one at a time, bases first, and archive each after its merge: two built changes that share a capability hold each other at a person's read in merge confidence until the first is archived.
+- **One batch writes one gate record per item**, so several clean items count as several clean runs of the artifact gate on the autonomy record, and `explore` and `spec` count one time.
 
 ### Artifacts on disk
 
@@ -286,7 +294,7 @@ Claude Code owns the agent loop: tools, permissions, compaction, subagent spawn,
 
 | Path | Role |
 |---|---|
-| `skills/spec/SKILL.md`, `skills/spec/continuity.md` | Interlock spec |
+| `skills/spec/SKILL.md`, `skills/spec/continuity.md`, `skills/spec/batch.md` | Interlock spec, its `--continue` path and its `--batch` path |
 | `skills/ship/SKILL.md` | Trampoline only |
 | `skills/dispatch/SKILL.md` | Pre-flight + route; never auto-bridges spec→ship |
 | `skills/explore/SKILL.md` | Parallel recon; writes explore brief |

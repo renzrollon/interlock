@@ -1,0 +1,24 @@
+{
+  "schema": "interlock.depends-on/1",
+  "dependsOn": [
+    {
+      "change": "say-what-a-change-waits-for",
+      "why": "calls its interlock depends add and order verbs and imports findCycle and landingOrder from lib/depends.mjs",
+      "recordedAt": "2026-12-02T11:08:24.537Z",
+      "specs": [
+        {
+          "path": "specs/change-dependencies/spec.md",
+          "sha256": "4552715c3b515917ab3d1d993288178f012a7e15010459bd365015f361d23b33"
+        },
+        {
+          "path": "specs/spec/artifact-review-brief/spec.md",
+          "sha256": "4658602c75e1b7fe292eb622a6028d74804ab579b8e4c2599e14aac445d80bfd"
+        },
+        {
+          "path": "specs/spec/checkpoint-card/spec.md",
+          "sha256": "33dcb8ff77321ecbd5129fbd334feee146b70b703bb1eeef95dc5d4ecfad10ed"
+        }
+      ]
+    }
+  ]
+}
