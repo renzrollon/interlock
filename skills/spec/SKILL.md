@@ -167,6 +167,7 @@ Filter each ready artifact independently; do not dump the full instructions resp
 
 - **Invariant sweep.** If the change touches a shared or derived value, `tasks.md` must include a task per consumer. Use `interlock-graph consumers <symbol>` for the structural pass, then grep for string-keyed readers. See `${CLAUDE_PLUGIN_ROOT}/shared/INVARIANT-SWEEP.md`.
 - **Pinned versions.** If the design names a dependency without a version, ask for it. **Do not gap-fill a version number** — a plausible-looking wrong pin is worse than an open question.
+- **A change that builds on an unarchived change.** If a delta or the design leans on a requirement, a file or a decision that exists only in another active change, declare it before writing deltas, one command at a time: `interlock depends add "<name>" --on "<base>" --why "<one line>"`. Against a requirement that lives only in that base, write new requirements under `## ADDED`, each with a name of its own; never ADD a requirement name the base adds. A `## MODIFIED` of it needs the base declared, and copies every scenario title from the base's delta. Never pass `--again` without re-reading the change that builds on the base: when the verb refuses because the base moved, re-read this change against the base, then run the same line with `--again`. On any other non-zero exit, print its first line verbatim, write a `needs_human` ledger row naming the base, and write no delta that leans on that base. If the verb answers `Unknown command`, print `DEPENDS: not reported by this CLI`, state the base in `proposal.md`, and go on.
 - **Genuine ambiguity.** Ask when it blocks a correct proposal. Otherwise take a reasonable default to keep momentum. Either way, write the row — see below.
 - **Advisor tool.** This session may have Claude Code's advisor tool because the user turned it on; this skill asks for no call to it. Never run `/advisor` or edit `advisorModel`: whether it is on, and what it spends, is the user's choice. If the session does consult it, its advice is guidance, not evidence: where it conflicts with what the code or the artifacts show, write a ledger row instead of settling it in prose. A call that fails is said at the hand-off and never retried, and the spec continues. The tool being absent is not an error either; §6 says so.
 - **MODIFIED keeps every scenario.** A `## MODIFIED` requirement copies every `#### Scenario:` title its living spec holds, each scenario title verbatim. To drop or rename one, use `## REMOVED` and add the requirement back under `## ADDED`, because archive refuses a MODIFIED block that omits a living scenario.
@@ -246,6 +247,17 @@ interlock validate "<name>" --json
 
 `openspec validate "<name>"` checks this change's delta structure and every MODIFIED block against its living spec; a bare `openspec validate` names no target and checks nothing. `interlock validate` checks the flow's own preconditions — all three artifacts present and non-empty, `tasks.md` actually containing checkbox tasks — and exits non-zero when the change is not implementable. Fix anything it reports before continuing. In the JSON, `ready` is the verdict and `problems` is the list to fix; an output carrying `error` and `candidates` instead of `ready` means the name did not resolve.
 
+```bash
+interlock depends check "<name>" --json
+```
+
+- Run it as a command of its own, never in the same call as the validate lines. Print each entry of `lines` verbatim.
+- An output carrying `error` and `candidates` means the name did not resolve.
+- An `undeclared` entry: declare that base, or correct the delta. A ledger row does not clear it.
+- A non-zero exit with `errors`: drop an edge only when this run declared it by mistake, declare the right base when there is one, then run the check one more time. In every other case, and when the second check also fails, write a `needs_human` ledger row, print the lines, and stop at the checkpoint without the artifact review, as a wide change stops.
+- `Unknown command`: print `DEPENDS: not reported by this CLI` and continue.
+- Any other non-zero exit, or an output that is not one JSON object: print its first line, write a `needs_human` ledger row, and stop at the checkpoint without the artifact review.
+
 **Width.** Read `width.wide` from the validate JSON.
 
 - `width.wide` true: print the `CHANGE WIDE:` line(s) from the validate output verbatim, run no `/interlock:review-artifacts`, write no `interlock autonomy` line, and stop at the checkpoint (section 6) with an epic of briefs: group the delta spec capabilities from the printed list into briefs, each brief one change with its own gate, naming only capabilities from that list.
@@ -286,6 +298,7 @@ This is where the default run ends. Close with:
 - Assumptions made and any pending clarifications
 - Task count, and the wave shape if it is obvious
 - The task shape, and — **when it is TDD** — that ship will run section 1's failing tests first and skip that wave's check, so nobody is told whether the suite was genuinely red. Ask the reviewer to confirm the leading tests actually fail against the current code; a test that passes before the implementation exists pins nothing.
+- What the change builds on: each `BUILDS ON:` line of the check, or `builds on nothing`. After either stop of section 4, say that the check's lines replace the artifact review and no gate ran.
 - Anything the artifact review flagged below blocker severity. When the change was wide, the `CHANGE WIDE:` line and the epic of briefs split replace the review: no gate ran.
 - The advisor tool: whether it was available to this session, or `not available in this session`, and the consults the session made, by its own account. The spec meter's advisor line is the record of that count.
 - Compound notes: how many `rows` matched, with `omitted` and `unreadable` when not 0, or the `note match` line's first output line when it failed

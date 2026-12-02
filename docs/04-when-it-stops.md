@@ -269,6 +269,38 @@ Nothing here needs action unless the default surprises you. The run goes on.
 
 The `interlock` your shell found is not the release the plugin is. `interlock run start` raises **`CLI VERSION SKEW: this run's interlock is <x> (<path>), the plugin is <y> (<root>)`** when `/interlock:ship` told it where the plugin is and the versions differ, and the session-start preflight and `interlock doctor` raise the same words from their `cli-version` row. **`CLI VERSION UNKNOWN: the interlock on PATH predates version reporting (older than 1.8.0) — run interlock doctor`** is the workflow driver's, printed when the start step carries no version at all: a CLI that old cannot say what it is. When the step carries the field but it is empty, the words are **`CLI VERSION UNKNOWN: the interlock on PATH could not read its own version — run interlock version --json to see which file answered`**: a current CLI whose `package.json` is missing or unreadable, not an old one. Either way, bring the CLI to the plugin's version: [16](./16-upgrading.md#bring-the-cli-to-the-plugins-version). The cost of ignoring it is that arguments the plugin passes may be dropped by the older CLI. **`PLUGIN VERSION UNREADABLE: no version in <root>/.claude-plugin/plugin.json`** is `run start` saying it could not read the plugin's version from the root it was given, so the comparison did not run. **`PLUGIN VERSION NOT CHECKED: run start was given no --plugin-root`** is the same gap on the Workflow host when no root was given at all, as with a hand-run `interlock run start --host workflow`; `/interlock:ship` passes the root, so from the skill this means the workflow was started without one.
 
+### `BASE NOT BUILT`
+
+**`BASE NOT BUILT: <base> is open with <n> tasks remaining`** is `interlock run start` saying a change this one builds on, recorded in `depends-on.json`, still has tasks to do. The run goes on: this change is being built against code that is not there yet. Build the base first (`interlock depends order` lists which change is next), or accept it if the base's work does not touch what this change reads.
+
+### `BASE MISSING`
+
+**`BASE MISSING: <base> is neither an active nor an archived change`** means the record names a change that no longer exists under `openspec/changes/` or its `archive/`. Restore the base, or drop the edge with the `interlock depends drop` line the banner prints. The run goes on.
+
+### `BASE MOVED`
+
+**`BASE MOVED: <base> changed since <change> recorded it on <date>: <files>`** means a delta spec of the base was edited, added or removed after this change recorded it. Re-read the base, then run the `interlock depends add` line the banner prints, with `--again`, to accept the new state. The run goes on.
+
+### `UNDECLARED BASE`
+
+**`UNDECLARED BASE: <other> adds <n> requirement(s) this change targets`** means a delta of this change modifies, removes or renames a requirement that only another active change adds, and the record does not name that change. Declare it with the `interlock depends add` line the banner prints, or correct the delta. The run goes on.
+
+### `DEPENDS SELF`
+
+**`DEPENDS SELF: <change> names itself`** is a hand-edited record with an entry for the change itself. Remove the entry with the `interlock depends drop` line the banner prints. The run goes on.
+
+### `DEPENDS CYCLE`
+
+**`DEPENDS CYCLE: a → b → a`** means the records of the changes named form a loop, so none of them can be built first. A person drops one edge: the banner ends with one `interlock depends drop <change> --on <base>` line that would do it. The run goes on.
+
+### `DEPENDS RECORD UNREADABLE`
+
+**`DEPENDS RECORD UNREADABLE: <reason>`** means `depends-on.json` of this change is not a valid record, so what the change builds on is not known. Restore it from git, or delete it and declare each base again. The run goes on.
+
+### `DEPENDS INPUT NOT READ`
+
+**`DEPENDS INPUT NOT READ: <path> (<reason>)`** means something the check needed could not be read: the record of a change this one reaches through its bases, a delta spec, a base's `tasks.md` (the base then reads `state not read`, never `open`), or the check itself, which could not finish. What it would have said is not established, so `interlock ready` blocks on it. Fix the input named, then run the `interlock depends check` line the banner ends with. The run goes on.
+
 ### `CLOSE ALREADY RECORDED`, `ORIGINAL CLOSE UNAVAILABLE` and `STAGE MARKER CLEARED`
 
 A run closes once. When a driver calls `interlock run close` on a run that already closed, which it does when it obeys the refusal of some other call against that finished run, the CLI writes nothing: no second receipt, no second outcome row, no second terminal event, and the original halt reason stays. It prints the close it kept in `.claude/ship/last-close.json`, with that close's own exit code, and the run stays as it was. A run an earlier release halted and closed counts as closed too, although that release recorded no close time.

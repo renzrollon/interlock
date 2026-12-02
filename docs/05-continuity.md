@@ -50,6 +50,7 @@ In plain language, with the flavour of the failure each one prevents.
 | Ledger rows valid | Any row is malformed, or claims `agent_resolved` with no resolution or no evidence |
 | Scenarios mapped | A `Scenario:` in the delta specs matches no task — so the behaviour is specified and nobody was asked to build it |
 | Tasks are specific | A task says `as needed`, `update accordingly`, `handle edge cases`, `etc.`, `where applicable`, `if necessary`, `appropriately`, `and so on` — instructions to an implementer who will not have you available |
+| Bases built (`depends.bases-built`) | A base the change builds on is open, missing or moved, or the check finds an undeclared base, a self edge, a cycle, an unreadable record or an input it could not read |
 | Risk class allowed | The blast radius is above the continuity ceiling (below) |
 | Test profile | There is no `.claude/testing/profile.json`, so `ship` would be guessing how to run your suite |
 

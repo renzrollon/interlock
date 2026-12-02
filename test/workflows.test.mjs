@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { EFFORT } from '../lib/limits.mjs'
 import { assembleDimensionPrompt } from '../lib/prompts/review-dimension.mjs'
 import { laneTitle } from '../lib/lane.mjs'
+import { SHIP_BANNER_PREFIXES } from '../lib/depends.mjs'
 import { CHATGPT_PLAN_BANNER, LOGIN_NOT_INSPECTED_BANNER } from '../lib/host/codex.mjs'
 import { FIXTURE_CLASSIFIED_PATH } from './fixtures/hosts/ship-answers.mjs'
 
@@ -1884,6 +1885,18 @@ test('no NEW degradation banner ships without a docs/04 section', () => {
     [],
     `documented now — remove from UNDOCUMENTED_BANNERS: ${documentedButListed.join(', ')}`
   )
+})
+
+test('every ship banner prefix of the dependency check has a docs/04 heading', () => {
+  // The banner text lives in lib/depends.mjs, so the scan of lib/run.mjs above never sees it.
+  const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  assert.ok(SHIP_BANNER_PREFIXES.length > 0)
+  const missing = SHIP_BANNER_PREFIXES.map(p => p.replace(/:$/, '')).filter(name => !new RegExp(`^#+ .*\`?${name}\`?`, 'm').test(docs))
+  assert.deepEqual(missing, [], `a banner prefix with no \`### \` heading in docs/04-when-it-stops.md: ${missing.join(', ')}`)
+  // The check itself: a doc without a heading for one is caught.
+  const without = docs.replace(/^### `DEPENDS CYCLE`$/m, '### something else')
+  assert.notEqual(without, docs)
+  assert.ok(!new RegExp('^#+ .*`?DEPENDS CYCLE`?', 'm').test(without))
 })
 
 test('review adjudication appends compound notes after the review metrics, and a lost note is a documented banner', () => {

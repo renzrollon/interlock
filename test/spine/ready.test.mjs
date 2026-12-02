@@ -12,6 +12,7 @@ import {
   TEST_PROFILE_PATH
 } from '../../lib/ready.mjs'
 import { CONTINUITY_ALLOWED_CLASSES } from '../../lib/risk.mjs'
+import { recordBase } from '../../lib/depends.mjs'
 
 let tmp
 
@@ -712,4 +713,169 @@ test('a malformed severity still says the severity is outside the defined set, a
   const mixedReason = mixed.blockers.find(b => b.code === 'REVIEW_FINDINGS_MALFORMED').reason
   assert.match(mixedReason, /severity/i)
   assert.match(mixedReason, /passage/)
+})
+
+// Spec `change-dependencies/readiness`: the check `depends.bases-built` and its six blocker codes.
+
+const SIBLING = 'alpha'
+const DEPENDS_ID = 'depends.bases-built'
+
+function makeSibling(name, { done = true, spec = null } = {}) {
+  const dir = join(tmp, 'openspec', 'changes', name)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'tasks.md'), `# Tasks\n\n- [${done ? 'x' : ' '}] 1.1 Build it in lib/${name}.mjs\n`)
+  if (spec !== null) {
+    mkdirSync(join(dir, 'specs', 'gadget'), { recursive: true })
+    writeFileSync(join(dir, 'specs', 'gadget', 'spec.md'), spec)
+  }
+  return dir
+}
+
+const record = (name, entries) =>
+  writeFileSync(join(tmp, 'openspec', 'changes', name, 'depends-on.json'), `${JSON.stringify({ schema: 'interlock.depends-on/1', dependsOn: entries }, null, 2)}\n`)
+
+const GADGET = '## ADDED Requirements\n\n### Requirement: Gadget colour\n\n#### Scenario: A gadget has a colour\n\n- **WHEN** a gadget is drawn\n- **THEN** it has a colour\n'
+
+test('depends.bases-built passes and says no base is declared when there is no record', () => {
+  makeChange()
+  const r = assess()
+  assert.equal(checkFor(r, DEPENDS_ID).status, 'pass')
+  assert.match(checkFor(r, DEPENDS_ID).detail, /no base is declared/)
+  assert.equal(r.ready, true, formatReadiness(r))
+})
+
+test('an open base blocks readiness with BASE_OPEN naming the base and its tasks remaining', () => {
+  makeChange()
+  makeSibling(SIBLING, { done: false, spec: GADGET })
+  assert.equal(recordBase(tmp, CHANGE, SIBLING, 'builds on the gadget').written, true)
+  const r = assess()
+  assert.equal(r.ready, false)
+  assert.deepEqual(codes(r), ['BASE_OPEN'])
+  assert.match(r.blockers[0].message, /alpha/)
+  assert.match(r.blockers[0].message, /1 task remaining/)
+  assert.equal(checkFor(r, DEPENDS_ID).status, 'fail')
+})
+
+test('a built, unchanged base passes; the same base with a delta spec edited blocks with BASE_MOVED', () => {
+  makeChange()
+  const dir = makeSibling(SIBLING, { done: true, spec: GADGET })
+  assert.equal(recordBase(tmp, CHANGE, SIBLING, 'builds on the gadget').written, true)
+  const first = assess()
+  assert.equal(checkFor(first, DEPENDS_ID).status, 'pass')
+  assert.match(checkFor(first, DEPENDS_ID).detail, /1 base/)
+  assert.equal(first.ready, true, formatReadiness(first))
+  writeFileSync(join(dir, 'specs', 'gadget', 'spec.md'), `${GADGET}\n- **AND** it is round\n`)
+  const second = assess()
+  assert.deepEqual(codes(second), ['BASE_MOVED'])
+  assert.match(second.blockers[0].message, /alpha/)
+  assert.match(second.blockers[0].message, /specs\/gadget\/spec\.md/)
+})
+
+test('each other finding blocks depends.bases-built with one blocker under its own code', () => {
+  const only = r => {
+    assert.equal(r.ready, false)
+    assert.equal(checkFor(r, DEPENDS_ID).status, 'fail')
+    return codes(r)
+  }
+  const reset = () => {
+    rmSync(tmp, { recursive: true, force: true })
+    mkdirSync(tmp, { recursive: true })
+  }
+  const out = []
+
+  // BASE_MISSING: the record names a base that is neither active nor archived.
+  makeChange()
+  record(CHANGE, [{ change: 'ghost', why: 'gone', recordedAt: '2026-12-01T00:00:00Z', specs: [] }])
+  out.push(only(assess()))
+
+  // BASE_UNDECLARED: a delta modifies a requirement only an active change adds.
+  reset()
+  makeChange({
+    'specs/gadget/spec.md': '## MODIFIED Requirements\n\n### Requirement: Gadget colour\n\n#### Scenario: User opens the widget list\n\n- **WHEN** a gadget is drawn\n- **THEN** it has a colour\n'
+  })
+  makeSibling('gamma', { done: true, spec: GADGET })
+  out.push(only(assess()))
+
+  // DEPENDS_SELF: a hand-edited record names the change itself.
+  reset()
+  makeChange()
+  record(CHANGE, [{ change: CHANGE, why: 'itself', recordedAt: '2026-12-01T00:00:00Z', specs: [] }])
+  out.push(only(assess()))
+
+  // DEPENDS_CYCLE: two built changes build on each other.
+  reset()
+  makeChange()
+  makeSibling(SIBLING, { done: true })
+  record(CHANGE, [{ change: SIBLING, why: 'first', recordedAt: '2026-12-01T00:00:00Z', specs: [] }])
+  record(SIBLING, [{ change: CHANGE, why: 'second', recordedAt: '2026-12-01T00:00:00Z', specs: [] }])
+  out.push(only(assess()))
+
+  // DEPENDS_UNREADABLE: the record is not JSON.
+  reset()
+  makeChange()
+  writeFileSync(join(tmp, 'openspec', 'changes', CHANGE, 'depends-on.json'), 'not json')
+  out.push(only(assess()))
+
+  // DEPENDS_INPUT_UNREAD: a sibling's record is off-schema, so a cycle through it is not established.
+  reset()
+  makeChange()
+  makeSibling(SIBLING, { done: true })
+  writeFileSync(join(tmp, 'openspec', 'changes', SIBLING, 'depends-on.json'), 'not json')
+  record(CHANGE, [{ change: SIBLING, why: 'first', recordedAt: '2026-12-01T00:00:00Z', specs: [] }])
+  out.push(only(assess()))
+
+  assert.deepEqual(out.flat(), [
+    'BASE_MISSING',
+    'BASE_UNDECLARED',
+    'DEPENDS_SELF',
+    'DEPENDS_CYCLE',
+    'DEPENDS_UNREADABLE',
+    'DEPENDS_INPUT_UNREAD'
+  ])
+  assert.deepEqual(out.map(c => c.length), [1, 1, 1, 1, 1, 1])
+})
+
+// PR #49 review: an input that cannot change the answer does not block a change that declares nothing.
+
+test('a backup file beside an ADDED-only delta leaves depends.bases-built passing (M1)', () => {
+  makeChange()
+  writeFileSync(join(tmp, 'openspec', 'changes', CHANGE, 'specs', 'widget', 'spec.md~'), 'an editor backup\n')
+  writeFileSync(join(tmp, 'openspec', 'changes', CHANGE, 'specs', 'widget', 'notes 1.png'), 'an image\n')
+  const r = assess()
+  assert.equal(checkFor(r, DEPENDS_ID).status, 'pass', formatReadiness(r))
+  assert.match(checkFor(r, DEPENDS_ID).detail, /no base is declared/)
+  assert.equal(r.ready, true, formatReadiness(r))
+})
+
+test('a change with no record passes beside a sibling whose record cannot be read, and beside a directory with an odd name (M3)', () => {
+  makeChange()
+  makeSibling(SIBLING, { done: false })
+  writeFileSync(join(tmp, 'openspec', 'changes', SIBLING, 'depends-on.json'), '<<<<<<< HEAD\nnot json\n')
+  mkdirSync(join(tmp, 'openspec', 'changes', 'a copy of something'), { recursive: true })
+  const r = assess()
+  assert.equal(checkFor(r, DEPENDS_ID).status, 'pass', formatReadiness(r))
+  assert.equal(r.ready, true, formatReadiness(r))
+})
+
+test('a landed base passes, and the detail does not call it built (F-50ee1104)', () => {
+  makeChange()
+  const dir = join(tmp, 'openspec', 'changes', 'archive', `2026-12-01-${SIBLING}`)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'tasks.md'), '# Tasks\n\n- [x] 1.1 Build it in lib/alpha.mjs\n')
+  assert.equal(recordBase(tmp, CHANGE, SIBLING, 'builds on what landed').written, true)
+  const r = assess()
+  assert.equal(checkFor(r, DEPENDS_ID).status, 'pass', formatReadiness(r))
+  assert.match(checkFor(r, DEPENDS_ID).detail, /1 base read, each built or landed, and unchanged/)
+})
+
+test('a base whose tasks.md cannot be read blocks as an input not read, never as BASE_OPEN (M2)', () => {
+  makeChange()
+  const dir = makeSibling(SIBLING, { done: true })
+  assert.equal(recordBase(tmp, CHANGE, SIBLING, 'builds on it').written, true)
+  rmSync(join(dir, 'tasks.md'))
+  mkdirSync(join(dir, 'tasks.md'))
+  writeFileSync(join(dir, 'tasks.md', 'x'), 'x')
+  const r = assess()
+  assert.deepEqual(codes(r), ['DEPENDS_INPUT_UNREAD'])
+  assert.match(r.blockers[0].message, /alpha\/tasks\.md/)
 })

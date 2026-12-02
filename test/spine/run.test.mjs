@@ -37,6 +37,7 @@ import * as wavesModule from '../../lib/waves.mjs'
 import { findingId } from '../../lib/findings.mjs'
 import { resolveRouting } from '../../lib/routing.mjs'
 import { RED_SECTION_MARKER } from '../../lib/artifacts.mjs'
+import { SHIP_BANNER_PREFIXES, recordBase } from '../../lib/depends.mjs'
 import { SKIP_VERIFY_RED } from '../../lib/waves.mjs'
 import { assembleImplementerPrompt } from '../../lib/prompts/implementer.mjs'
 import {
@@ -10380,5 +10381,76 @@ test('prose unread: a run started on a commit whose REVIEW.md lists skills/ keep
     assert.equal(record.proof.proven, false)
   } finally {
     cleanup(root)
+  }
+})
+
+// --- what the change builds on, said at the start (change `say-what-a-change-waits-for`) ---
+
+const isDependsBanner = banner => SHIP_BANNER_PREFIXES.some(prefix => banner.startsWith(prefix))
+const GADGET = '## ADDED Requirements\n\n### Requirement: Gadget colour\n\n#### Scenario: A gadget has a colour\n\n- **WHEN** a gadget is drawn\n- **THEN** it has a colour\n'
+const sevenTasks = `# Tasks\n\n${[1, 2, 3, 4, 5, 6, 7].map(n => `- [ ] 1.${n} Build part ${n}`).join('\n')}\n`
+
+test('a run start for a change with no record carries none of the dependency banners', () => {
+  const { root, change } = repo()
+  try {
+    const started = run(root, ['run', 'start', '--change', change]).step
+    assert.equal(started.action, 'classify')
+    assert.deepEqual((started.banners || []).filter(isDependsBanner), [])
+    assert.deepEqual(JSON.parse(readFileSync(join(root, '.claude/ship/run.json'), 'utf8')).banners.filter(isDependsBanner), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('an open base is said as BASE NOT BUILT on the start step and the manifest, and the step is the action it would have been', () => {
+  const plain = repo()
+  const { root, change } = repo()
+  try {
+    const without = run(plain.root, ['run', 'start', '--change', plain.change]).step
+    file(root, 'openspec/changes/alpha/tasks.md', sevenTasks)
+    file(root, 'openspec/changes/alpha/specs/gadget/spec.md', GADGET)
+    assert.equal(recordBase(root, change, 'alpha', 'it adds the gadget').written, true)
+    const started = run(root, ['run', 'start', '--change', change]).step
+    const said = started.banners.filter(isDependsBanner)
+    assert.equal(said.length, 1, said.join('\n'))
+    assert.match(said[0], /^BASE NOT BUILT: /)
+    assert.match(said[0], /alpha/)
+    assert.match(said[0], /7 tasks/)
+    assert.equal(started.action, without.action)
+    assert.deepEqual(started.spawns.map(sp => sp.label), without.spawns.map(sp => sp.label))
+    assert.deepEqual(started.then, without.then)
+    const manifest = JSON.parse(readFileSync(join(root, '.claude/ship/run.json'), 'utf8'))
+    assert.deepEqual(manifest.banners.filter(isDependsBanner), said)
+  } finally {
+    cleanup(root)
+    cleanup(plain.root)
+  }
+})
+
+test('an undeclared base and a cycle are each said at the start, and both runs go on', () => {
+  const undeclared = repo()
+  const cycle = repo('beta')
+  try {
+    file(undeclared.root, `openspec/changes/${undeclared.change}/specs/gadget/spec.md`, GADGET.replace('ADDED', 'MODIFIED'))
+    file(undeclared.root, 'openspec/changes/gamma/tasks.md', '# Tasks\n\n- [x] 1.1 done\n')
+    file(undeclared.root, 'openspec/changes/gamma/specs/gadget/spec.md', GADGET)
+    const first = run(undeclared.root, ['run', 'start', '--change', undeclared.change]).step
+    assert.equal(first.action, 'classify')
+    assert.ok(first.banners.some(b => b.startsWith('UNDECLARED BASE:') && b.includes('gamma')), (first.banners || []).join('\n'))
+
+    const record = (name, base) =>
+      file(cycle.root, `openspec/changes/${name}/depends-on.json`, {
+        schema: 'interlock.depends-on/1',
+        dependsOn: [{ change: base, why: 'w', recordedAt: '2026-12-01T00:00:00.000Z', specs: [] }]
+      })
+    file(cycle.root, 'openspec/changes/delta/tasks.md', '# Tasks\n\n- [x] 1.1 done\n')
+    record('beta', 'delta')
+    record('delta', 'beta')
+    const second = run(cycle.root, ['run', 'start', '--change', cycle.change]).step
+    assert.equal(second.action, 'classify')
+    assert.ok(second.banners.some(b => b.startsWith('DEPENDS CYCLE:')), (second.banners || []).join('\n'))
+  } finally {
+    cleanup(undeclared.root)
+    cleanup(cycle.root)
   }
 })

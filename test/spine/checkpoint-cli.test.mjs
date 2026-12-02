@@ -16,6 +16,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { QUESTIONS, OUTCOMES } from '../../lib/checkpoint-card.mjs'
+import { recordBase } from '../../lib/depends.mjs'
 import { serializeLedger } from '../../lib/ledger.mjs'
 import { printedCommands } from '../../lib/run-actions.mjs'
 
@@ -203,4 +204,86 @@ test('the module starts no process and writes no file: its source names neither'
     .join('\n')
   assert.doesNotMatch(text, /child_process|spawn|exec(File)?Sync|writeFile|appendFile|mkdirSync|rmSync|renameSync|writeReviewMetrics/)
   assert.ok(existsSync(join(ROOT, 'lib', 'checkpoint-cli.mjs')))
+})
+
+// --- builds-on rows (change `say-what-a-change-waits-for`, spec `checkpoint-card`) ---
+
+const GADGET = '## ADDED Requirements\n\n### Requirement: Gadget colour\n\n#### Scenario: A gadget has a colour\n\n- **WHEN** a gadget is drawn\n- **THEN** it has a colour\n'
+
+function sibling(root, name, { done = false, spec = null } = {}) {
+  const dir = join(root, 'openspec', 'changes', name)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'tasks.md'), `- [${done ? 'x' : ' '}] 1.1 build it\n`)
+  if (spec !== null) {
+    mkdirSync(join(dir, 'specs', 'gadget'), { recursive: true })
+    writeFileSync(join(dir, 'specs', 'gadget', 'spec.md'), spec)
+  }
+  return dir
+}
+
+const rowLines = stdout => stdout.split('\n').filter(l => /^(builds on|undeclared base|cycle|not read):/.test(l))
+
+test('an open base is one builds-on row after the validate line and before the gate line', () => {
+  const name = 'add-the-thing'
+  const { root } = fixture(name)
+  sibling(root, 'alpha', { spec: GADGET })
+  assert.equal(recordBase(root, name, 'alpha', 'it adds the colour `/interlock:ship alpha`').written, true)
+  const r = exec(['checkpoint', name, '--root', root], tmp)
+  assert.equal(r.code, 0, r.stderr)
+  const lines = r.stdout.split('\n')
+  const at = lines.findIndex(l => l.startsWith('builds on: alpha'))
+  assert.ok(at > 0, r.stdout)
+  assert.match(lines[at], /alpha · open · unchanged — it adds the colour/)
+  assert.ok(lines[at - 1].startsWith('validate:') && lines[at + 1].startsWith('gate:'), 'between validate and gate')
+  assert.ok(!lines[at].includes('`'))
+  assert.deepEqual(printedCommands(r.stdout), [
+    '/interlock:spec',
+    `interlock validate ${name}`,
+    `/interlock:review-artifacts ${name} --since .claude/metrics/review-artifacts-${name}-20261106-101500.json`,
+    `/interlock:ship ${name}`
+  ], 'printed commands are the ones the card printed without the row')
+  const json = JSON.parse(exec(['checkpoint', name, '--root', root, '--json'], tmp).stdout)
+  assert.deepEqual(json.buildsOn, rowLines(r.stdout))
+})
+
+test('a change with no record prints the card it printed before and --json carries an empty buildsOn', () => {
+  const name = 'add-the-thing'
+  const { root } = fixture(name)
+  const r = exec(['checkpoint', name, '--root', root], tmp)
+  assert.equal(r.code, 0, r.stderr)
+  assert.deepEqual(rowLines(r.stdout), [])
+  assert.deepEqual(JSON.parse(exec(['checkpoint', name, '--root', root, '--json'], tmp).stdout).buildsOn, [])
+})
+
+test('an unreadable record is one row and the verb still exits 0', () => {
+  const name = 'add-the-thing'
+  const { root, change } = fixture(name)
+  writeFileSync(join(change, 'depends-on.json'), 'not json')
+  const r = exec(['checkpoint', name, '--root', root], tmp)
+  assert.equal(r.code, 0, r.stderr)
+  assert.deepEqual(rowLines(r.stdout), ['builds on: the record could not be read (not valid JSON)'])
+})
+
+test('a moved base, a missing base and an undeclared base are each a row', () => {
+  const name = 'add-the-thing'
+  const { root, change } = fixture(name)
+  mkdirSync(join(change, 'specs', 'gadget'), { recursive: true })
+  writeFileSync(
+    join(change, 'specs', 'gadget', 'spec.md'),
+    '## MODIFIED Requirements\n\n### Requirement: Gadget colour\n\n#### Scenario: A gadget has a colour\n\n- **WHEN** a gadget is drawn\n- **THEN** it has a colour\n'
+  )
+  const other = '## ADDED Requirements\n\n### Requirement: Other\n\n#### Scenario: S\n\n- **WHEN** a\n- **THEN** b\n'
+  const alpha = sibling(root, 'alpha', { done: true, spec: other })
+  sibling(root, 'gamma', { done: true, spec: GADGET })
+  assert.equal(recordBase(root, name, 'alpha', 'first').written, true)
+  writeFileSync(join(alpha, 'specs', 'gadget', 'spec.md'), `${other}\n- **AND** c\n`)
+  const entries = JSON.parse(readFileSync(join(change, 'depends-on.json'), 'utf8'))
+  entries.dependsOn.push({ change: 'delta', why: 'gone', recordedAt: '2026-12-01T00:00:00.000Z', specs: [] })
+  writeFileSync(join(change, 'depends-on.json'), JSON.stringify(entries))
+  const r = exec(['checkpoint', name, '--root', root], tmp)
+  assert.equal(r.code, 0, r.stderr)
+  const rows = rowLines(r.stdout)
+  assert.ok(rows.some(l => /^builds on: alpha · built · moved \(specs\/gadget\/spec\.md\)/.test(l)), rows.join('\n'))
+  assert.ok(rows.some(l => /^builds on: delta · missing · movement unknown/.test(l)), rows.join('\n'))
+  assert.ok(rows.some(l => /^undeclared base: gamma \(gadget › Gadget colour\)/.test(l)), rows.join('\n'))
 })

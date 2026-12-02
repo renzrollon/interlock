@@ -300,6 +300,13 @@ export const INVENTORY = [
   { bin: I, argv: ['note', 'derive', '--findings', '{in}/blocker.json', '--change', CHANGE, '--json'], codes: [0] },
   { bin: I, argv: ['checkpoint', CHANGE, '--json'], codes: [0], keys: ['change', 'artifacts', 'ledger', 'validate', 'gate', 'findings'], check: r => (stepOf(r).artifacts.length === 4 ? '' : 'not four artifacts') },
   { bin: I, argv: ['notify', 'checkpoint', CHANGE], codes: [0], check: r => (/^checkpoint: .* nothing is sent$/m.test(r.stdout) ? '' : 'no local checkpoint line') },
+  // What a change builds on. The fixture declares nothing, so the check and the order read; the
+  // two writers are run on what they refuse (an entry for the change itself, a base never recorded),
+  // which exits 1 and leaves the change directory as it was.
+  { bin: I, argv: ['depends', 'check', CHANGE, '--json'], codes: [0], keys: ['change', 'bases', 'undeclared', 'errors', 'problems', 'lines', 'ok'], check: r => (stepOf(r).lines.includes('BUILDS ON: nothing declared') ? '' : 'no "nothing declared" line') },
+  { bin: I, argv: ['depends', 'order', '--json'], codes: [0], keys: ['order', 'errors', 'problems', 'lines'], check: r => (stepOf(r).order.some(o => o.change === CHANGE && o.free === true) ? '' : `${CHANGE} is not listed as free`) },
+  { bin: I, argv: ['depends', 'add', CHANGE, '--on', CHANGE, '--why', 'itself', '--json'], codes: [1], keys: ['change', 'base', 'written', 'state', 'errors', 'lines'], check: r => (stepOf(r).errors[0].code === 'self' && stepOf(r).written === false ? '' : 'not refused as self') },
+  { bin: I, argv: ['depends', 'drop', CHANGE, '--on', 'not-a-base', '--json'], codes: [1], keys: ['change', 'base', 'written', 'errors', 'lines'], check: r => (stepOf(r).errors[0].code === 'not-recorded' && stepOf(r).written === false ? '' : 'not refused as not-recorded') },
 
   // The merge flow.
   { bin: I, argv: ['pipeline', '--github', '-', '--required', 'x', '--out', '{in}/pipe.json'], codes: [0], input: ctx => readFileSync(join(ctx.fixtures, 'pipeline', 'github-passing.json'), 'utf8') },
