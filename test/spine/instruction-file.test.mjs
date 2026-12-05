@@ -1064,14 +1064,19 @@ test('fields: found holds one entry per existing candidate, with a state each; e
 })
 
 // PR #51 round 0, F-928e95bd: the code-span strip and the trailing-punctuation
-// trim in findImports were quadratic on one long line (a run of backticks with
-// no closer, a token ending in a long run of punctuation). The old code took
-// seconds on lines of this length; the bound is wide so a loaded runner passes.
+// trim in findImports were quadratic on one long line. Two of the lines below are
+// the ones the old code took seconds on, measured: a word and then a run of
+// backticks with no closer (a line of backticks alone opens a fence and is never
+// scanned for spans), and a token holding a long run of punctuation that does not
+// end it (the end-anchored trim started again at every character of the run). The
+// bound is wide so a loaded runner passes.
 test('findImports: one long hostile line is read in linear time', () => {
   const n = 256 * 1024
   for (const [name, line, want] of [
     ['backticks with no closer', '`'.repeat(n), []],
+    ['a word, then backticks with no closer', `x${'`'.repeat(n)}`, []],
     ['a token ending in punctuation', `@a${'.'.repeat(n)}`, ['a']],
+    ['punctuation before a last letter', `@${'.'.repeat(n)}x`, [`${'.'.repeat(n)}x`]],
     ['unequal runs', '`` `'.repeat(n / 4), []]
   ]) {
     const t = performance.now()

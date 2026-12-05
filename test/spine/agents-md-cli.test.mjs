@@ -41,8 +41,8 @@ const put = (rel, text) => {
 }
 const read = rel => readFileSync(join(root, rel), 'utf8')
 
-function run(args, { cwd = root } = {}) {
-  const r = spawnSync(process.execPath, [BIN, ...args], { cwd, encoding: 'utf8', input: '' })
+function run(args, { cwd = root, env } = {}) {
+  const r = spawnSync(process.execPath, [BIN, ...args], { cwd, encoding: 'utf8', input: '', ...(env ? { env } : {}) })
   assert.equal(r.error, undefined, `spawn failed: ${r.error && r.error.message}`)
   return { code: r.status, stdout: r.stdout, stderr: r.stderr }
 }
@@ -236,4 +236,28 @@ test('an unknown word prints the four verbs, no object, changes no file, and exi
   for (const w of ['show', 'check', 'write', 'remove']) assert.ok(all.includes(w), `${w} missing from: ${all}`)
   assert.throws(() => JSON.parse(r.stdout))
   assert.equal(read('AGENTS.md'), '# Agents\n')
+})
+
+// PR #51: the user's own ~/.claude/CLAUDE.md must not be named as a file above the
+// root. The home directory was read from HOME alone, and Windows sets no HOME, so
+// there the line named the user's own file. Here `scratch` is the home directory
+// and the project is the directory inside it.
+test('the user\'s own .claude/CLAUDE.md is not named where HOME is unset and USERPROFILE names the home', () => {
+  put('AGENTS.md', '# Agents\n')
+  mkdirSync(join(scratch, '.claude'))
+  writeFileSync(join(scratch, '.claude', 'CLAUDE.md'), '# user\n')
+  const above = r => r.stdout.split('\n').filter(l => l.includes('is in a directory above the root'))
+
+  const noHome = { ...process.env, USERPROFILE: scratch }
+  delete noHome.HOME
+  const quiet = verb('check', [], { env: noHome })
+  assert.equal(quiet.code, 0)
+  assert.deepEqual(above(quiet), [])
+
+  // The same file under a directory that is nobody's home is named.
+  const elsewhere = { ...process.env, HOME: join(scratch, 'not-home') }
+  delete elsewhere.USERPROFILE
+  const named = above(verb('check', [], { env: elsewhere }))
+  assert.equal(named.length, 1)
+  assert.ok(named[0].includes('CLAUDE.md'), named[0])
 })

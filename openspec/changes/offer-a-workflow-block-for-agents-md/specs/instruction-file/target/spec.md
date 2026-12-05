@@ -202,7 +202,7 @@ When the target is `AGENTS.md` and no Claude file exists, the output SHALL name 
 
 ### Requirement: A Claude file above the root SHALL be named when the shared file is the target
 
-When the target is `AGENTS.md`, no Claude file exists at the root, and a directory above the root holds a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`, the output SHALL name the nearest such file and say that Claude Code reads it instead of `AGENTS.md` here. The user's own `~/.claude/CLAUDE.md` SHALL not count. The reach SHALL stay `shared`, and no file above the root SHALL be written.
+When the target is `AGENTS.md`, no Claude file exists at the root, and a directory above the root holds a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`, the output SHALL name the nearest such file and say that Claude Code reads it instead of `AGENTS.md` here. The user's own `~/.claude/CLAUDE.md` SHALL not count, with the home directory taken from `HOME`, `USERPROFILE` and the system. The reach SHALL stay `shared`, and no file above the root SHALL be written.
 
 #### Scenario: Edge case — a Claude file in a parent directory switches the shared file off
 
@@ -214,6 +214,12 @@ When the target is `AGENTS.md`, no Claude file exists at the root, and a directo
 #### Scenario: Edge case — the user's own file does not count
 
 - **GIVEN** a project whose only candidate is `AGENTS.md`, under a home directory whose `.claude/CLAUDE.md` exists
+- **WHEN** the check runs
+- **THEN** the output names no file above the root
+
+#### Scenario: Edge case — the user's own file does not count where `HOME` is not set
+
+- **GIVEN** the same project, with `HOME` not set and `USERPROFILE` naming that home directory
 - **WHEN** the check runs
 - **THEN** the output names no file above the root
 

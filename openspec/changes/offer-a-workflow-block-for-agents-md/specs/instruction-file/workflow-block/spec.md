@@ -173,7 +173,7 @@ The text SHALL hold no digit, so it carries no cap, version or count. It SHALL h
 
 ### Requirement: A rewrite SHALL keep the file's mode and leave no temporary file
 
-A file SHALL be replaced through a temporary file beside its real path and a rename, with the original file's mode. When the file's bytes changed between the verb's read and the rename, the verb SHALL rename nothing, remove its temporary file and exit 1. A later write or remove SHALL sweep this verb's temporary files that a killed run left beside the file.
+A file SHALL be replaced through a temporary file beside its real path and a rename, with the original file's mode. When the file's bytes changed between the verb's read and the rename, the verb SHALL rename nothing, remove its temporary file and exit 1. A write or remove that replaces a file SHALL then sweep this verb's temporary files that a killed run left beside it.
 
 #### Scenario: Edge case — the mode is kept
 
@@ -183,7 +183,7 @@ A file SHALL be replaced through a temporary file beside its real path and a ren
 
 #### Scenario: Edge case — a leftover temporary file is swept
 
-- **GIVEN** a target beside a temporary file of this verb that a killed run left
+- **GIVEN** a target that does not hold the block, beside a temporary file of this verb that a killed run left
 - **WHEN** the write runs
 - **THEN** no temporary file of this verb remains beside the target
 
