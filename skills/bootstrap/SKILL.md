@@ -4,7 +4,7 @@ description: Onboard a brownfield project into OpenSpec — analyze the existing
 license: MIT
 compatibility: Requires the openspec CLI. Node.js >= 18 for the bundled interlock-graph CLI.
 argument-hint: "[--quick] [--scope <path>]"
-allowed-tools: Bash(openspec *) Bash(interlock-graph *) Bash(interlock suggest *) Bash(git check-ignore *) Agent Read Write Glob Grep
+allowed-tools: Bash(openspec *) Bash(interlock-graph *) Bash(interlock suggest *) Bash(interlock agents-md check *) Bash(git check-ignore *) Agent Read Write Glob Grep
 metadata:
   type: discovery
   outputs:
@@ -186,6 +186,7 @@ Fill in the project context in `openspec/config.yaml` with what was discovered �
 - Features deliberately not specced, with the reason
 - `openspec validate --specs` result
 - Corpus-persistence posture (below)
+- Instruction-file posture (below)
 - Suggested next step: `/interlock:docs-digest` to build the agent prose primer
 
 ### Corpus-persistence posture
@@ -232,6 +233,33 @@ If any `git check-ignore` exits non-zero for a reason other than "not ignored"
 — report the posture as **undetermined and say why**, then carry on. Bootstrap
 completes and writes every artifact it would otherwise have written; a failed
 check never fails the onboarding.
+
+### Instruction-file posture
+
+Ask whether the project's instruction file tells agents about this workflow.
+Run the check as a command of its own, and print each entry of `lines`
+verbatim:
+
+```bash
+interlock agents-md check --json
+```
+
+Take the first branch that matches, in this order, because one answer can
+match several:
+
+1. `Unknown command` on either stream: an older `interlock` is first on PATH.
+   Say so and name `interlock doctor`.
+2. One JSON object on standard output, whatever the exit code: print each
+   entry of `lines` verbatim.
+3. Anything else: print `INSTRUCTION FILE POSTURE UNDETERMINED:` followed by
+   the output's first line, or `no output` when that line is empty.
+
+In every branch bootstrap completes and writes every artifact it would
+otherwise have written.
+
+Bootstrap never creates or edits `AGENTS.md`, `CLAUDE.md` or
+`.claude/CLAUDE.md`. Adding the lines is a command a person runs:
+`interlock agents-md write`.
 
 ---
 

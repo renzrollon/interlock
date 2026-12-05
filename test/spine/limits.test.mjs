@@ -165,6 +165,21 @@ test('the wave board\'s widths are read by both renderers and the CLI, and the d
   }
 })
 
+test('formatLimits prints the workflow block bound on its own row', () => {
+  // offer-a-workflow-block-for-agents-md design §10: the bound is published and
+  // printed, and lib/instruction-file.mjs reads it.
+  assert.ok(Number.isInteger(LIMITS.maxWorkflowBlockLines) && LIMITS.maxWorkflowBlockLines > 0)
+  assert.match(
+    formatLimits(),
+    new RegExp(`workflow block: max lines \\(markers included\\)\\s+${LIMITS.maxWorkflowBlockLines}\\b`)
+  )
+})
+
+test('docs/07 does not restate the workflow block bound', () => {
+  const doc = readFileSync(join(ROOT, 'docs', '07-cli-and-configuration.md'), 'utf8')
+  assert.ok(!/workflow block: max lines \(markers included\)\W*\d/.test(doc), 'docs/07 restates the workflow block bound')
+})
+
 test('the default fan-out sits under the runtime concurrency ceiling', () => {
   assert.ok(
     LIMITS.maxParallel <= RUNTIME.maxConcurrentAgents,
