@@ -7,6 +7,10 @@ this project adheres to Semantic Versioning 2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- `interlock agents-md show|check|write|remove` offers a short block, between `<!-- BEGIN interlock:workflow -->` and `<!-- END interlock:workflow -->`, that tells any agent where the OpenSpec specs live and which skills plan and build a change. Only a person typing `write` adds it, to `AGENTS.md` or to the Claude file the project already has, and `remove` takes it out again byte for byte. `/interlock:bootstrap` now runs `check` and prints what it says, and never edits an instruction file. The most lines the block may have is a new published limit in `interlock limits`. `docs/07-cli-and-configuration.md` documents the verbs and `docs/01-first-hour.md` mentions them.
+
 ## [1.23.0] - 2026-12-02
 
 ### Added

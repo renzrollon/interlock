@@ -64,6 +64,10 @@ const ANSWERS = '.claude/ship/review/dimensions'
 // The head a pull-request review record is bound to; `settle` refuses a record bound to another.
 const SETTLE_HEAD = 'a'.repeat(40)
 
+// The `interlock agents-md` rows: the object's keys, and the one-line file the check row puts.
+const AGENTS_MD_KEYS = ['root', 'target', 'reach', 'state', 'found', 'written', 'errors', 'version', 'lines']
+const AGENTS_MD_SETUP = '# Agents\n'
+
 const TASKS_MD = `# Tasks\n\n## 1. Docs\n\n- [ ] 1.1 Write docs/a.md\n- [ ] 1.2 Write docs/b.md\n`
 
 const handoff = id => ({
@@ -590,6 +594,23 @@ export const INVENTORY = [
   { bin: G, argv: ['docs-index', '.', '--no-write'], codes: [0] },
   { bin: G, argv: ['explain', 'src/a.mjs'], codes: [0] },
   { bin: G, argv: ['which'], codes: [0] },
+
+  // The workflow block, after the graph rows so no row above sees the file they
+  // leave. The check row's setup puts a one-line AGENTS.md; the remove row asserts
+  // it holds exactly those bytes again, and the scratch keeps it afterwards.
+  { bin: I, argv: ['agents-md', 'show', '--json'], codes: [0], keys: AGENTS_MD_KEYS, check: r => (stepOf(r).lines[0] === '<!-- BEGIN interlock:workflow -->' ? '' : 'the block does not open with its BEGIN marker') },
+  { bin: I, argv: ['agents-md', 'check', '--json'], codes: [0], keys: AGENTS_MD_KEYS, setup: ctx => ctx.put('AGENTS.md', AGENTS_MD_SETUP), check: r => (stepOf(r).state === 'absent' ? '' : `state is ${stepOf(r).state}, not absent`) },
+  { bin: I, argv: ['agents-md', 'write', '--json'], codes: [0], keys: AGENTS_MD_KEYS, check: r => (stepOf(r).state === 'current' ? '' : `state is ${stepOf(r).state}, not current`) },
+  {
+    bin: I,
+    argv: ['agents-md', 'remove', '--json'],
+    codes: [0],
+    keys: AGENTS_MD_KEYS,
+    check: (r, ctx) => {
+      if (stepOf(r).state !== 'absent') return `state is ${stepOf(r).state}, not absent`
+      return readFileSync(join(ctx.work, 'AGENTS.md'), 'utf8') === AGENTS_MD_SETUP ? '' : 'AGENTS.md does not hold its bytes from before the write'
+    }
+  },
 
   // The second host's driver refuses a host it does not know.
   { bin: R, argv: ['add-thing', '--host', 'bogus'], codes: [2] }

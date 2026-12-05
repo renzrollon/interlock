@@ -90,6 +90,8 @@ It will ask you to confirm the feature list before generating specs, and it neve
 /interlock:bootstrap --scope packages/api    # restrict to a subdirectory
 ```
 
+Bootstrap reports whether your instruction file (`AGENTS.md` or `CLAUDE.md`) tells agents about the OpenSpec workflow, and it never edits that file. `interlock agents-md write` adds the lines, and `interlock agents-md remove` takes them out again.
+
 Bootstrap never modifies source code. When it finishes it may suggest `/interlock:docs-digest` — skip that for now.
 
 ## Step 2 — Spec one small change

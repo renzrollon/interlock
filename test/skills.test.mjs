@@ -4429,3 +4429,91 @@ test('batch (B3, B4, B6, M24): dispatch and the spec skill never start a batch f
   assertOnce(spec, ['Never infer the flag', '`batch_plan` is not `none`'], 'skills/spec/SKILL.md')
   assertRoutingTokens(sectionOfSkill(spec, /^### 1b\. Load the explore brief$/m), ['starts no batch', 'has the split written in one run'], 'skills/spec/SKILL.md §1b')
 })
+
+// offer-a-workflow-block-for-agents-md, spec bootstrap/instruction-file-posture:
+// bootstrap reports the workflow block's state through `interlock agents-md
+// check` and never writes an instruction file. Tokens and fences, never
+// sentences, so a reword that keeps the instruction keeps the pin.
+function bootstrapInstructionFileStep() {
+  const text = readFileSync(join(SKILLS_DIR, 'bootstrap', 'SKILL.md'), 'utf8')
+  const start = text.search(/^### Instruction-file posture\s*$/m)
+  assert.notEqual(start, -1, 'skills/bootstrap/SKILL.md has no `### Instruction-file posture` step')
+  const rest = text.slice(start + 1)
+  const next = rest.search(/\n#{1,3} /)
+  return { text, step: next === -1 ? text.slice(start) : text.slice(start, start + 1 + next) }
+}
+
+test('bootstrap instruction-file step fences the check and prints lines verbatim', () => {
+  const { step } = bootstrapInstructionFileStep()
+  const fenced = []
+  let inFence = false
+  for (const line of step.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence
+      continue
+    }
+    if (inFence) fenced.push(line.trim())
+  }
+  assert.ok(fenced.includes('interlock agents-md check --json'), 'the step must fence `interlock agents-md check --json` on a line of its own')
+  assert.ok(step.includes('`lines`'), 'the step must name `lines`')
+  assert.match(step, /verbatim/, 'the step must direct that the lines be printed verbatim')
+})
+
+test('bootstrap instruction-file step orders its three branches and completes in each', () => {
+  const { step } = bootstrapInstructionFileStep()
+  const unknown = step.indexOf('Unknown command')
+  const doctor = step.indexOf('interlock doctor')
+  const exitCode = step.indexOf('whatever the exit code')
+  const undetermined = step.indexOf('INSTRUCTION FILE POSTURE UNDETERMINED:')
+  const noOutput = step.indexOf('no output')
+  for (const [name, at] of Object.entries({ unknown, doctor, exitCode, undetermined, noOutput })) {
+    assert.notEqual(at, -1, `the step lacks the token for ${name}`)
+  }
+  assert.ok(unknown < exitCode, '`Unknown command` must come before the branch that prints `lines`')
+  assert.ok(doctor < exitCode, '`interlock doctor` must belong to the first branch, before the lines branch')
+  assert.ok(exitCode < undetermined, 'the lines branch must come before the undetermined branch')
+  assert.ok(undetermined < noOutput, '`no output` belongs to the undetermined branch')
+  assert.match(step, /bootstrap completes/, 'the step must say bootstrap completes in every branch')
+})
+
+test('bootstrap instruction-file step names write for a person and never fences a write or remove', () => {
+  const { text, step } = bootstrapInstructionFileStep()
+  const unfenced = []
+  let inFence = false
+  for (const line of step.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence
+      continue
+    }
+    if (!inFence) unfenced.push(line)
+  }
+  assert.ok(unfenced.join('\n').includes('interlock agents-md write'), 'the step must name `interlock agents-md write` inline')
+  const offenders = fencedLines(join(SKILLS_DIR, 'bootstrap', 'SKILL.md')).filter(l => /agents-md\s+(?:write|remove)\b/.test(l))
+  assert.deepEqual(offenders, [], 'a fenced bootstrap line runs agents-md write or remove')
+  const sentences = unfenced.join(' ').split(/(?<=[.!?])\s+/)
+  assert.ok(
+    sentences.some(s => /never/i.test(s) && ['AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md'].every(n => s.includes(n))),
+    'one sentence must say bootstrap never creates or edits AGENTS.md, CLAUDE.md or .claude/CLAUDE.md'
+  )
+  assert.ok(text.includes('- **Never modify source code.** This skill is read-only outside `openspec/` and `.claude/graph/`.'), 'the read-only guardrail line must stay unchanged')
+})
+
+test('bootstrap report list names the instruction-file step', () => {
+  const text = readFileSync(join(SKILLS_DIR, 'bootstrap', 'SKILL.md'), 'utf8')
+  const start = text.search(/^## 6\. REPORT/m)
+  const sub = text.indexOf('\n### ', start)
+  const report = text.slice(start, sub === -1 ? undefined : sub)
+  assert.ok(
+    report.split('\n').some(l => /^- /.test(l) && /instruction-file/i.test(l)),
+    'a bullet of the report list must name the instruction-file posture'
+  )
+})
+
+test('bootstrap allowed-tools admits the instruction-file check and nothing wider', () => {
+  const fm = parseFrontmatter(readFileSync(join(SKILLS_DIR, 'bootstrap', 'SKILL.md'), 'utf8'))
+  const allowed = fm.values['allowed-tools'] || ''
+  assert.match(allowed, /Bash\(interlock agents-md check \*\)/, 'allowed-tools must admit `interlock agents-md check --json`')
+  assert.doesNotMatch(allowed, /agents-md (?:write|remove|\*)/, 'allowed-tools must not admit agents-md write or remove')
+  assert.doesNotMatch(allowed, /Bash\(interlock \*\)/, 'allowed-tools must not admit every interlock command')
+  assert.doesNotMatch(allowed, /Bash\(interlock agents-md \*\)/, 'allowed-tools must stay narrowed to the check verb')
+})
