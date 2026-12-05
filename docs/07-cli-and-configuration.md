@@ -79,6 +79,7 @@ Each subcommand replaces a judgement the model used to re-derive in prose on eve
 | `interlock run-log` | Whether a finished run's trajectory can actually be replayed (`check`), and what it recorded (`list`, `show`, `query`). `show --format board\|mermaid` draws the run as a handoff graph. `follow [--run <id>]` waits on one run and prints one line when it halts or completes, then exits 0; it prints no quiet line, because the trajectory records only the CLI's steps, and it gives up on a run with no recorded end after the `launch ledger max age (ms)` row of `interlock limits`, exit 1. It only reads, and the halt line is a record that asks for no relaunch |
 | `interlock checkpoint` | The spec checkpoint card for a change, printed from its own files: each artifact with the question asked of it, the ledger audit with its `needs_human` rows, the validate result, the bases the change builds on (one `builds on` row each, none when it declares none), the newest review-artifacts findings file with the gate's reading of it, and the five outcomes with the command each runs. Reads only and always exits 0 for a change that resolves; an unknown change exits 1 naming the open ones. `--json` prints the fields the card was rendered from |
 | `interlock depends` | What a change builds on. `add` and `drop` write `openspec/changes/<change>/depends-on.json`; `check` says each base's state, whether its delta specs moved since, and which changes the deltas lean on without declaring them; `order` lists the active changes with their bases first. `check` exits non-zero only on a record it cannot follow ([below](#what-a-change-builds-on-interlock-depends)) |
+| `interlock agents-md` | Whether the project's instruction file tells agents about the OpenSpec and Interlock workflow, and the one verb that adds it. `show` prints the block and reads no file; `check` says which file a write would target and its state; `write` adds or replaces the block in that file only; `remove` takes it out of every file that holds it. Nothing runs it for you: bootstrap runs `check` and reports ([below](#the-workflow-block-interlock-agents-md)) |
 | `interlock batch` | The plan of a spec batch, for `/interlock:spec --batch`. `check` verifies the plan and prints the landing order; `status` derives each item's state from the repository and prints the batch card; `note` records a brief, a deferral or the credit, and is the only verb that writes the plan. Each exits non-zero on a plan or a note it refuses ([below](#several-changes-in-one-spec-run-interlock-batch)) |
 | `interlock run` | The whole ship loop, as steps: every briefing and every branch a driver obeys next. On a strict run the review step continues to `run found`, which folds the reviewers' answer files and emits the skeptics step, and that continues to `run reviewed`. `run close` is the only step that exits non-zero — on a halt, or on a run that cannot be reconstructed |
 | `interlock doctor` | Whether the host can carry an unattended run: the permission allowlist against the commands the flow shells out to (including the one your own `.claude/testing/profile.json` names), the Node version, the installed plugin's workflow and agent types, the OpenSpec CLI (warning below the `1.8.0` floor, where nested deltas archive without syncing or `openspec validate` passes a change `openspec archive` refuses), git, and whether the run-state directories can be written — each one where it lives, so from a linked worktree the trajectory directory is probed in the main checkout. Exits 1 when a check would stop a zero-touch run, prints the settings snippet that fixes it, and changes nothing itself. Its `state-home`, `advisor` and `mods` rows are advice and never fail — see the note under this table |
@@ -405,6 +406,46 @@ A base is always in one of five states, read fresh on every call: `open` (active
 An input the check could not read is said on a `DEPENDS INPUT NOT READ:` line and never counted as nothing found, but only where it could change the answer. Another change's record counts when this change reaches it through its bases, since a cycle through this change can pass nowhere else. Another change's delta, and a directory under `openspec/changes/` whose name is not one plain name, count once a target is left that neither the living spec nor a declared base adds. Under a `specs/` directory, only a `.md` file or a directory can be an input: an editor's backup or an image beside a delta is not one. So a change that declares no base and only adds requirements reads `nothing declared` whatever sits beside it. Two caps bound what is read, and `interlock limits` prints each: `LIMITS.maxDependsRecordBytes` (a larger record is unreadable) and `LIMITS.maxDependsSpecBytes` (a larger spec file is an input not read).
 
 `interlock ready` holds a blocker for each finding (`depends.bases-built`), the checkpoint card prints a `builds on` row, the artifact review brief names the bases, and a ship run opens with a banner for each open, missing or moved base and each problem the check names.
+
+### The workflow block: `interlock agents-md`
+
+```
+interlock agents-md show [--json]
+interlock agents-md check [--json]
+interlock agents-md write [--json]
+interlock agents-md remove [--json]
+```
+
+The block is a few lines between `<!-- BEGIN interlock:workflow -->` and `<!-- END interlock:workflow -->` that tell any agent where the specs live, who owns the change folders, and which skills plan and build a change. It is opt-in: only a person typing `write` adds it, and `/interlock:bootstrap` runs `check` and prints what it says, never `write`. `show` prints the text and reads no project file. `interlock limits` prints the most lines the block may have, on the `workflow block: max lines (markers included)` row; this page states no value.
+
+**The root** is `--root` or the working directory; the verb never looks for the top of the repository. `write` creates `AGENTS.md` only where that directory holds `.git` or `openspec/`; anywhere else it creates nothing, prints `WORKFLOW BLOCK NOT WRITTEN:` with `not-a-project-root` and exits 1. `check` there says a write would be refused and exits 0. A write into an existing candidate is not restricted.
+
+**The target** is chosen among `CLAUDE.md`, `.claude/CLAUDE.md` and `AGENTS.md` at the root. Candidates with one real path are one file.
+
+| Project holds | Target | Reach |
+|---|---|---|
+| `AGENTS.md`, no Claude file | `AGENTS.md` | `shared` |
+| `AGENTS.md`, and a Claude file with the same real path | `AGENTS.md` | `shared` |
+| `AGENTS.md`, and a Claude file that imports it | `AGENTS.md` | `shared` |
+| a Claude file, and an `AGENTS.md` nothing points at | the Claude file | `claude-only` |
+| a Claude file, no `AGENTS.md` | the Claude file | `claude-only` |
+| none of the three | `AGENTS.md`, created by `write` only | `shared` |
+
+A root `CLAUDE.md` is chosen before `.claude/CLAUDE.md`. No verb creates a Claude file. Claude Code reads `AGENTS.md` only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` is in the root or any directory above it (your own `~/.claude/CLAUDE.md` does not count), so with a `shared` target the output names a `CLAUDE.local.md` in the root, or the nearest of the three in a directory above it, and the reach stays `shared`. An import is an `@` path in a Claude file, outside fenced code and code spans, resolved against that file's directory, one level only.
+
+**Steering the target.** With `claude-only` reach, other agents miss the block. Add the import line to the Claude file, spelled from its own directory: `@AGENTS.md` in a root `CLAUDE.md`, `@../AGENTS.md` in `.claude/CLAUDE.md`, and the next `write` moves the block into `AGENTS.md`. Or create the Claude file before the first `write` to make it the target.
+
+**States.** The target is `absent`, `current` (the block equals this CLI's text), `differs` (anything else: a hand edit, an older CLI or a newer CLI; `write` replaces it, so keep your own lines outside the markers), or `open-fence` (no block, and the file ends inside a fence that never closes). A block in a file with another real path is reported on a `WORKFLOW BLOCK ELSEWHERE:` line, and `write` moves it. A file is `broken` when its markers do not pair, `unreadable` when it cannot be read or is not UTF-8, and `outside-root` when a link leaves the project; each of those refuses `write` and `remove` before any file is touched.
+
+**Exit codes.** `check` exits 1 on `open-fence`, `broken`, `unreadable` and `outside-root`, and 0 otherwise. `write` exits 1 on those and on `over-bound`, `not-a-project-root`, `write-failed` and `changed-during-write`. `remove` exits 1 on `broken`, `unreadable`, `outside-root` and a failed rewrite. A missing or unknown verb prints one line naming the four and exits 1.
+
+**Lines.** `INSTRUCTION FILE:` (target, reach, root), `WORKFLOW BLOCK:` (the state; `absent` and `differs` end with `interlock agents-md write`), `WORKFLOW BLOCK ELSEWHERE:`, `WORKFLOW BLOCK BROKEN:`, `INSTRUCTION FILE NOT READ:`, `INSTRUCTION FILE OUTSIDE ROOT:`, `WORKFLOW BLOCK NOT WRITTEN:`, `WORKFLOW BLOCK WRITTEN:` and `WORKFLOW BLOCK REMOVED:`. `--json` prints one object (`root`, `target`, `reach`, `state`, `found`, `written`, `errors`, `version`, `lines`); `lines` holds every line of the text form.
+
+A write replaces the file through a temporary file and a rename, keeps its line endings, byte-order mark and mode, and writes through a link rather than over it. Because the file is replaced, it gets a new inode: a hard link to it keeps the old bytes, and the file's owner becomes the user who ran the verb. `remove` after `write` returns the original bytes, except that a last line that had no line break keeps the one the write added; a file left empty is kept.
+
+**One writer at a time.** Run one `write` or `remove` per project at a time. Each sweeps every `.interlock-agents-md-*.tmp` beside the file it rewrote, so a second run that overlaps can lose its temporary file before its rename. That run then fails with `write-failed` (or `changed-during-write`, when the first run's rename changed the file under it) and exits 1, and no file is torn; run it again.
+
+**Beside the `## Testing` block.** `/interlock:fix-tests` mirrors the test profile into its own block, between `<!-- BEGIN interlock:testing -->` and `<!-- END interlock:testing -->`, in the first of `CLAUDE.md`, `.claude/CLAUDE.md` and `AGENTS.md` that exists. The two blocks have separate markers, and neither verb touches the other's. Their target rules differ, though: with a Claude file that imports `AGENTS.md`, the workflow block goes into `AGENTS.md` and the `## Testing` block into the Claude file. Keep the `## Testing` block outside the workflow markers, because the next `write` replaces whatever is between them.
 
 ### Several changes in one spec run: `interlock batch`
 
