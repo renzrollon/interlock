@@ -431,7 +431,7 @@ The block is a few lines between `<!-- BEGIN interlock:workflow -->` and `<!-- E
 | a Claude file, no `AGENTS.md` | the Claude file | `claude-only` |
 | none of the three | `AGENTS.md`, created by `write` only | `shared` |
 
-A root `CLAUDE.md` is chosen before `.claude/CLAUDE.md`. No verb creates a Claude file. An import is an `@` path in a Claude file, outside fenced code and code spans, resolved against that file's directory, one level only.
+A root `CLAUDE.md` is chosen before `.claude/CLAUDE.md`. No verb creates a Claude file. Claude Code reads `AGENTS.md` only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` is in the root or any directory above it (your own `~/.claude/CLAUDE.md` does not count), so with a `shared` target the output names a `CLAUDE.local.md` in the root, or the nearest of the three in a directory above it, and the reach stays `shared`. An import is an `@` path in a Claude file, outside fenced code and code spans, resolved against that file's directory, one level only.
 
 **Steering the target.** With `claude-only` reach, other agents miss the block. Add the import line to the Claude file, spelled from its own directory: `@AGENTS.md` in a root `CLAUDE.md`, `@../AGENTS.md` in `.claude/CLAUDE.md`, and the next `write` moves the block into `AGENTS.md`. Or create the Claude file before the first `write` to make it the target.
 
@@ -441,7 +441,11 @@ A root `CLAUDE.md` is chosen before `.claude/CLAUDE.md`. No verb creates a Claud
 
 **Lines.** `INSTRUCTION FILE:` (target, reach, root), `WORKFLOW BLOCK:` (the state; `absent` and `differs` end with `interlock agents-md write`), `WORKFLOW BLOCK ELSEWHERE:`, `WORKFLOW BLOCK BROKEN:`, `INSTRUCTION FILE NOT READ:`, `INSTRUCTION FILE OUTSIDE ROOT:`, `WORKFLOW BLOCK NOT WRITTEN:`, `WORKFLOW BLOCK WRITTEN:` and `WORKFLOW BLOCK REMOVED:`. `--json` prints one object (`root`, `target`, `reach`, `state`, `found`, `written`, `errors`, `version`, `lines`); `lines` holds every line of the text form.
 
-A write replaces the file through a temporary file and a rename, keeps its line endings, byte-order mark and mode, and writes through a link rather than over it. `remove` after `write` returns the original bytes, except that a last line that had no line break keeps the one the write added; a file left empty is kept.
+A write replaces the file through a temporary file and a rename, keeps its line endings, byte-order mark and mode, and writes through a link rather than over it. Because the file is replaced, it gets a new inode: a hard link to it keeps the old bytes, and the file's owner becomes the user who ran the verb. `remove` after `write` returns the original bytes, except that a last line that had no line break keeps the one the write added; a file left empty is kept.
+
+**One writer at a time.** Run one `write` or `remove` per project at a time. Each sweeps every `.interlock-agents-md-*.tmp` beside the file it rewrote, so a second run that overlaps can lose its temporary file before its rename. That run then fails with `write-failed` (or `changed-during-write`, when the first run's rename changed the file under it) and exits 1, and no file is torn; run it again.
+
+**Beside the `## Testing` block.** `/interlock:fix-tests` mirrors the test profile into its own block, between `<!-- BEGIN interlock:testing -->` and `<!-- END interlock:testing -->`, in the first of `CLAUDE.md`, `.claude/CLAUDE.md` and `AGENTS.md` that exists. The two blocks have separate markers, and neither verb touches the other's. Their target rules differ, though: with a Claude file that imports `AGENTS.md`, the workflow block goes into `AGENTS.md` and the `## Testing` block into the Claude file. Keep the `## Testing` block outside the workflow markers, because the next `write` replaces whatever is between them.
 
 ### Several changes in one spec run: `interlock batch`
 

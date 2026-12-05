@@ -93,7 +93,7 @@ The text SHALL hold no digit, so it carries no cap, version or count. It SHALL h
 
 ### Requirement: The show verb SHALL print the block and read no project file
 
-`interlock agents-md show` SHALL print the block as a write would put it, markers included, and exit 0. It SHALL read no candidate file and SHALL create or change no file.
+`interlock agents-md show` SHALL print the block as a write would put it, markers included, and exit 0. It SHALL read no candidate file and SHALL create or change no file. The block text and every verb's decisions SHALL be held in `lib/instruction-file.mjs`, and the four `agents-md` verbs in `lib/agents-md-cli.mjs`.
 
 #### Scenario: Happy path — what show prints is what write puts
 

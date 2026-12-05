@@ -93,7 +93,7 @@ Candidates SHALL be compared by real path. Candidates with one real path SHALL b
 
 ### Requirement: The target SHALL otherwise be the file Claude Code reads
 
-When a Claude file exists and the shared-file rule above does not hold, the target SHALL be that Claude file with reach `claude-only`. A root `CLAUDE.md` SHALL be chosen before `.claude/CLAUDE.md` when both exist.
+When a Claude file exists and the shared-file rule above does not hold, the target SHALL be that Claude file with reach `claude-only`. A root `CLAUDE.md` SHALL be chosen before `.claude/CLAUDE.md` when both exist. The target rule SHALL be held in `lib/instruction-file.mjs`.
 
 #### Scenario: Happy path — only a root CLAUDE.md exists
 
@@ -199,6 +199,23 @@ When the target is `AGENTS.md` and no Claude file exists, the output SHALL name 
 - **WHEN** the check runs
 - **THEN** the output says `CLAUDE.local.md` stops Claude Code reading `AGENTS.md` here
 - **AND** the reach is `shared`, and a write leaves `CLAUDE.local.md` byte-identical
+
+### Requirement: A Claude file above the root SHALL be named when the shared file is the target
+
+When the target is `AGENTS.md`, no Claude file exists at the root, and a directory above the root holds a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`, the output SHALL name the nearest such file and say that Claude Code reads it instead of `AGENTS.md` here. The user's own `~/.claude/CLAUDE.md` SHALL not count. The reach SHALL stay `shared`, and no file above the root SHALL be written.
+
+#### Scenario: Edge case — a Claude file in a parent directory switches the shared file off
+
+- **GIVEN** a project whose only candidate is `AGENTS.md`, inside a directory that holds a `CLAUDE.md`
+- **WHEN** the check runs
+- **THEN** the output names that `CLAUDE.md` and says Claude Code reads it instead of `AGENTS.md`
+- **AND** the reach is `shared`, and a write leaves that `CLAUDE.md` byte-identical
+
+#### Scenario: Edge case — the user's own file does not count
+
+- **GIVEN** a project whose only candidate is `AGENTS.md`, under a home directory whose `.claude/CLAUDE.md` exists
+- **WHEN** the check runs
+- **THEN** the output names no file above the root
 
 ### Requirement: A link SHALL stay a link, and a link out of the project SHALL be refused
 

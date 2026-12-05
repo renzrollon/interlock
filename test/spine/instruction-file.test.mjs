@@ -1062,3 +1062,87 @@ test('fields: found holds one entry per existing candidate, with a state each; e
   assert.deepEqual(Object.keys(err).sort(), ['code', 'message', 'path'])
   assert.equal(typeof err.message, 'string')
 })
+
+// PR #51 round 0, F-928e95bd: the code-span strip and the trailing-punctuation
+// trim in findImports were quadratic on one long line (a run of backticks with
+// no closer, a token ending in a long run of punctuation). The old code took
+// seconds on lines of this length; the bound is wide so a loaded runner passes.
+test('findImports: one long hostile line is read in linear time', () => {
+  const n = 256 * 1024
+  for (const [name, line, want] of [
+    ['backticks with no closer', '`'.repeat(n), []],
+    ['a token ending in punctuation', `@a${'.'.repeat(n)}`, ['a']],
+    ['unequal runs', '`` `'.repeat(n / 4), []]
+  ]) {
+    const t = performance.now()
+    const got = findImports(`${line}\n`)
+    const ms = performance.now() - t
+    assert.deepEqual(got, want, name)
+    assert.ok(ms < 2000, `${name}: ${Math.round(ms)} ms`)
+  }
+})
+
+test('findImports: a code span closes only on a run of the same length (CommonMark)', () => {
+  assert.deepEqual(findImports('``a ` @x.md`` @y.md\n'), ['y.md'])
+  assert.deepEqual(findImports('``a``` @w.md\n'), ['w.md'])
+  assert.deepEqual(findImports('` no closer @z.md\n'), ['z.md'])
+  assert.deepEqual(findImports('```a``` and @v.md\n'), ['v.md'])
+  assert.deepEqual(findImports('(see @AGENTS.md).\n'), ['AGENTS.md'])
+})
+
+// PR #51 host probe: Claude Code reads AGENTS.md only when no CLAUDE.md,
+// .claude/CLAUDE.md or CLAUDE.local.md is in the working directory or any
+// directory above it, the user's own ~/.claude/CLAUDE.md aside. A project
+// nested under a directory with a Claude file had a shared target whose lines
+// said Claude Code reads it, and it did not.
+
+/** A project with only `AGENTS.md`, nested in a parent that holds `parentFiles`. */
+function nested(parentFiles) {
+  const parent = scratch()
+  fill(parent, parentFiles)
+  const root = join(parent, 'proj')
+  mkdirSync(root)
+  execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' })
+  fill(root, { 'AGENTS.md': '# a\n' })
+  return { parent, root }
+}
+
+const aboveLines = res => res.lines.filter(l => l.includes('is in a directory above the root'))
+
+test('target: a Claude file in a directory above the root is named as stopping Claude Code reading AGENTS.md', () => {
+  for (const rel of ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md']) {
+    const { parent, root } = nested({ [rel]: '# parent\n' })
+    const res = check(root, { home: join(parent, 'not-home') })
+    assert.equal(res.reach, 'shared', rel)
+    assert.equal(res.target, 'AGENTS.md', rel)
+    const found = aboveLines(res)
+    assert.equal(found.length, 1, `${rel}: ${joined(res)}`)
+    assert.ok(found[0].includes(rel.split('/').pop()), found[0])
+    assert.ok(found[0].includes('@AGENTS.md'), 'the line names the import that brings AGENTS.md back')
+    assert.deepEqual(res.errors, [])
+  }
+})
+
+test('target: a write under a Claude file above the root writes AGENTS.md and leaves the file above byte-identical', () => {
+  const { parent, root } = nested({ 'CLAUDE.md': '# parent\n' })
+  const before = bytes(parent, 'CLAUDE.md')
+  const res = write(root, { home: join(parent, 'not-home') })
+  assert.deepEqual([res.reach, res.written, res.errors], ['shared', ['AGENTS.md'], []])
+  assert.equal(aboveLines(res).length, 1)
+  assert.equal(blockState(text(root, 'AGENTS.md')).state, 'current')
+  assert.ok(bytes(parent, 'CLAUDE.md').equals(before))
+})
+
+test('target: the user\'s own ~/.claude/CLAUDE.md above the root does not count', () => {
+  const { parent, root } = nested({ '.claude/CLAUDE.md': '# user\n' })
+  assert.deepEqual(aboveLines(check(root, { home: parent })), [])
+  assert.equal(aboveLines(check(root, { home: join(parent, 'not-home') })).length, 1)
+})
+
+test('target: a Claude file at the root makes a file above the root not worth a line', () => {
+  const { parent, root } = nested({ 'CLAUDE.md': '# parent\n' })
+  fill(root, { 'CLAUDE.md': '# c\n@AGENTS.md\n' })
+  const res = check(root, { home: join(parent, 'not-home') })
+  assert.equal(res.reach, 'shared')
+  assert.deepEqual(aboveLines(res), [])
+})
