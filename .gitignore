@@ -18,7 +18,6 @@ __pycache__/
 .claude/settings.local.json
 .claude/graph/
 .claude/autonomy.json
-.claude/testing/
 .claude/metrics/
 .claude/handoff/
 .claude/pending-approval/

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "updated": "2026-08-12",
+  "runner": "node:test",
+  "packageManager": "npm",
+  "unit": {
+    "command": "npm test",
+    "cwd": ".",
+    "single_file": "node --test <path>",
+    "filter_syntax": "node --test --test-name-pattern '<regex>' <path>"
+  },
+  "e2e": null,
+  "known_flaky": [],
+  "notes": [
+    "Stdlib-only: no dependencies, no install step. `npm test` runs directly after checkout.",
+    "The test script expands the file list with `find` rather than passing a glob to `node --test`. The test runner only expands glob patterns on Node >= 22; on Node 18/20 the pattern is treated as a literal path and the run dies with `Could not find '<repo>/test/**/*.test.mjs'`. package.json declares engines node>=18 and CI runs a 18/20/22 matrix, so the command has to be glob-free.",
+    "Do NOT 'simplify' this to bare `node --test` or `node --test test/`. Bare `node --test` walks the CWD and the default discovery patterns include `**/test/**/*.?(c|m)[jt]s`, which sweeps up the TypeScript files under test/graph/fixtures/ and runs them as tests (2 hard failures on Node >= 22). `node --test test/` treats the directory as a single test file and fails with MODULE_NOT_FOUND.",
+    "Verified green on Node 18.20.8, 20.x, 22.x and 24.16.0: 530 tests, 0 failures.",
+    "Local multi-version checks: `mise x node@20 -- npm test`."
+  ]
+}
