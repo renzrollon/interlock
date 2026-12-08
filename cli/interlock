@@ -195,6 +195,7 @@ import { noteCommand } from '../lib/note-cli.mjs'
 import { reviewPolicySuggestCommand } from '../lib/review-policy-cli.mjs'
 import { checkpointCommand } from '../lib/checkpoint-cli.mjs'
 import { dependsCommand } from '../lib/depends-cli.mjs'
+import { agentsMdCommand } from '../lib/agents-md-cli.mjs'
 import { batchCommand } from '../lib/batch-cli.mjs'
 import { runLogFollow } from '../lib/run-follow-cli.mjs'
 import { openspecCommand } from '../lib/openspec-cli.mjs'
@@ -251,6 +252,10 @@ Usage:
   interlock openspec which [--json]         Print which OpenSpec CLI resolves (PATH or
                                             provisioned), its path, the data directory
                                             and the pin
+  interlock agents-md show [--json]         Print the workflow block; reads no file
+  interlock agents-md check [--json]        Say which instruction file gets it, and its state
+  interlock agents-md write [--json]        Add or replace it in that file only
+  interlock agents-md remove [--json]       Take it out of every file that holds it
   interlock drift [--changed <files>]        Report unarchived changes, broken spec
                                             references, aging specs, and orphan code
   interlock conformance [change]            List the spec scenarios a change must satisfy
@@ -991,9 +996,10 @@ domain-context:
                          ref. Absent, the working tree is read and the output
                          names it as the source.
   --target <file>        Read from the target's worktree, at its base commit.
-  Selects capabilities two ways: a changed path that a reliable graph edge links
-  to a living spec ("linked"), and a capability the change's delta specs modify
-  that has a living spec ("declared"). The graph is found root first, then the
+  Selects capabilities three ways: a changed path that a reliable graph edge
+  links to a living spec ("linked"), a changed source file the graph does not
+  hold whose path a living spec cites ("cited"), and a capability the change's
+  delta specs modify that has a living spec ("declared"). The graph is found root first, then the
   state home. No graph with something declared is PARTIAL; with nothing declared
   it is SKIPPED, stated with its reason. A graph that links none of the changed
   paths records them as notSelected and is neither. The text is whole
@@ -3960,6 +3966,10 @@ async function main() {
 
     case 'depends':
       dependsCommand(cliIo, root, positional, flags, json)
+      break
+
+    case 'agents-md':
+      agentsMdCommand(cliIo, root, positional, flags, json)
       break
 
     case 'batch':

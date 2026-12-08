@@ -200,7 +200,7 @@ The checkpoint card (`interlock checkpoint <change>`) lists the questions to ask
 |---|---|
 | `interlock doctor` | Whether anything would stop an unattended run on this machine |
 | `interlock limits` | Every cap the loop obeys |
-| `interlock drift` | Changes never archived, specs that cite deleted files, changed files no spec describes |
+| `interlock drift` | Changes never archived, specs that cite deleted files, `journeys` cites the living specs do not hold, changed files no spec describes |
 | `interlock merge-confidence` | The `MERGE` / `HUMAN` / `BLOCK` verdict |
 
 Every subcommand: [CLI and configuration](docs/07-cli-and-configuration.md).
@@ -329,7 +329,7 @@ Interlock makes no network request of its own and reads no credential. The plugi
 The plugin puts all four on Claude Code's `PATH`, and `openspec` too when it provisioned it. To put the four on yours:
 
 ```bash
-npm install --location=global @renzrollon/interlock@1.23.0
+npm install --location=global @renzrollon/interlock@1.24.0
 ```
 
 The reference and every environment variable are in [07 — CLI and configuration](docs/07-cli-and-configuration.md).
