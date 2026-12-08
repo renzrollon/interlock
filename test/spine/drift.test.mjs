@@ -647,6 +647,30 @@ test('drift: a malformed cite line prints even when no row is broken', () => {
   rmSync(root, { recursive: true, force: true })
 })
 
+test('drift: a partial check with no broken row prints the partly checked form, never none broken or N of N (PR #52 review)', () => {
+  const malformedRoot = repo()
+  journeysRepo(malformedRoot, { cites: ['orders › A thing SHALL happen', 'no separator here'] })
+  const malformed = formatDrift(analyzeDrift(malformedRoot, { lastCommit: () => null }))
+  assert.match(
+    malformed,
+    /JOURNEYS — partly checked: no broken cite among those checked, but 1 cite line\(s\) malformed; those cites were not checked\./
+  )
+  assert.doesNotMatch(malformed, /none broken|resolve\./)
+  rmSync(malformedRoot, { recursive: true, force: true })
+
+  const unreadRoot = repo()
+  journeysRepo(unreadRoot, { cites: ['orders › A thing SHALL happen'] })
+  mkdirSync(join(unreadRoot, 'openspec', 'specs', 'journeys', 'area', 'spec.md'), { recursive: true })
+  const report = analyzeDrift(unreadRoot, { lastCommit: () => null })
+  assert.equal(report.journeys.rows.length, 0)
+  assert.equal(report.journeys.unread.length, 1)
+  const unread = formatDrift(report)
+  assert.match(unread, /JOURNEYS — partly checked: no broken cite among those checked, but 1 source\(s\) unread; those cites were not checked\./)
+  assert.doesNotMatch(unread, /none broken|resolve\./)
+  assert.ok(unread.includes('JOURNEY UNREAD: openspec/specs/journeys/area/spec.md'))
+  rmSync(unreadRoot, { recursive: true, force: true })
+})
+
 test('drift: the JOURNEYS section sits after UNARCHIVED and before the spec references', () => {
   const root = repo()
   journeysRepo(root, { cites: ['orders › A thing SHALL happen'] })

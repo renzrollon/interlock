@@ -103,7 +103,7 @@ Source of truth for the Interlock path: `skills/spec/SKILL.md` (plugin copy also
 
 1. **Establish intent.** Derive a kebab-case change name. If the request is a bug fix (`fix`, crash, stack trace, issue id), **do not** `openspec new change` until there is real log/error output *and* a reproduction. Task 1 of a bug-fix `tasks.md` must be the failing repro test.
 2. **Load or run explore.** Prefer `.claude/handoff/explore-*.md` (contract: `shared/EXPLORE-BRIEF.md`, ~2–6k tokens, citations not pasted code). No matching brief and no `--no-explore` → `/interlock:explore --autonomous`. Explore may fan out 2–5 read-only investigators (graph-first, then grep, then Read spans).
-3. **Drift check, non-blocking.** `interlock drift --json`. Names unarchived changes and specs that cite missing files. Spec does not archive for you.
+3. **Drift check, non-blocking.** `interlock drift --json`. Names unarchived changes, journey steps that cite a requirement no living spec holds, and specs that cite missing files. Spec does not archive for you.
 4. **Create the change.** `openspec new change "<name>"`.
 5. **Generate artifacts via the OpenSpec CLI**, not by inventing a folder shape:
    - `openspec status --change "<name>" --json` → `applyRequires`, dependency graph, resolved paths

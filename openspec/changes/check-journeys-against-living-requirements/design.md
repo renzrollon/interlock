@@ -175,6 +175,7 @@ The reader is `readJourneySources(root, change)` in `lib/artifacts.mjs`, where `
 - `root` is what every caller already passes: the CLI's `--root` or `.`. The reader never looks for the repository top and writes nothing.
 - Presence is one `existsSync` of `openspec/specs/journeys` and one scan of the `specFiles` list `inspectChange` already holds. With neither, it reads nothing more, so a repository without journeys pays for one `stat`.
 - A source that is present and is not a readable regular file goes to `unread` with the error code, and is never opened as a FIFO or a directory (the rule `lintSpecs` follows at `lib/artifacts.mjs:514`).
+- The walk of `openspec/specs/journeys` follows a symlinked directory once: a directory whose real path it has already walked is skipped, so a link back to an ancestor ends there instead of nesting each journey under a longer name until the OS refuses (D40, PR #52 review).
 - An unreadable delta of another active change withholds a row only from a cite whose status it decides: one that would otherwise read `pending` or `broken`. `ok`, `modified`, `orphaned` and `renamed` never depend on another change.
 - No size bound of its own: these are files `readLivingSpecs` already reads whole.
 
@@ -197,7 +198,7 @@ The reader is `readJourneySources(root, change)` in `lib/artifacts.mjs`, where `
 | `interlock validate` | `cli/interlock:3357-3362` | prints the problems and the lines, exits 1 | none | new, `test/spine/cli.test.mjs` |
 | `interlock run start` | `lib/run.mjs:3070-3075` | halts with `validate failed:` and the problems | none | new, `test/spine/run.test.mjs` |
 | `interlock ready` | `lib/ready.mjs:420-435` | blocks `artifacts.implementable` with the problems | none | new, `test/spine/ready.test.mjs` |
-| the batch facts | `lib/batch.mjs:501-502` | `fact.ready` is false | none | the `inspectChange` tests |
+| the batch facts | `lib/batch.mjs:501-502` | `fact.ready` is false; the item reads `writing` and, when every artifact is present, its `note` and card row name the `journey cite` count (D39) | `lib/batch.mjs` (PR #52 review) | `test/spine/batch.test.mjs` |
 | the checkpoint card | `lib/checkpoint-cli.mjs:50-65` | prints the problems, each on one line | none | the `inspectChange` tests |
 
 The other callers of `inspectChange` read `tasks`, `specFiles`, `present` or `path` only.
@@ -289,6 +290,7 @@ The `via: journey` route of the brief (D16) and the question of sharing `maxDoma
 - No published cap on the printed journey lines (D36): the validate line already folds every broken or malformed cite outside the change's own journeys into one line, and the drift line is bounded by the cites the repository holds, 16 at this change's archive.
 - A near-miss cite line, such as `- Cites:` without the bold, is not reported (D37): it reads as a plain list item and its step counts in `uncited`, which both blocks print.
 - The one-fix rule is pinned by token and has no eval case (D38): a case is authored from an observed failure, and none has been observed.
+- A journey renamed by a change takes the requirement key of its new heading as `journey` in `touched` and in its rows (D41, PR #52 review). The key differs from the heading only in folded whitespace, which every printed line folds anyway.
 
 ### 16. What happens at archive
 
