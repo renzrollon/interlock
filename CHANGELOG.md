@@ -17,6 +17,12 @@ this project adheres to Semantic Versioning 2.0.0.
 - A change that leaves a journey cite dangling is not ready: `interlock validate` prints a `journey cite …` problem and exits non-zero. That covers a change that removes or renames a requirement a journey still cites, whether or not it writes that journey. Readiness is read from the spec files each time, so a ready change can turn not ready when another change's journey is archived; `docs/04-when-it-stops.md` says what to do. A failed check prints `JOURNEYS NOT CHECKED:`, a source that could not be read prints `JOURNEY UNREAD:`, and neither stops a change: `interlock run start` raises each as a banner, `interlock ready` lists each as a `JOURNEYS_CHECK_INCOMPLETE` warning, and the checkpoint card prints each on its `validate:` line.
 - `interlock ready` words its `ARTIFACTS_INCOMPLETE` blocker for the case where every artifact is present and journey cites alone are in the way.
 
+### Fixed
+
+- A ship run now says when the implement, fix-tests or commit agent could not write the stage marker. Before, only the review, skeptic and remediation agents' failures reached the run, so a window in which `guard-tests` was not in force could pass without a word. The failure is a `STAGE MARKER NOT PUBLISHED:` banner and never stops the run.
+- `guard-tests` and `guard-tasks` still allow an edit when the stage marker cannot be parsed, and now print that the marker was unreadable instead of allowing silently.
+- `interlock domain-context --help` names all three ways a capability is selected, adding the `cited` route.
+
 ## [1.23.0] - 2026-12-02
 
 ### Added
