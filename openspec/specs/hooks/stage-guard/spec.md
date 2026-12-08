@@ -10,7 +10,7 @@ Gives the stateless `PreToolUse` guards a deterministic reading of the current s
 
 A ship run SHALL write a stage marker to a fixed path derived from the change name before entering each gated stage, so that a `PreToolUse` hook running in a separate process can determine the current stage without access to workflow state.
 
-The marker SHALL record at minimum: the stage identifier (one of `implement`, `verify`, `review`, `remediation`, `commit`), the change name, and a monotonically ordered write index so a stale marker from a prior run is distinguishable from the current one.
+The marker SHALL record at minimum: the stage identifier (one of `implement`, `verify`, `review`, `remediation`, `fix-tests`, `commit` — `STAGES` in `lib/ship-stage.mjs`), the change name, and a monotonically ordered write index so a stale marker from a prior run is distinguishable from the current one.
 
 #### Scenario: Happy path — stage marker written on transition
 - **GIVEN** a ship run for change `add-foo` that has finished its implementation waves

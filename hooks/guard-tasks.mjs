@@ -67,8 +67,9 @@ try {
   if (tool !== 'Edit' && tool !== 'Write') allow()
 
   const root = projectRoot(event)
-  const { stage, change } = readStage({ root })
-  if (!ACTIVE_STAGES.has(stage) || !change) allow() // no active run → allow
+  const { stage, change, reason } = readStage({ root })
+  // no active run → allow; a malformed marker is said, not swallowed
+  if (!ACTIVE_STAGES.has(stage) || !change) allow(reason ? `${GUARD}: allowed — ${reason}` : undefined)
 
   const target = editTargetPath(event)
   if (!target) allow()

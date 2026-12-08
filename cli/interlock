@@ -996,9 +996,10 @@ domain-context:
                          ref. Absent, the working tree is read and the output
                          names it as the source.
   --target <file>        Read from the target's worktree, at its base commit.
-  Selects capabilities two ways: a changed path that a reliable graph edge links
-  to a living spec ("linked"), and a capability the change's delta specs modify
-  that has a living spec ("declared"). The graph is found root first, then the
+  Selects capabilities three ways: a changed path that a reliable graph edge
+  links to a living spec ("linked"), a changed source file the graph does not
+  hold whose path a living spec cites ("cited"), and a capability the change's
+  delta specs modify that has a living spec ("declared"). The graph is found root first, then the
   state home. No graph with something declared is PARTIAL; with nothing declared
   it is SKIPPED, stated with its reason. A graph that links none of the changed
   paths records them as notSelected and is neither. The text is whole

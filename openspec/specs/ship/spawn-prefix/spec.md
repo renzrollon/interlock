@@ -14,8 +14,8 @@ Every `agent()` call in `workflows/ship.js` MUST pass both `type` and `tools`. `
 
 - **GIVEN** `workflows/ship.js` as shipped
 - **WHEN** an operator inspects every `agent()` call
-- **THEN** `cheap()` / `pingExtra` sets `type` to `interlock:ping` and `tools` to Bash, Read, Write
-- **AND** `step()` defaults and the implementer `pipeline()` set `type` to `interlock:worker` and `tools` to Read, Write, Edit, Grep, Glob, Bash
+- **THEN** the control-plane `ping()` spreads `pingExtra`, which sets `type` to `interlock:ping` and `tools` to Bash, Read, Write
+- **AND** `spawnOne()` passes through the `type` and `tools` each step spawn names, which `lib/run.mjs` sets from `spawnPrefix` in `lib/host.mjs`: `interlock:worker` with Read, Write, Edit, Grep, Glob, Bash for every spawn whose kind is not `ping`
 - **AND** neither allowlist contains Skill or Agent
 
 #### Scenario: Failure — a spawn without tools inherits the parent catalog
@@ -23,7 +23,7 @@ Every `agent()` call in `workflows/ship.js` MUST pass both `type` and `tools`. `
 - **GIVEN** an `agent()` call that passes `label`, `model`, and `schema` but omits `tools`
 - **WHEN** the workflow runtime spawns that agent
 - **THEN** that call is a spec violation
-- **AND** `npm test` fails on the ship.js structural assertion that every `agent()` includes `type` and `tools`
+- **AND** `npm test` fails on the assertion that `workflows/ship.js` holds exactly the `ping()` and `spawnOne()` `agent()` call sites, each passing `type` and `tools`
 
 #### Scenario: Edge case — plugin agent files stay the source of the allowlist
 
@@ -35,12 +35,12 @@ Every `agent()` call in `workflows/ship.js` MUST pass both `type` and `tools`. `
 
 ### Requirement: Mechanical pings do not receive Edit or Grep
 
-`cheap()` pings (record-batch, next-retry, fused verify, replan) MUST use the ping allowlist. They MAY write JSON files and run `interlock` via Bash. They MUST NOT be given `Edit` or `Grep`. Judgement steps (plan-waves, implementers, verify, review, commit, handoff) MUST use the worker allowlist.
+Control-plane pings — every CLI relay `ping()` sends from `workflows/ship.js`, the `validate` environment probe included, and the `replan` spawn the run program names with kind `ping` — MUST use the ping allowlist. They MAY write JSON files and run `interlock` via Bash. They MUST NOT be given `Edit` or `Grep`. Judgement spawns (planner, implementers, verify, review, skeptics, remediate, commit, handoff) MUST use the worker allowlist.
 
-#### Scenario: Happy path — cheap() cannot override to the full catalog
+#### Scenario: Happy path — a ping model cannot override to the full catalog
 
-- **GIVEN** haiku is reachable and `pingExtra.model` is set to `haiku`
-- **WHEN** `cheap()` spawns a record-batch ping
+- **GIVEN** `run start` names a `pingModel` and `workflows/ship.js` sets `pingExtra.model` to it
+- **WHEN** `ping()` spawns a CLI relay
 - **THEN** the spawn still carries `type: interlock:ping` and the ping tools
 - **AND** mutating `pingExtra.model` does not drop `type` or `tools`
 
@@ -50,9 +50,9 @@ Every `agent()` call in `workflows/ship.js` MUST pass both `type` and `tools`. `
 - **WHEN** the list includes `Edit`
 - **THEN** `npm test` fails
 
-#### Scenario: Edge case — validate uses the worker default and still excludes Skill
+#### Scenario: Edge case — the validate probe is a ping
 
-- **GIVEN** the validate step uses `step()` rather than `cheap()`
+- **GIVEN** the `validate` environment probe uses `ping()`, since `run start` does the change validation
 - **WHEN** it spawns
-- **THEN** it receives the worker allowlist (Read, Write, Edit, Grep, Glob, Bash)
-- **AND** that allowlist still excludes Skill, Agent, and MCP
+- **THEN** it receives the ping allowlist (Bash, Read, Write)
+- **AND** that allowlist excludes Edit, Grep, Skill, Agent, and MCP

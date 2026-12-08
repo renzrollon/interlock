@@ -181,11 +181,11 @@ On a host that loads the plugin's hooks module, a Workflow tool call that is a s
 
 The in-process guard SHALL keep the last human prompt time and the list of recorded launches in the host's per-session state under the plugin's name, declared in a type contract the manifest names, so that `claude plugin validate` lists every key the module reads and writes and refuses an undeclared one. The state SHALL survive a reload of the module, SHALL be reset by `/clear`, `/resume` and `/branch`, and SHALL never be read from or written to the machine-wide store. A launch older than the published ledger age SHALL read as absent, exactly as it does in the file form.
 
-#### Scenario: Happy path — the contract lists the two keys and validate agrees
+#### Scenario: Happy path — the contract lists the one key and validate agrees
 
 - **GIVEN** the plugin's type contract and manifest
 - **WHEN** `claude plugin validate . --strict` runs
-- **THEN** its `state reads:` and `state writes:` lines name the two keys under the plugin's name and no other
+- **THEN** its `state reads:` and `state writes:` lines name the one key `interlock.ledger`, which holds the recorded launches and the last human prompt time, and no other
 - **AND** the manifest's `types` path is the contract file
 
 #### Scenario: Failure — an undeclared key is refused

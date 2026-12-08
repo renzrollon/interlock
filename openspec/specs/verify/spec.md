@@ -67,14 +67,22 @@ Spill MUST reuse Interlock's locate-before-read discipline: the locator is the w
 - **WHEN** `interlock verify plan` is given `--elapsed-ms` at or above `--budget-ms` (or the default budget) and a typecheck command
 - **THEN** the only remaining step is typecheck, and unit/lint skips use the existing budget-exceeded reason
 
-### Requirement: Ship inter-wave pings consume the structural plan
+### Requirement: Ship inter-wave verification consumes the structural plan
 
-The ship wave loop MUST tell the verify (or fused record+verify) ping to call `interlock verify plan --context inter-wave --changed <paths from the completed wave> --budget-ms` (or the published default) and to run only the emitted steps. It MUST NOT instruct the agent to invent extra suites or to ignore a docs-only skip.
+The run program MUST plan each inter-wave verification itself, with the inter-wave context, the paths the completed wave changed and the run's recorded budget, and MUST hand the verify agent the planned steps. The briefing MUST tell the agent to run only those steps and not to invent extra suites. No host SHALL ask an agent to plan a verification. A plan with no steps (a docs-only wave, or a spent budget) MUST be emitted as a skipped verification naming its reason, spawning no agent.
 
-#### Scenario: Fused ping still uses verify plan
+#### Scenario: Happy path — the CLI plans and one agent runs
 
-- **WHEN** a `record-batch` ping's `--write-state` stdout is `action: verify`
-- **THEN** that same agent runs `interlock verify plan` with `--context inter-wave` before running checks, rather than spawning a new `inter-wave-verify-*` agent as a prerequisite
+- **GIVEN** a completed wave that changed a source file
+- **WHEN** the run emits its inter-wave `verify` step
+- **THEN** it spawns one `inter-wave-verify-<n>` agent whose briefing lists the planned steps and says to run only them
+- **AND** no briefing asks the agent to run `interlock verify plan`
+
+#### Scenario: Edge case — a docs-only wave spawns no verifier
+
+- **GIVEN** a completed wave that changed only documentation
+- **WHEN** the run emits its inter-wave `verify` step
+- **THEN** the step is skipped with the docs-only reason in a `VERIFICATION SKIPPED` banner, spawns nothing, and continues to `run judge`
 
 ### Requirement: The verification verdict SHALL carry the type check's own result
 

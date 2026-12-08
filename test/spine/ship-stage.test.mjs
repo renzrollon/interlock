@@ -91,6 +91,27 @@ test('malformed JSON reads as unknown', () => {
   }
 })
 
+test('a malformed marker reads as unknown and names itself as unreadable', () => {
+  // hooks/stage-guard: the guard "records that the marker was unreadable".
+  const root = tmpRoot()
+  try {
+    mkdirSync(join(root, SHIP_DIR, 'add-foo'), { recursive: true })
+    writeFileSync(stagePath('add-foo', root), '{ this is not json')
+    const read = readStage({ root, isAlive: alive })
+    assert.equal(read.stage, 'unknown')
+    assert.equal(read.path, `${SHIP_DIR}/add-foo/stage.json`.replace(/\\/g, '/'))
+    assert.match(read.reason, /stage marker .*add-foo\/stage\.json is unreadable/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+  const empty = tmpRoot()
+  try {
+    assert.equal(readStage({ root: empty }).reason, undefined, 'no marker is no reason')
+  } finally {
+    rmSync(empty, { recursive: true, force: true })
+  }
+})
+
 test('a stage value outside the known set reads as unknown', () => {
   const root = tmpRoot()
   try {

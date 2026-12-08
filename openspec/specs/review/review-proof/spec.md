@@ -1,7 +1,7 @@
 # review review-proof Specification
 
 ## Purpose
-TBD
+Makes a review show what it read, not only what it found. Every dimension returns a coverage ledger of what it checked and what it left unread. The CLI computes a proof from those ledgers and the diff, records the same proof from the run's review step, and names the dimensions to re-run under a published cap. A re-run merges back into the draft in the CLI rather than by hand.
 
 ## Requirements
 

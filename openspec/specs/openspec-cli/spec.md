@@ -1,7 +1,7 @@
 # openspec-cli Specification
 
 ## Purpose
-TBD - created by archiving change agree-with-openspec-1-15. Update Purpose after archive.
+Keeps Interlock agreeing with the OpenSpec CLI it reads and writes through. Interlock pins one OpenSpec release, provisions exactly that release with its telemetry off, and counts tasks the way the CLI counts them. The doctor names which OpenSpec resolved and warns when it is too old to sync or archive safely, and an opt-in contract check measures a candidate release against what the skills read before the pin moves.
 
 ## Requirements
 

@@ -1,7 +1,7 @@
 # review regression-dimension Specification
 
 ## Purpose
-TBD
+Gives the changed lines a reviewer whose only question is what they break. `review-code` bundles a `regression` dimension that pairs every changed start, transition or registration with its end, and looks for deleted or weakened tests, broken spec promises and text left stale outside the hunks. For each removed line it asks what that line protected.
 
 ## Requirements
 

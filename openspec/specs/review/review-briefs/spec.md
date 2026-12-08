@@ -1,7 +1,7 @@
 # review review-briefs Specification
 
 ## Purpose
-TBD
+Moves the prompts the review loop's readers get out of skill prose and into the CLI. `interlock review brief` prints each dimension's and each skeptic's whole prompt: the rubric, the computed scope, the emit shape and the proof rules, with repository data quoted as data. The review and settle skills relay that text and add nothing, so every reader of a given diff and depth gets the same instructions.
 
 ## Requirements
 

@@ -1,7 +1,7 @@
 # review reviewer-agent Specification
 
 ## Purpose
-TBD
+Bounds the review loop's readers by agent type rather than by prompt. The plugin ships a read-only `interlock:reviewer` agent with no write, edit, skill or agent tools, and every read-only spawn in the review, settle and artifact-review skills names it. When that agent cannot be spawned, each path says so aloud and either fails, skips, or falls back to the inline read its requirement names.
 
 ## Requirements
 

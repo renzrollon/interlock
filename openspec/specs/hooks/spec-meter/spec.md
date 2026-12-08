@@ -213,7 +213,7 @@ When `interlock notify checkpoint` crosses the module, whatever its result, the 
 
 Every hook the spec meter adds or extends SHALL resolve to the engine's own behaviour: `next(e)`, a drawing, or an empty command reply. It SHALL return no deny, no substitute result, and no rewritten prompt or Skill call. It SHALL call no model, prompt submission, session message, process, network, file read, file write or permission check. Nothing on disk is needed, because it draws only what crossed the Bash tool and the Write tool, and the server tool uses the engine reports on `turn.step`. The controls of the checkpoint card are the one thing in the spec pane a press acts through: a press SHALL draft its line as the drafting requirement of `hooks/ship-meter` defines, through the module's one read, one fill and one copy, and SHALL do nothing else. At the checkpoint the module also asks for one notification, as the notification requirement of `hooks/ship-meter` defines; the spec meter's hooks ask for nothing beyond it.
 
-The lines it keys on SHALL be the lines the skill suite pins by token for `spec/machine-readable-gate-lines`. A `node --test` case SHALL read the three skill files' fenced command lines and assert that every pinned keyed line is one the pure text module classifies, so the meter and the pins cannot drift apart silently.
+The lines it keys on SHALL be the lines the skill suite pins by token for `spec/machine-readable-gate-lines`. A `node --test` case SHALL read the fenced command lines of the spec skill's files (`skills/spec/SKILL.md`, `skills/spec/continuity.md`, `skills/spec/batch.md`) and of `skills/review-artifacts/SKILL.md`, and assert that every pinned keyed line is one the pure text module classifies, so the meter and the pins cannot drift apart silently.
 
 The text rules SHALL live in a pure module under `lib/` that imports no `node:` module, reached by the hooks module's import walk. The text rules are: the skill key and the prompt's first word, the line classifier and the segment split, the change-name reader, the field reader, the stage and status texts, the write classifier, and the advisor-entry reader over `serverToolUses`.
 
@@ -254,7 +254,7 @@ The static pins SHALL:
 
 ### Requirement: At the checkpoint the spec pane SHALL draw the checkpoint card from the fields the meter holds, and SHALL read no artifact
 
-While a spec run is stopped at its checkpoint, `/interlock-spec` SHALL draw, after its own cards, the card `lib/checkpoint-card.mjs` renders from the meter's fields: each artifact's path, status and question, the ledger, validate and gate lines as observed, the findings path, and the five outcomes. Each printed command SHALL have a control that drafts it as `hooks/ship-meter` requires. A field no line reported SHALL read `not observed`. The module SHALL read no file for the card.
+While a spec run is stopped at its checkpoint, `/interlock-spec` SHALL draw, after its own cards, the card `lib/checkpoint-card.mjs` renders from the meter's fields: each artifact's path, status and question, the ledger, validate and gate lines as observed, the findings path, and the five outcomes, then the published session suggestion for the ship run (`checkpoint-session`, defined by `spec/checkpoint-card`), which takes no field and carries no control. Each printed command SHALL have a control that drafts it as `hooks/ship-meter` requires. A field no line reported SHALL read `not observed`. The module SHALL read no file for the card.
 
 #### Scenario: Happy path — a clean checkpoint offers the ship command
 

@@ -10,23 +10,23 @@ Keeps two tasks that are predicted to edit the same file out of the same concurr
 
 Two predicted paths that denote the same file in the repository SHALL be treated as a collision regardless of their textual spelling. The collision check SHALL canonicalize each predicted path once, at the boundary where it enters the planner, and every consumer of that path SHALL read the canonical form.
 
-The collision check operates on a model's *prediction* of the paths a task will touch. It therefore narrows, but does not by itself close, the shared-write race: a task that writes a file it never predicted is invisible to the check. Isolation between lanes in a batch SHALL NOT rest on the prediction alone. Each lane in a batch SHALL run in its own git worktree, so that a mis-predicted write cannot overwrite another lane's write within the batch. A write that two lanes actually make to one file — the prediction miss the check cannot catch — SHALL be surfaced as a named halt at merge time (see `ship/lane-merge`), never as a lost write.
+The collision check operates on a model's *prediction* of the paths a task will touch. It therefore narrows, but does not by itself close, the shared-write race: a task that writes a file it never predicted is invisible to the check. Under `--isolate-waves`, isolation between lanes in a batch SHALL NOT rest on the prediction alone: each lane in a batch SHALL run in its own git worktree, so that a mis-predicted write cannot overwrite another lane's write within the batch, and a write that two lanes actually make to one file — the prediction miss the check cannot catch — SHALL be surfaced as a named halt at merge time (see `ship/lane-merge`), never as a lost write. Without the flag, lanes share one working tree and the prediction is the only guard.
 
-Rationale: the check exists to prevent concurrent writes to one file. A check keyed on raw text prevents concurrent writes only to one *string*; a check keyed on a prediction prevents them only for files the model foresaw. Per-lane worktrees plus a halting merge close the residual gap the prediction leaves open.
+Rationale: the check exists to prevent concurrent writes to one file. A check keyed on raw text prevents concurrent writes only to one *string*; a check keyed on a prediction prevents them only for files the model foresaw. Per-lane worktrees plus a halting merge close the residual gap the prediction leaves open, for a run that opts into them.
 
 #### Scenario: Happy path — two tasks naming one file are serialized
 
 - **GIVEN** two tasks in the same group, each predicting it will edit `lib/waves.mjs`
 - **WHEN** the planner chunks that group into batches
-- **THEN** the two tasks are placed in different batches of the same group
+- **THEN** the two tasks are placed in one lane of the same group, run in task-id order by one agent, so no batch holds two lanes claiming that file
 - **AND** the serialization is recorded with the task ids and the path they contend on
 
 #### Scenario: Failure — an uncanonicalized key admits a concurrent write
 
 - **GIVEN** two tasks in the same group, one predicting `src/a.ts` and the other predicting `./src/a.ts`
 - **WHEN** the planner chunks that group into batches
-- **THEN** the two tasks SHALL be placed in different batches
-- **AND** a planner that places them in one batch is a defect, not an acceptable prediction miss
+- **THEN** the two tasks SHALL be placed in one sequential lane, never in two lanes of one batch
+- **AND** a planner that runs them as concurrent lanes is a defect, not an acceptable prediction miss
 
 #### Scenario: Edge case — spellings that differ only in a path-syntax artifact
 
@@ -38,7 +38,7 @@ Rationale: the check exists to prevent concurrent writes to one file. A check ke
 
 #### Scenario: Edge case — a mis-predicted shared write is caught by isolation, not lost
 
-- **GIVEN** two lanes placed in one batch because their predicted paths were disjoint, each running in its own worktree
+- **GIVEN** a run under `--isolate-waves`, and two lanes placed in one batch because their predicted paths were disjoint, each running in its own worktree
 - **WHEN** both lanes in fact write `lib/risk.mjs`, a file neither predicted
 - **THEN** neither write overwrites the other during the batch, because the lanes do not share a tree
 - **AND** the contention surfaces as a halt naming `lib/risk.mjs` and the two lanes when the batch is merged

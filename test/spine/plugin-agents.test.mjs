@@ -225,6 +225,15 @@ test('ship.js restates only the ping literals, and passes a step\'s through unto
   )
   assert.match(text, /type: s\.type,\n\s*tools: s\.tools,/)
 
+  // Every spawn goes through one of the two call sites asserted above. A third
+  // `agent(` call would pass the shape checks and inherit the parent's catalog,
+  // so the count is pinned (ship/spawn-prefix).
+  const code = text.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
+  const calls = [...code.matchAll(/(?<![\w.$])agent\(/g)]
+  assert.equal(calls.length, 2, 'ship.js should have exactly two agent() call sites: ping() and spawnOne()')
+  assert.match(text, /const ping = \([^)]*\) => agent\([^)]*\.\.\.pingExtra \}\)/)
+  assert.match(text, /async function spawnOne\(s\) \{\n\s*const result = await agent\(/)
+
   const run = readFileSync(join(ROOT, 'lib', 'run.mjs'), 'utf8')
   assert.match(run, /spawnPrefix\(kind === 'ping' \? 'ping' : 'worker'\)/)
   const host = readFileSync(join(ROOT, 'lib', 'host.mjs'), 'utf8')

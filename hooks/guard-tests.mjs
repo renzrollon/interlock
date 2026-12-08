@@ -76,8 +76,9 @@ try {
   if (tool !== 'Edit' && tool !== 'Write') allow()
 
   const root = projectRoot(event)
-  const { stage } = readStage({ root })
-  if (!BLOCKED_STAGES.has(stage)) allow() // unknown or a non-repair stage → allow
+  const { stage, reason } = readStage({ root })
+  // unknown or a non-repair stage → allow; a malformed marker is said, not swallowed
+  if (!BLOCKED_STAGES.has(stage)) allow(reason ? `${GUARD}: allowed — ${reason}` : undefined)
 
   const target = editTargetPath(event)
   if (!target) allow() // no concrete path to protect

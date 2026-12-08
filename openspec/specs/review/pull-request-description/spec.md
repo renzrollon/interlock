@@ -1,7 +1,7 @@
 # review pull-request-description Specification
 
 ## Purpose
-TBD
+Makes the pull request description settle writes name its change and say what a reviewer needs before merging: seven fixed sections, including what must not change, the high-risk changes, prerequisites to production and how to roll back. `interlock settle description-brief` gathers what the change's artifacts already answer, and `interlock settle description-check` names any section that is missing or empty in the description the platform holds.
 
 ## Requirements
 

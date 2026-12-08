@@ -146,6 +146,30 @@ test('guard-tests: allows a test edit when there is no active run (fails open)',
   }
 })
 
+test('guard-tests and guard-tasks: a malformed marker allows the edit and says the marker was unreadable', () => {
+  // hooks/stage-guard, "Failure — malformed marker".
+  const root = tmpRoot()
+  try {
+    mkdirSync(join(root, '.claude', 'ship', 'add-foo'), { recursive: true })
+    writeFileSync(join(root, '.claude', 'ship', 'add-foo', 'stage.json'), '{ not json')
+    for (const script of ['guard-tests.mjs', 'guard-tasks.mjs']) {
+      const r = runGuard(script, edit(join(root, 'test', 'spine', 'waves.test.mjs')), root)
+      assert.ok(isAllow(r), `${script} denied on a malformed marker: ${r.stdout}`)
+      assert.equal(r.code, 0)
+      assert.match(r.stderr, /stage marker \.claude\/ship\/add-foo\/stage\.json is unreadable/, script)
+    }
+    const clean = tmpRoot()
+    try {
+      const r = runGuard('guard-tests.mjs', edit(join(clean, 'test', 'a.test.mjs')), clean)
+      assert.equal(r.stderr, '', 'no marker at all is ordinary editing, and stays quiet')
+    } finally {
+      rmSync(clean, { recursive: true, force: true })
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('guard-tests: allows an Edit that resolves to no concrete path', () => {
   const root = tmpRoot()
   try {

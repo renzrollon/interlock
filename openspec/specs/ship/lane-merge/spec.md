@@ -22,7 +22,7 @@ Rationale: the planner already makes lanes in a batch path-disjoint by canonical
 
 #### Scenario: Failure — a lane worktree that cannot be located halts the fold
 
-- **GIVEN** a completed batch whose recorded lane label resolves to no worktree on disk
+- **GIVEN** a completed batch whose recorded lane resolves to no worktree on disk, and whose lane reported changed files or no file report at all
 - **WHEN** `merge-lanes` attempts the fold
 - **THEN** it SHALL halt and name the lane label whose worktree is missing
 - **AND** it SHALL NOT record the batch as folded, because a batch missing one lane's writes has told us nothing about that lane's file
@@ -33,6 +33,7 @@ Rationale: the planner already makes lanes in a batch path-disjoint by canonical
 - **WHEN** `merge-lanes` folds the batch
 - **THEN** the empty lane contributes no writes and is reported as contributing none
 - **AND** the fold of the other lanes still completes and is reported clean
+- **AND** a lane whose worktree the runtime already removed, and which reported no changed files, is folded as an empty lane, not halted as a missing one
 
 ### Requirement: Fold contention SHALL include every path the fold will mutate
 
@@ -93,7 +94,7 @@ Rationale: a silent overwrite is the exact lost-write defect `wave-isolation` ex
 
 ### Requirement: Worktree location and fold SHALL be deterministic across replays
 
-`merge-lanes` SHALL locate each lane's worktree from the lane label alone, using the same stable label the implementer spawn used (`laneLabel`), so a resumed run folds the same worktree it wrote. The fold decision SHALL be a pure function of the lanes and the shared-tree state — it SHALL NOT read a clock, a random source, or ambient environment that would make a replay decide differently than the first pass.
+`merge-lanes` SHALL key each lane by the same stable label the implementer spawn used (`laneLabel`) and fold the worktree recorded for that label, so a resumed run folds the same worktree it wrote. On a runner host that path is derived from the wave and the label (`laneWorktreePath`); on the Workflow host it is the worktree the lane reported running in. `merge-lanes` SHALL NOT scan the filesystem for a worktree. The fold decision SHALL be a pure function of the lanes and the shared-tree state — it SHALL NOT read a clock, a random source, or ambient environment that would make a replay decide differently than the first pass.
 
 #### Scenario: Happy path — a resumed run folds the worktree it already wrote
 

@@ -267,6 +267,46 @@ test('a lean run walks start → classify → batch → verify → commit → cl
   }
 })
 
+test('a stage marker the implement or commit agent could not write is a banner, never silence', () => {
+  // hooks/stage-guard: "the failure is recorded on the run trajectory as a
+  // non-fatal warning". The implement, fix-tests and commit agents can only
+  // report it as the note the stage line asks for.
+  const { root, change } = repo()
+  try {
+    const batch = toFirstBatch(root, change)
+    assert.equal(batch.action, 'run-batch')
+    const results = batch.spawns.map((_, i) => laneOk(batch.lanes[i].map(t => t.id)))
+    results[0].tasks[0].note = 'stage-marker write failed: EACCES on .claude/ship'
+    const recorded = run(root, [...batch.then.argv], { results }).step
+    const marker = b => b.startsWith('STAGE MARKER NOT PUBLISHED: stage-marker write failed: EACCES')
+    assert.equal((recorded.banners || []).filter(marker).length, 1, 'one banner for the one lane that failed')
+    assert.notEqual(recorded.action, 'halt', 'the marker is a guard input, not a gate')
+
+    const judged = run(root, [...recorded.then.argv]).step
+    assert.equal(judged.action, 'commit')
+    const closed = run(root, [...judged.then.argv], {
+      results: [{ ok: true, sha: 'abc1234', note: 'stage-marker write failed: disk full' }]
+    }).step
+    assert.equal(closed.exitCode, 0)
+    assert.match(closed.summary, /STAGE MARKER NOT PUBLISHED: stage-marker write failed: disk full/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('a note that is not about the stage marker raises no stage-marker banner', () => {
+  const { root, change } = repo()
+  try {
+    const batch = toFirstBatch(root, change)
+    const results = batch.spawns.map((_, i) => laneOk(batch.lanes[i].map(t => t.id)))
+    results[0].tasks[0].note = 'kept the old helper'
+    const recorded = run(root, [...batch.then.argv], { results }).step
+    assert.ok(!(recorded.banners || []).some(b => b.startsWith('STAGE MARKER NOT PUBLISHED')))
+  } finally {
+    cleanup(root)
+  }
+})
+
 // --- step numbers and the inputs that answer them (spec: ship/run-program) ---
 
 const shipFile = (root, name) => JSON.parse(readFileSync(join(root, '.claude/ship', name), 'utf8'))

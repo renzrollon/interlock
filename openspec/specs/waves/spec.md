@@ -17,7 +17,7 @@ The prompt MUST additionally tell the model to emit a top-level `recommendedMode
 #### Scenario: Classifier prompt forbids collision-as-group
 
 - **GIVEN** an operator inspects the `plan-waves` prompt
-- **WHEN** they read the grouping rules in `workflows/ship.js`
+- **WHEN** they read the grouping rules in the `plan-waves` briefing that `lib/prompts/planner.mjs` assembles
 - **THEN** that prompt states that a shared file is not a reason for a new group and that groups default to numbered `tasks.md` sections
 
 #### Scenario: Failure — sequential same-file slices are not a new group
