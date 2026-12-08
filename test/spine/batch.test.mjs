@@ -848,6 +848,96 @@ test('a directory that is not ready reads writing', () => {
   assert.equal(r.next, 'alpha')
 })
 
+test('a change held from ready only by a journey cite reads writing, and its row says why', () => {
+  const root = makeRoot()
+  const living = (cap, text) => {
+    mkdirSync(join(root, 'openspec', 'specs', cap), { recursive: true })
+    writeFileSync(join(root, 'openspec', 'specs', cap, 'spec.md'), text)
+  }
+  living('orders', '### Requirement: An order SHALL be placed\nThe system SHALL hold it.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n')
+  living('journeys', [
+    '### Requirement: Journey — order',
+    'A person SHALL walk this flow.',
+    '',
+    '#### Scenario: Main flow',
+    '- **GIVEN** a person at the start',
+    '- **WHEN** the person takes these steps in order',
+    '  1. Places an order.',
+    '     - **Cites:** orders › An order SHALL be placed',
+    '- **THEN** the person is at the end',
+    ''
+  ].join('\n'))
+  const dir = writeChange(root, 'alpha')
+  mkdirSync(join(dir, 'specs', 'orders'), { recursive: true })
+  writeFileSync(join(dir, 'specs', 'orders', 'spec.md'), '## REMOVED Requirements\n### Requirement: An order SHALL be placed\n**Reason**: gone\n')
+  writeChange(root, 'beta', { ready: false })
+  const r = read(root, writePlan(root, planOf([item('alpha'), item('beta')])))
+  assert.equal(stateOf(r, 'alpha'), 'writing')
+  assert.equal(entry(r, 'alpha').reason, null)
+  assert.equal(entry(r, 'alpha').note, '1 journey cite problem; interlock validate names it')
+  assert.equal(stateOf(r, 'beta'), 'writing')
+  assert.equal(entry(r, 'beta').note, null)
+  assert.equal(r.next, 'alpha')
+  const card = cardLines(r)
+  assert.ok(card.some(l => l.startsWith('1. alpha — writing (1 journey cite problem; interlock validate names it) · ')), card.join('\n'))
+  assert.ok(card.some(l => l.startsWith('2. beta — writing · ')), card.join('\n'))
+  assert.deepEqual(printedCommands(card.join('\n')), ['interlock checkpoint alpha', 'interlock checkpoint beta', 'interlock depends order'])
+})
+
+test('an item whose gate passed falls back to writing once a journey citing what it removes is living, and no credit is recorded', () => {
+  // Nothing stores `clean`: an item's state is read from the files each time,
+  // and readiness reads the living specs. So archiving some other change, whose
+  // journey cites what this item removes, moves the item back (PR #52 blast
+  // radius, B5). `next` names it again and the credit is refused.
+  const root = makeRoot()
+  const living = (cap, text) => {
+    mkdirSync(join(root, 'openspec', 'specs', cap), { recursive: true })
+    writeFileSync(join(root, 'openspec', 'specs', cap, 'spec.md'), text)
+  }
+  living('orders', '### Requirement: An order SHALL be placed\nThe system SHALL hold it.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n')
+  const dir = writeChange(root, 'alpha')
+  mkdirSync(join(dir, 'specs', 'orders'), { recursive: true })
+  writeFileSync(join(dir, 'specs', 'orders', 'spec.md'), '## REMOVED Requirements\n### Requirement: An order SHALL be placed\n**Reason**: gone\n')
+  writeChange(root, 'beta')
+  writeGate(root, 'alpha', [warning('w1')])
+  writeGate(root, 'beta')
+  const plan = writePlan(root, planOf([item('alpha'), item('beta')]))
+
+  let r = read(root, plan)
+  assert.equal(stateOf(r, 'alpha'), 'clean')
+  assert.equal(r.next, null)
+  assert.equal(r.allClean, true)
+  assert.deepEqual(r.gates, { ran: 2, clean: 2, blocked: 0 })
+
+  // A journey that cites the requirement reaches the living specs, as the
+  // archive of a change outside this plan would leave it.
+  living('journeys', [
+    '### Requirement: Journey — order',
+    'A person SHALL walk this flow.',
+    '',
+    '#### Scenario: Main flow',
+    '- **GIVEN** a person at the start',
+    '- **WHEN** the person takes these steps in order',
+    '  1. Places an order.',
+    '     - **Cites:** orders › An order SHALL be placed',
+    '- **THEN** the person is at the end',
+    ''
+  ].join('\n'))
+
+  r = read(root, plan)
+  assert.equal(stateOf(r, 'alpha'), 'writing')
+  assert.equal(entry(r, 'alpha').note, '1 journey cite problem; interlock validate names it')
+  assert.equal(stateOf(r, 'beta'), 'clean')
+  assert.equal(r.next, 'alpha')
+  assert.equal(r.allClean, false)
+  assert.deepEqual(r.gates, { ran: 1, clean: 1, blocked: 0 })
+
+  const before = readFileSync(plan, 'utf8')
+  const credit = noteItem(root, plan, null, { credit: true })
+  assert.equal(credit.ok, false)
+  assert.equal(readFileSync(plan, 'utf8'), before)
+})
+
 test('a ready change over a width cap reads wide, and an archived one reads landed', () => {
   const root = makeRoot()
   writeChange(root, 'alpha', { capabilities: LIMITS.maxChangeCapabilities + 1 })

@@ -43,7 +43,7 @@ In plain language, with the flavour of the failure each one prevents.
 
 | Check | Blocks when |
 |---|---|
-| Artifacts implementable | `proposal.md`, `design.md` or `tasks.md` is missing or empty, or `tasks.md` has no real checkbox tasks |
+| Artifacts implementable | `proposal.md`, `design.md` or `tasks.md` is missing or empty, `tasks.md` has no real checkbox tasks, or the change leaves a journey cite dangling: it removes or renames a requirement a journey still cites, whether or not it writes that journey, or a journey it adds or modifies holds a cite that resolves to nothing or a malformed cite line |
 | Artifact review | The review found blockers, or no review result was supplied at all |
 | Decision ledger present | There is no `decisions.md`, so nothing proves no human is needed |
 | Decisions need a human | Any `needs_human` row remains |
@@ -59,7 +59,7 @@ Two escape hatches, both deliberately greppable rather than clever:
 - A scenario no task names by title is covered by writing **`covered by task 4`** under it.
 - A task may keep a vague phrase when it also states what done means: **`acceptance: …`**.
 
-Warnings from the artifact review are reported and do **not** block. Blockers always do.
+Warnings from the artifact review are reported and do **not** block. Blockers always do. A journeys check that failed, or that could not read one of its sources, is a `JOURNEYS_CHECK_INCOMPLETE` warning carrying the `JOURNEYS NOT CHECKED:` or `JOURNEY UNREAD:` line: it does not block either, because that check fails open ([04](./04-when-it-stops.md#journeys-not-checked-and-journey-unread)).
 
 Some things are listed as skipped rather than passed, which is the point of listing them: whether this is the right change, whether a bug fix carries real repro evidence, whether the invariant sweep enumerated every consumer. Those are the human's jobs, and continuity does not pretend to have done them.
 

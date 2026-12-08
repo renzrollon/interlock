@@ -144,6 +144,29 @@ test('--json prints the fields the card was rendered from', () => {
   for (const key of ['ledger', 'validate', 'gate']) assert.equal(typeof fields[key], 'string', key)
 })
 
+test('a journeys check that could not read a source is said on the validate line, and a whole check adds nothing', () => {
+  const name = 'add-the-thing'
+  const plain = exec(['checkpoint', name, '--root', fixture(name).root], tmp)
+  assert.ok(plain.stdout.split('\n').includes(`validate: READY — ${name}: 2 of 2 task(s) remaining`), plain.stdout)
+
+  const { root } = fixture(name)
+  mkdirSync(join(root, 'openspec', 'specs', 'journeys'), { recursive: true })
+  writeFileSync(
+    join(root, 'openspec', 'specs', 'journeys', 'spec.md'),
+    '### Requirement: Journey — a person acts\nA person SHALL act.\n\n#### Scenario: Main flow\n- **GIVEN** a person\n- **WHEN** the person takes these steps in order\n  1. Uses a gadget.\n     - **Cites:** gadget › Gadget list\n- **THEN** done\n'
+  )
+  // A directory where the cited capability's spec should be: its cite is not checked.
+  mkdirSync(join(root, 'openspec', 'specs', 'gadget', 'spec.md'), { recursive: true })
+
+  const r = exec(['checkpoint', name, '--root', root], tmp)
+  assert.equal(r.code, 0, r.stderr)
+  const line = r.stdout.split('\n').find(l => l.startsWith('validate:'))
+  assert.ok(line.startsWith(`validate: READY — ${name}: 2 of 2 task(s) remaining · JOURNEY UNREAD: openspec/specs/gadget/spec.md`), line)
+
+  const fields = JSON.parse(exec(['checkpoint', name, '--root', root, '--json'], tmp).stdout)
+  assert.ok(fields.validate.includes(' · JOURNEY UNREAD: openspec/specs/gadget/spec.md'), fields.validate)
+})
+
 test('a change that does not resolve names the open changes and exits 1, with --json an error and candidates', () => {
   const { root } = fixture('add-the-thing')
   const r = exec(['checkpoint', 'nope', '--root', root], tmp)

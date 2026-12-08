@@ -10,6 +10,8 @@ import {
   listChanges,
   resolveChange,
   inspectChange,
+  journeyGaps,
+  readJourneySources,
   formatInspection,
   parseTasks,
   tickTasks,
@@ -720,4 +722,449 @@ test('a delta spec that cannot be read is one wording entry saying its wording w
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+// --- journeys on the validate line (change `check-journeys-against-living-requirements`) ---
+//
+// Every fixture is built in a temporary directory outside the repository.
+
+const jfixtures = []
+after(() => {
+  for (const d of jfixtures) rmSync(d, { recursive: true, force: true })
+})
+
+const REQ = h => `### Requirement: ${h}\nThe system SHALL hold it.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n`
+const livingOf = headings => headings.map(REQ).join('\n')
+const deltaOf = ({ added = [], modified = [], removed = [], renamed = [] }) => {
+  const out = []
+  if (added.length) out.push('## ADDED Requirements', ...added.map(h => (h.block ? h.block : REQ(h))))
+  if (modified.length) out.push('## MODIFIED Requirements', ...modified.map(h => (h.block ? h.block : REQ(h))))
+  if (removed.length) out.push('## REMOVED Requirements', ...removed.map(h => `### Requirement: ${h}\n**Reason**: gone\n`))
+  if (renamed.length) {
+    out.push('## RENAMED Requirements')
+    for (const [from, to] of renamed) out.push(`- FROM: \`### Requirement: ${from}\``, `- TO: \`### Requirement: ${to}\``)
+  }
+  return out.join('\n') + '\n'
+}
+/** One journey block; `steps` are `{ text, cites: ['cap › heading'] }`, all in one path `Main flow`. */
+const journey = (heading, steps, { title = 'Main flow' } = {}) => {
+  const out = [`### Requirement: ${heading}`, 'A person SHALL walk this flow.', '', `#### Scenario: ${title}`, '- **GIVEN** a person at the start', '- **WHEN** the person takes these steps in order']
+  steps.forEach((st, i) => {
+    out.push(`  ${i + 1}. ${st.text}`)
+    for (const c of st.cites ?? []) out.push(`     - **Cites:** ${c}`)
+  })
+  out.push('- **THEN** the person is at the end', '')
+  return out.join('\n')
+}
+
+/**
+ * A project: `living` maps capability -> text, `changes` maps a change name to
+ * `{ specs: { capability: text } }`. Each change gets its three artifacts.
+ */
+function jproject({ living = {}, changes = {}, archive = {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'interlock-journeys-artifacts-'))
+  jfixtures.push(dir)
+  const put = (path, text) => {
+    mkdirSync(join(path, '..'), { recursive: true })
+    writeFileSync(path, text)
+  }
+  for (const [cap, text] of Object.entries(living)) put(join(dir, 'openspec', 'specs', cap, 'spec.md'), text)
+  const writeChange = (base, spec) => {
+    put(join(base, 'proposal.md'), '# Proposal\n')
+    put(join(base, 'design.md'), '# Design\n')
+    put(join(base, 'tasks.md'), '- [ ] 1.1 do it\n')
+    for (const [cap, text] of Object.entries(spec.specs ?? {})) put(join(base, 'specs', cap, 'spec.md'), text)
+  }
+  for (const [name, spec] of Object.entries(changes)) writeChange(join(dir, 'openspec', 'changes', name), spec)
+  for (const [name, spec] of Object.entries(archive)) writeChange(join(dir, 'openspec', 'changes', 'archive', name), spec)
+  return dir
+}
+
+const ORDERS = livingOf(['An order SHALL be placed with one item', 'A cart SHALL expire'])
+const LOYALTY = livingOf(['A paid order SHALL earn one stamp'])
+const FLOW = journey('Journey — order and earn', [
+  { text: 'Places an order.', cites: ['orders › An order SHALL be placed with one item'] },
+  { text: 'Pays and earns a stamp.', cites: ['loyalty › A paid order SHALL earn one stamp'] },
+  { text: 'Leaves.' }
+])
+const living2 = { orders: ORDERS, loyalty: LOYALTY, journeys: FLOW }
+const problemsOf = r => r.problems.filter(p => p.startsWith('journey cite'))
+
+test('journeys: removing a cited requirement stops the change at the validate line, naming journey, path, step, cite, file and line', () => {
+  const dir = jproject({ living: living2, changes: { c: { specs: { orders: deltaOf({ removed: ['An order SHALL be placed with one item'] }) } } } })
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.ready, false)
+  const entries = problemsOf(r)
+  assert.equal(entries.length, 1)
+  assert.match(entries[0], /^journey cite orphaned:/)
+  for (const token of ['Journey — order and earn', 'Main flow', 'step 1', 'orders', 'An order SHALL be placed with one item', 'openspec/specs/journeys/spec.md:']) {
+    assert.ok(entries[0].includes(token), `${token} in ${entries[0]}`)
+  }
+  assert.equal(r.journeys.rows.length, 1)
+  assert.equal(r.journeys.rows[0].status, 'orphaned')
+  assert.equal(r.journeys.rows[0].problem, true)
+  assert.match(formatInspection(r), /problem: journey cite orphaned:/)
+})
+
+test('journeys: the same change with the journey edited is ready', () => {
+  const edited = journey('Journey — order and earn', [
+    { text: 'Pays and earns a stamp.', cites: ['loyalty › A paid order SHALL earn one stamp'] },
+    { text: 'Leaves.' }
+  ])
+  const dir = jproject({
+    living: living2,
+    changes: {
+      c: {
+        specs: {
+          orders: deltaOf({ removed: ['An order SHALL be placed with one item'] }),
+          journeys: deltaOf({ modified: [{ block: edited }] })
+        }
+      }
+    }
+  })
+  const r = inspectChange(dir, 'c')
+  assert.deepEqual(problemsOf(r), [])
+  assert.equal(r.ready, true)
+  assert.equal(r.journeys.rows.length, 0)
+  assert.equal(r.journeys.touched.length, 1)
+  assert.equal(r.journeys.touched[0].edited, 'modified')
+})
+
+test('journeys: a rename of a cited requirement reads renamed and names the new heading', () => {
+  const dir = jproject({ living: living2, changes: { c: { specs: { orders: deltaOf({ renamed: [['An order SHALL be placed with one item', 'An order SHALL carry an item']] }) } } } })
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.ready, false)
+  assert.match(problemsOf(r)[0], /^journey cite renamed:.*now An order SHALL carry an item/)
+  assert.equal(r.journeys.rows[0].to, 'An order SHALL carry an item')
+})
+
+test('journeys: a journey the change writes that cites a heading nothing holds is broken and blocks', () => {
+  const own = journey('Journey — new flow', [{ text: 'Does a thing.', cites: ['orders › A requirement nobody wrote'] }])
+  const dir = jproject({ living: living2, changes: { c: { specs: { journeys: deltaOf({ added: [{ block: own }] }) } } } })
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.ready, false)
+  assert.equal(problemsOf(r).length, 1)
+  assert.match(problemsOf(r)[0], /^journey cite broken:/)
+})
+
+test('journeys: a cite that was already broken does not block an unrelated change, and is counted in one line', () => {
+  const stale = journey('Journey — stale', [{ text: 'Does a thing.', cites: ['orders › A heading long gone'] }])
+  const dir = jproject({ living: { ...living2, journeys: FLOW + '\n' + stale }, changes: { c: { specs: { loyalty: deltaOf({ added: ['A stamp SHALL expire'] }) } } } })
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.ready, true)
+  assert.deepEqual(problemsOf(r), [])
+  assert.equal(r.journeys.lines.length, 1)
+  assert.match(r.journeys.lines[0], /^JOURNEY BROKEN: 1 .*interlock drift/)
+})
+
+test('journeys: modified and pending cites do not block', () => {
+  const own = journey('Journey — new flow', [{ text: 'Waits.', cites: ['loyalty › A stamp SHALL be shown'] }])
+  const dir = jproject({
+    living: living2,
+    changes: {
+      c: {
+        specs: {
+          orders: deltaOf({ modified: ['An order SHALL be placed with one item'] }),
+          journeys: deltaOf({ added: [{ block: own }] })
+        }
+      },
+      base: { specs: { loyalty: deltaOf({ added: ['A stamp SHALL be shown'] }) } }
+    }
+  })
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.ready, true)
+  assert.deepEqual(r.journeys.rows.map(x => x.status).sort(), ['modified', 'pending'])
+  assert.ok(r.journeys.rows.every(x => x.problem === false))
+  assert.ok(r.journeys.lines.some(l => l.startsWith('JOURNEY PENDING:') && l.includes('base')))
+  assert.ok(r.journeys.lines.some(l => l.startsWith('JOURNEY TOUCHED:')))
+})
+
+test('journeys: a pending cite reads another active change\'s delta, and names it', () => {
+  const dir = jproject({
+    living: { ...living2, journeys: journey('Journey — later', [{ text: 'Waits.', cites: ['loyalty › A stamp SHALL be shown'] }]) },
+    changes: { c: { specs: { orders: deltaOf({ added: ['An order SHALL be refunded'] }) } }, base: { specs: { loyalty: deltaOf({ renamed: [['A paid order SHALL earn one stamp', 'A stamp SHALL be shown']] }) } } }
+  })
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.journeys.rows.length, 1)
+  assert.equal(r.journeys.rows[0].status, 'pending')
+  assert.deepEqual(r.journeys.rows[0].changes, ['base'])
+  assert.equal(r.ready, true)
+})
+
+test('journeys: a nested journeys/<area> capability is read as journeys', () => {
+  const nested = journey('Journey — onboarding', [{ text: 'Signs up.', cites: ['orders › A requirement nobody wrote'] }])
+  const dir = jproject({ living: { orders: ORDERS, 'journeys/onboarding': nested }, changes: { c: { specs: { orders: deltaOf({ added: ['An order SHALL be refunded'] }) } } } })
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.journeys.present, true)
+  assert.equal(r.journeys.count, 1)
+  assert.equal(r.journeys.cites, 1)
+  assert.equal(r.journeys.rows[0].capability, 'journeys/onboarding')
+  assert.equal(r.journeys.rows[0].file, 'openspec/specs/journeys/onboarding/spec.md')
+  assert.equal(r.ready, true)
+})
+
+test('journeys: file names the delta spec for a journey the change writes and the living spec otherwise', () => {
+  const own = journey('Journey — new flow', [{ text: 'Does a thing.', cites: ['orders › A requirement nobody wrote'] }])
+  const dir = jproject({
+    living: { ...living2, journeys: FLOW },
+    changes: {
+      c: {
+        specs: {
+          orders: deltaOf({ removed: ['An order SHALL be placed with one item'] }),
+          journeys: deltaOf({ added: [{ block: own }] })
+        }
+      }
+    }
+  })
+  const r = inspectChange(dir, 'c')
+  const byJourney = Object.fromEntries(r.journeys.rows.map(x => [x.journey, x.file]))
+  assert.equal(byJourney['Journey — new flow'], 'openspec/changes/c/specs/journeys/spec.md')
+  assert.equal(byJourney['Journey — order and earn'], 'openspec/specs/journeys/spec.md')
+  assert.ok(r.journeys.rows.every(x => !x.file.includes('\\') && !x.file.startsWith('/')))
+})
+
+test('journeys: a change that touches no journey carries the counts and no lines', () => {
+  const two = FLOW + '\n' + journey('Journey — second', [{ text: 'One.', cites: ['orders › A cart SHALL expire'] }, { text: 'Two.' }])
+  const dir = jproject({ living: { ...living2, journeys: two }, changes: { c: { specs: { loyalty: deltaOf({ added: ['A stamp SHALL expire'] }) } } } })
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.journeys.checked, true)
+  assert.equal(r.journeys.reason, null)
+  assert.equal(r.journeys.present, true)
+  assert.equal(r.journeys.count, 2)
+  assert.equal(r.journeys.cites, 3)
+  assert.equal(r.journeys.uncited, 2)
+  for (const k of ['rows', 'touched', 'malformed', 'unread', 'lines']) assert.deepEqual(r.journeys[k], [], k)
+  assert.ok(!formatInspection(r).split('\n').some(l => l.startsWith('JOURNEY')))
+})
+
+test('journeys: a repository with no journeys leaves ready, problems and the first text line as they were', () => {
+  const dir = jproject({ living: { orders: ORDERS }, changes: { c: { specs: { orders: deltaOf({ added: ['An order SHALL be refunded'] }) } } } })
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.ready, true)
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual(r.journeys, {
+    checked: true, reason: null, present: false, count: 0, cites: 0, uncited: 0,
+    rows: [], touched: [], malformed: [], unread: [], lines: []
+  })
+  assert.equal(formatInspection(r).split('\n')[0], 'READY — c: 1 of 1 task(s) remaining')
+  assert.ok(!formatInspection(r).includes('JOURNEY'))
+})
+
+test('journeys: an archived change is not checked, whether flagged or read from its archive directory', () => {
+  const spec = { specs: { orders: deltaOf({ removed: ['An order SHALL be placed with one item'] }) } }
+  const dir = jproject({ living: living2, archive: { '2026-01-01-c': spec }, changes: { c: spec } })
+  const flagged = inspectChange(dir, 'c', { archived: true })
+  assert.equal(flagged.journeys.checked, false)
+  assert.match(flagged.journeys.reason, /archived/)
+  assert.deepEqual(flagged.journeys.lines, [])
+  assert.deepEqual(problemsOf(flagged), [])
+  const bare = inspectChange(dir, 'c', { dir: 'openspec/changes/archive/2026-01-01-c' })
+  assert.equal(bare.exists, true)
+  assert.equal(bare.journeys.checked, false)
+  assert.match(bare.journeys.reason, /archived/)
+  assert.deepEqual(bare.journeys.lines, [])
+  assert.deepEqual(problemsOf(bare), [])
+  assert.equal(bare.ready, true)
+})
+
+test('journeys: a missing change directory is not checked and says why', () => {
+  const dir = jproject({ living: living2 })
+  const r = inspectChange(dir, 'ghost')
+  assert.equal(r.journeys.checked, false)
+  assert.match(r.journeys.reason, /does not exist/)
+  assert.ok(r.journeys.lines[0].startsWith('JOURNEYS NOT CHECKED:'))
+})
+
+test('journeys: a row names where the cite is and what it cites', () => {
+  const dir = jproject({ living: living2, changes: { c: { specs: { orders: deltaOf({ removed: ['An order SHALL be placed with one item'] }) } } } })
+  const row = inspectChange(dir, 'c').journeys.rows[0]
+  assert.deepEqual(Object.keys(row).sort(), ['capability', 'changes', 'cites', 'file', 'journey', 'line', 'path', 'problem', 'status', 'step', 'to'])
+  assert.equal(row.capability, 'journeys')
+  assert.equal(row.path, 'Main flow')
+  assert.equal(row.step, 1)
+  assert.deepEqual(row.cites, { capability: 'orders', heading: 'An order SHALL be placed with one item' })
+  assert.equal(row.to, null)
+  assert.ok(Number.isInteger(row.line) && row.line > 0)
+})
+
+test('journeys: a journeys spec that cannot be read is named, said, and never blocks', () => {
+  const dir = jproject({ living: { orders: ORDERS }, changes: { c: { specs: { orders: deltaOf({ added: ['An order SHALL be refunded'] }) } } } })
+  mkdirSync(join(dir, 'openspec', 'specs', 'journeys', 'spec.md'), { recursive: true })
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.journeys.present, true)
+  assert.equal(r.journeys.unread.length, 1)
+  assert.equal(r.journeys.unread[0].file, 'openspec/specs/journeys/spec.md')
+  assert.ok(r.journeys.unread[0].reason)
+  assert.ok(r.journeys.lines.some(l => l.startsWith('JOURNEY UNREAD:') && l.includes('journeys/spec.md')))
+  assert.equal(r.ready, true)
+  assert.deepEqual(problemsOf(r), [])
+})
+
+test('journeys: a cited capability whose spec.md is a directory is named, gets no row and no problem', () => {
+  const dir = jproject({ living: { journeys: FLOW, loyalty: LOYALTY }, changes: { c: { specs: { loyalty: deltaOf({ added: ['A stamp SHALL expire'] }) } } } })
+  mkdirSync(join(dir, 'openspec', 'specs', 'orders', 'spec.md'), { recursive: true })
+  const r = inspectChange(dir, 'c')
+  assert.ok(r.journeys.unread.some(u => u.file === 'openspec/specs/orders/spec.md'))
+  assert.equal(r.journeys.rows.length, 0)
+  assert.deepEqual(problemsOf(r), [])
+  assert.equal(r.ready, true)
+})
+
+test('journeys: an unreadable delta of another change withholds only the rows it decides', () => {
+  const journeys = journey('Journey — mixed', [
+    { text: 'Has A.', cites: ['orders › An order SHALL be placed with one item'] },
+    { text: 'Has Z.', cites: ['orders › Z SHALL be nowhere'] }
+  ])
+  const dir = jproject({
+    living: { orders: ORDERS, journeys },
+    changes: { c: { specs: { orders: deltaOf({ removed: ['An order SHALL be placed with one item'] }) } }, other: {} }
+  })
+  mkdirSync(join(dir, 'openspec', 'changes', 'other', 'specs', 'orders', 'spec.md'), { recursive: true })
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.journeys.rows.length, 1)
+  assert.equal(r.journeys.rows[0].status, 'orphaned')
+  assert.ok(r.journeys.unread.some(u => u.file === 'openspec/changes/other/specs/orders/spec.md'))
+  assert.equal(problemsOf(r).length, 1)
+})
+
+test('journeys: a capability name that climbs out of openspec/specs is never read', () => {
+  const sneaky = journey('Journey — sneaky', [{ text: 'Reads.', cites: ['../../../etc › passwd'] }])
+  const dir = jproject({ living: { journeys: sneaky }, changes: { c: { specs: {} } } })
+  const src = readJourneySources(dir, { name: 'c', dir: join(dir, 'openspec', 'changes', 'c'), specFiles: [] })
+  assert.deepEqual(src.specs, {})
+  assert.deepEqual(src.unread, [])
+})
+
+test('journeys: a reader that throws is said, never thrown, and leaves ready alone', () => {
+  const dir = jproject({ living: living2, changes: { c: { specs: { orders: deltaOf({ added: ['An order SHALL be refunded'] }) } } } })
+  const r = inspectChange(dir, 'c', { readJourneys: () => { throw new Error('boom\nsecond line') } })
+  assert.equal(r.journeys.checked, false)
+  assert.equal(r.journeys.present, false)
+  assert.match(r.journeys.reason, /^the journeys check failed: boom/)
+  assert.ok(!r.journeys.reason.includes('\n'))
+  assert.equal(r.journeys.lines.length, 1)
+  assert.ok(r.journeys.lines[0].startsWith('JOURNEYS NOT CHECKED:'))
+  assert.equal(r.ready, true)
+  assert.deepEqual(problemsOf(r), [])
+  assert.ok(formatInspection(r).split('\n').some(l => l.startsWith('JOURNEYS NOT CHECKED:')))
+})
+
+test('journeys: journeyGaps carries the not-checked and unread lines of a block, and no other line', () => {
+  const dir = jproject({ living: living2, changes: { c: { specs: { orders: deltaOf({ modified: ['An order SHALL be placed with one item'] }) } } } })
+  const whole = inspectChange(dir, 'c')
+  assert.ok(whole.journeys.lines.some(l => l.startsWith('JOURNEY TOUCHED:')), whole.journeys.lines.join('\n'))
+  assert.deepEqual(journeyGaps(whole), [])
+
+  const thrown = inspectChange(dir, 'c', { readJourneys: () => { throw new Error('boom') } })
+  assert.deepEqual(journeyGaps(thrown), thrown.journeys.lines)
+  assert.equal(journeyGaps(thrown).length, 1)
+  assert.ok(journeyGaps(thrown)[0].startsWith('JOURNEYS NOT CHECKED:'))
+
+  // A cited capability whose spec is a directory: the touched line stays out,
+  // the unread line is carried.
+  rmSync(join(dir, 'openspec', 'specs', 'loyalty', 'spec.md'))
+  mkdirSync(join(dir, 'openspec', 'specs', 'loyalty', 'spec.md'))
+  const partial = inspectChange(dir, 'c')
+  assert.ok(partial.journeys.lines.some(l => l.startsWith('JOURNEY TOUCHED:')), partial.journeys.lines.join('\n'))
+  assert.equal(journeyGaps(partial).length, 1)
+  assert.ok(journeyGaps(partial)[0].startsWith('JOURNEY UNREAD:'))
+  assert.ok(journeyGaps(partial)[0].includes('openspec/specs/loyalty/spec.md'))
+
+  for (const nothing of [null, undefined, {}, { journeys: {} }, { journeys: { lines: 'JOURNEY UNREAD: x' } }]) assert.deepEqual(journeyGaps(nothing), [])
+})
+
+test('journeys: a ready change turns not ready, with no edit of its own, once a journey citing what it removes is living', () => {
+  // `c` removes a requirement no living journey cites; `other` adds the journey
+  // that cites it. While both are active that journey is not in force (D32), so
+  // `c` is ready. Archiving `other` puts its journey in the living specs, and
+  // `c` now leaves that cite dangling (PR #52 blast radius, B1).
+  const late = journey('Journey — a late flow', [{ text: 'Watches a cart expire.', cites: ['orders › A cart SHALL expire'] }])
+  const dir = jproject({
+    living: { orders: ORDERS, loyalty: LOYALTY },
+    changes: {
+      c: { specs: { orders: deltaOf({ removed: ['A cart SHALL expire'] }) } },
+      other: { specs: { journeys: deltaOf({ added: [{ block: late }] }) } }
+    }
+  })
+  const before = inspectChange(dir, 'c')
+  assert.equal(before.ready, true)
+  assert.deepEqual(problemsOf(before), [])
+  assert.deepEqual(before.journeys.lines, [])
+
+  // What `openspec archive other` leaves on disk for the check to read.
+  mkdirSync(join(dir, 'openspec', 'specs', 'journeys'), { recursive: true })
+  writeFileSync(join(dir, 'openspec', 'specs', 'journeys', 'spec.md'), late)
+  rmSync(join(dir, 'openspec', 'changes', 'other'), { recursive: true })
+
+  const after = inspectChange(dir, 'c')
+  assert.equal(after.ready, false)
+  assert.equal(problemsOf(after).length, 1)
+  assert.match(problemsOf(after)[0], /^journey cite orphaned:/)
+  for (const token of ['Journey — a late flow', 'A cart SHALL expire', 'openspec/specs/journeys/spec.md:']) {
+    assert.ok(problemsOf(after)[0].includes(token), `${token} in ${problemsOf(after)[0]}`)
+  }
+})
+
+test('journeys: a change whose own journey cites a requirement turns not ready once another change\'s removal of it is living', () => {
+  // The mirror of the test above: `c` writes the journey and `other` removes
+  // the requirement. `other`'s removal is not read while it is active; once
+  // archived, the heading is gone and the cite in the journey `c` writes is broken.
+  const mine = journey('Journey — mine', [{ text: 'Watches a cart expire.', cites: ['orders › A cart SHALL expire'] }])
+  const dir = jproject({
+    living: { orders: ORDERS },
+    changes: {
+      c: { specs: { journeys: deltaOf({ added: [{ block: mine }] }) } },
+      other: { specs: { orders: deltaOf({ removed: ['A cart SHALL expire'] }) } }
+    }
+  })
+  const before = inspectChange(dir, 'c')
+  assert.equal(before.ready, true)
+  assert.deepEqual(problemsOf(before), [])
+
+  writeFileSync(join(dir, 'openspec', 'specs', 'orders', 'spec.md'), livingOf(['An order SHALL be placed with one item']))
+  rmSync(join(dir, 'openspec', 'changes', 'other'), { recursive: true })
+
+  const after = inspectChange(dir, 'c')
+  assert.equal(after.ready, false)
+  assert.equal(problemsOf(after).length, 1)
+  assert.match(problemsOf(after)[0], /^journey cite broken:/)
+  assert.ok(problemsOf(after)[0].includes('openspec/changes/c/specs/journeys/spec.md:'), problemsOf(after)[0])
+})
+
+test('journeys: an archived change read by its archive/<name> path, with no option, is not checked', () => {
+  // `readLedger(root, 'archive/<dated>-x')` reaches `inspectChange` this way,
+  // through `lib/merge-evidence.mjs`: the directory decides, not a flag (D27).
+  const spec = { specs: { orders: deltaOf({ removed: ['An order SHALL be placed with one item'] }) } }
+  const dir = jproject({ living: living2, archive: { '2026-01-01-c': spec } })
+  const r = inspectChange(dir, 'archive/2026-01-01-c')
+  assert.equal(r.exists, true)
+  assert.equal(r.journeys.checked, false)
+  assert.match(r.journeys.reason, /archived/)
+  assert.deepEqual(r.journeys.lines, [])
+  assert.deepEqual(problemsOf(r), [])
+  assert.equal(r.ready, true)
+  assert.deepEqual(journeyGaps(r), [])
+})
+
+test('journeys: readJourneySources reads nothing for a repository with no journeys and writes nothing', () => {
+  const dir = jproject({ living: { orders: ORDERS }, changes: { c: { specs: { orders: deltaOf({ added: ['X SHALL y'] }) } } } })
+  const src = readJourneySources(dir, { name: 'c', dir: join(dir, 'openspec', 'changes', 'c'), specFiles: ['orders/spec.md'] })
+  assert.deepEqual(src, { journeys: [], specs: {}, others: [], unread: [], change: { name: 'c', deltas: [] } })
+  assert.equal(readJourneySources(dir, null).change, null)
+})
+
+test('journeys: a symlinked directory that loops back to an ancestor is walked once, and a symlinked area is still read', () => {
+  const dir = jproject({ living: living2, changes: { c: { specs: {} } } })
+  const jdir = join(dir, 'openspec', 'specs', 'journeys')
+  symlinkSync(jdir, join(jdir, 'loop'), 'dir')
+  const shared = join(dir, 'shared-journeys')
+  mkdirSync(shared, { recursive: true })
+  writeFileSync(join(shared, 'spec.md'), journey('Journey — shared', [{ text: 'Earns.', cites: ['loyalty › A paid order SHALL earn one stamp'] }]))
+  symlinkSync(shared, join(jdir, 'shared'), 'dir')
+  const src = readJourneySources(dir, null)
+  assert.deepEqual(src.unread, [])
+  assert.deepEqual(src.journeys.map(j => j.capability), ['journeys', 'journeys/shared'])
+  const r = inspectChange(dir, 'c')
+  assert.equal(r.journeys.count, 2)
+  assert.deepEqual(r.journeys.unread, [])
 })

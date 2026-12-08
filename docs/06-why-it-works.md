@@ -338,11 +338,12 @@ The standing criticism of every spec-driven framework is that specs go stale and
 
 OpenSpec is **spec-anchored**: `openspec archive` merges a completed change's deltas into `openspec/specs/`. Interlock never archives for you. It only stops the step being forgotten.
 
-`interlock drift` reports four findings at **three explicitly different confidence levels**, never averaged:
+`interlock drift` reports five findings at **three explicitly different confidence levels**, never averaged:
 
 | Finding | Confidence | Basis |
 |---|---|---|
 | Unarchived changes | certain | Every task ticked, change still in `openspec/changes/`. Filesystem. |
+| Journey cites | certain | A step in a `journeys` capability cites a living requirement whose heading is gone, renamed or malformed. Spec files. |
 | Broken references | evidence | A spec cites a file that is gone. It existed when the graph was built. |
 | Orphan code | evidence, scoped | Changed source files no spec describes, with a repo-wide coverage denominator. |
 | Aging specs | inference | A spec older than a file it cites that still exists. Dates, not behaviour. |

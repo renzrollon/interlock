@@ -366,7 +366,7 @@ Eight rows, each a mono label (the pain, in the reader's words), a paragraph (th
    *Cost:* the corpora live in the repo tree. Decide once whether they are an audit trail to commit or exhaust to ignore.
 
 6. **"Specs rot, so we stopped writing them."**
-   `interlock drift` reports four findings at three separate confidence levels, never averaged: unarchived changes (certain), specs citing deleted files (evidence), changed files no spec describes (evidence, always with a repo-wide denominator), specs older than the code they cite (inference, printed last). Every clean ship prints `ARCHIVE PENDING`.
+   `interlock drift` reports five findings at three separate confidence levels, never averaged: unarchived changes (certain), journey steps citing a requirement no living spec holds (certain), specs citing deleted files (evidence), changed files no spec describes (evidence, always with a repo-wide denominator), specs older than the code they cite (inference, printed last). Every clean ship prints `ARCHIVE PENDING`.
    *Cost:* drift never blocks. A gate built on regex-inferred links would be wrong often enough to get switched off, and a gate everyone disables protects nothing.
 
 7. **"The suite went green because it got smaller."**

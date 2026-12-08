@@ -44,7 +44,7 @@ There is no penalty for mixing. A change proposed by `/openspec-propose` can be 
 | Adversarially verified diff review — one reviewer per dimension, then two skeptics try to refute every finding | `ship --review` / `--strict`, or `/interlock:review-code` |
 | Deterministic decisions in code rather than prose: `interlock waves`, `surface`, `gate`, `validate` | throughout |
 | Repo onboarding for brownfield projects, plus a local code knowledge graph | `bootstrap` |
-| Spec-drift detection — completed changes never archived, and living specs older than the code they describe | `interlock drift`, surfaced in `spec`, `settle` and the ship summary |
+| Spec-drift detection — completed changes never archived, living specs older than the code they describe, and journey cites the living specs do not hold | `interlock drift`, surfaced in `spec`, `settle` and the ship summary |
 
 The honest framing: OpenSpec gives you good artifacts. Interlock gives you a loop that produces them under gates and then executes them without you. Default `ship` is that execute loop (waves, unit verify, commit). The review theater is optional.
 
@@ -54,16 +54,19 @@ OpenSpec is **spec-anchored**: `openspec archive` merges a completed change's de
 
 What Interlock adds is noticing when it has not run. The failure is quiet and entirely ordinary: `ship` commits, the PR merges, nobody archives, and every later run reads living specs that describe a codebase that has moved on.
 
-`interlock drift` reports four things, and **keeps them at different confidence on purpose** — collapsing them into one number would launder the weakest signal through the strongest:
+`interlock drift` reports five things, and **keeps them at different confidence on purpose** — collapsing them into one number would launder the weakest signal through the strongest:
 
 | Finding | Confidence | What it means |
 |---|---|---|
 | **Unarchived changes** | certain | Every task ticked, change still in `openspec/changes/`. Read off the filesystem. |
 | **Broken references** | evidence | A living spec cites a file that is not there. The file existed when the graph was built, so something moved and the spec did not. |
+| **Journey cites** | certain | A step in a `journeys` capability cites a living requirement by capability and heading, and that heading is gone, renamed or malformed. Read off the spec files. |
 | **Orphan code** (needs `--changed`) | evidence, scoped | Changed source files no spec describes. Always reported with a repo-wide coverage figure, because the count is meaningless without a denominator. |
 | **Aging specs** | inference | A spec is older than a file it cites that still exists. Compares dates, not behaviour. |
 
 The last row is the weak one and is printed last for that reason. A file can be refactored without the spec becoming wrong, so it is a prompt to look, not a defect.
+
+**Journeys.** A journey is a requirement in a `journeys` capability whose steps cite the living requirements they walk through. The format, and the rules for what a cite must name, are in `shared/JOURNEYS.md`. `interlock drift` and `interlock validate` both carry a `journeys` block; a change is not ready when it removes or renames a requirement a journey still cites, whether or not it writes that journey, or when a journey it adds or modifies holds a cite that resolves to nothing. A cite that was already broken, in a journey the change does not write, is one `JOURNEY BROKEN:` line that points at `interlock drift`.
 
 **Nothing here blocks.** `drift` exits 0 whatever it finds. Every other gating subcommand exits non-zero when it blocks, so this is the exception worth remembering — a blocking gate built on `INFERRED` edges would be wrong often enough to get switched off, and a gate everyone disables protects nothing. Archiving rewrites the living specs, which is a decision for whoever merged the change, not for a tool that noticed a date.
 

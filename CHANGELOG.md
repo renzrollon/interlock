@@ -10,6 +10,12 @@ this project adheres to Semantic Versioning 2.0.0.
 ### Added
 
 - `interlock agents-md show|check|write|remove` offers a short block, between `<!-- BEGIN interlock:workflow -->` and `<!-- END interlock:workflow -->`, that tells any agent where the OpenSpec specs live and which skills plan and build a change. Only a person typing `write` adds it, to `AGENTS.md` or to the Claude file the project already has, and `remove` takes it out again byte for byte. `/interlock:bootstrap` now runs `check` and prints what it says, and never edits an instruction file. The most lines the block may have is a new published limit in `interlock limits`. When the block goes to `AGENTS.md` and a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` sits in a directory above the project, `check` and `write` name that file, because Claude Code then reads it instead of `AGENTS.md`. `docs/07-cli-and-configuration.md` documents the verbs, says to run one `write` or `remove` at a time, and explains how the block sits beside fix-tests' `## Testing` block; `docs/01-first-hour.md` mentions them.
+- Journeys: a requirement in a `journeys` or `journeys/<area>` capability whose steps cite living requirements. `interlock validate --json` and `interlock drift --json` each carry one `journeys` block, and the format is `shared/JOURNEYS.md`. `docs/07-cli-and-configuration.md` has the field table, `docs/03-openspec-vs-interlock.md` the new drift finding, and `docs/16-upgrading.md` the reserved names.
+
+### Changed
+
+- A change that leaves a journey cite dangling is not ready: `interlock validate` prints a `journey cite …` problem and exits non-zero. That covers a change that removes or renames a requirement a journey still cites, whether or not it writes that journey. Readiness is read from the spec files each time, so a ready change can turn not ready when another change's journey is archived; `docs/04-when-it-stops.md` says what to do. A failed check prints `JOURNEYS NOT CHECKED:`, a source that could not be read prints `JOURNEY UNREAD:`, and neither stops a change: `interlock run start` raises each as a banner, `interlock ready` lists each as a `JOURNEYS_CHECK_INCOMPLETE` warning, and the checkpoint card prints each on its `validate:` line.
+- `interlock ready` words its `ARTIFACTS_INCOMPLETE` blocker for the case where every artifact is present and journey cites alone are in the way.
 
 ## [1.23.0] - 2026-12-02
 

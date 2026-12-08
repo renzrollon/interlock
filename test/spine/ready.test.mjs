@@ -879,3 +879,72 @@ test('a base whose tasks.md cannot be read blocks as an input not read, never as
   assert.deepEqual(codes(r), ['DEPENDS_INPUT_UNREAD'])
   assert.match(r.blockers[0].message, /alpha\/tasks\.md/)
 })
+
+// --- journeys: a dangling cite blocks artifacts.implementable (change
+// `check-journeys-against-living-requirements`, design §8) -------------------
+
+test('artifacts.implementable blocks with the journey problem when a change orphans a cite', () => {
+  const put = (path, body) => {
+    mkdirSync(dirname(join(tmp, path)), { recursive: true })
+    writeFileSync(join(tmp, path), body)
+  }
+  put(
+    'openspec/specs/journeys/spec.md',
+    '### Requirement: Journey — a person acts\nA person SHALL act.\n\n#### Scenario: Main flow\n- **GIVEN** a person\n- **WHEN** the person takes these steps in order\n  1. Uses a widget.\n     - **Cites:** widget › Widget list\n- **THEN** done\n'
+  )
+  put('openspec/specs/widget/spec.md', '### Requirement: Widget list\nThe system SHALL list.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n')
+  makeChange({ 'specs/widget/spec.md': '## REMOVED Requirements\n### Requirement: Widget list\n**Reason**: gone\n' })
+  const r = assess()
+  assert.equal(r.ready, false)
+  const check = checkFor(r, 'artifacts.implementable')
+  assert.equal(check.status, 'fail')
+  assert.ok(codes(r).includes('ARTIFACTS_INCOMPLETE'))
+  const blocker = r.blockers.find(b => b.code === 'ARTIFACTS_INCOMPLETE')
+  assert.match(JSON.stringify(blocker), /journey cite orphaned:/)
+  // Every artifact is there, so the message says what is in the way, and the
+  // general wording stays for a change with a missing or empty artifact.
+  assert.match(blocker.message, /every artifact is present/)
+  assert.match(blocker.message, /1 journey cite problem/)
+  assert.match(blocker.message, /interlock validate would fail/)
+
+  makeChange({ 'tasks.md': '# Tasks\n\nnothing checkable here\n' })
+  const mixed = assess().blockers.find(b => b.code === 'ARTIFACTS_INCOMPLETE')
+  assert.match(mixed.message, /not implementable as written/)
+  assert.ok(!/every artifact is present/.test(mixed.message), mixed.message)
+})
+
+test('a journeys check that could not read a source is a warning beside the verdict, never a blocker', () => {
+  const put = (path, body) => {
+    mkdirSync(dirname(join(tmp, path)), { recursive: true })
+    writeFileSync(join(tmp, path), body)
+  }
+  put(
+    'openspec/specs/journeys/spec.md',
+    '### Requirement: Journey — a person acts\nA person SHALL act.\n\n#### Scenario: Main flow\n- **GIVEN** a person\n- **WHEN** the person takes these steps in order\n  1. Uses a gadget.\n     - **Cites:** gadget › Gadget list\n- **THEN** done\n'
+  )
+  // A directory where the cited capability's spec should be: its cite is not checked.
+  mkdirSync(join(tmp, 'openspec', 'specs', 'gadget', 'spec.md'), { recursive: true })
+  makeChange()
+  const r = assess()
+  assert.equal(r.ready, true, formatReadiness(r))
+  assert.equal(checkFor(r, 'artifacts.implementable').status, 'pass')
+  assert.deepEqual(r.warnings.map(w => w.code), ['JOURNEYS_CHECK_INCOMPLETE'])
+  assert.ok(r.warnings[0].message.startsWith('JOURNEY UNREAD: openspec/specs/gadget/spec.md'), r.warnings[0].message)
+  assert.match(formatReadiness(r), /warning JOURNEYS_CHECK_INCOMPLETE: JOURNEY UNREAD:/)
+})
+
+test('a repository whose journeys all read carries no journeys warning', () => {
+  const put = (path, body) => {
+    mkdirSync(dirname(join(tmp, path)), { recursive: true })
+    writeFileSync(join(tmp, path), body)
+  }
+  put(
+    'openspec/specs/journeys/spec.md',
+    '### Requirement: Journey — a person acts\nA person SHALL act.\n\n#### Scenario: Main flow\n- **GIVEN** a person\n- **WHEN** the person takes these steps in order\n  1. Uses a gadget.\n     - **Cites:** gadget › Gadget list\n- **THEN** done\n'
+  )
+  put('openspec/specs/gadget/spec.md', '### Requirement: Gadget list\nThe system SHALL list.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n')
+  makeChange()
+  const r = assess()
+  assert.equal(r.ready, true, formatReadiness(r))
+  assert.deepEqual(r.warnings, [])
+})

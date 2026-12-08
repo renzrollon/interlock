@@ -63,7 +63,7 @@ question or report a figure, and no step of a run branches on their status:
 |---|---|
 | Which of the change's own delta scenarios the handoff must answer for | `interlock conformance` — the questions, never the verdicts; exit 0 |
 | Which living requirements already in force the handoff must answer for | `interlock conformance --living` — the list the `domain` reviewer is judged against, from the same base; exit 0. The answers are read by the merge verdict's `conformance.living` signal and never halt a run |
-| Which completed changes were never archived, and which specs cite files that are gone | `interlock drift` — exit 0 |
+| Which completed changes were never archived, which specs cite files that are gone, and which `journeys` cites the living specs do not hold | `interlock drift` — exit 0 |
 | How much contract each living capability carries | `interlock spec-audit` — exit 0 whenever it completes |
 | Indicators over the recorded corpora | `interlock report` — barred from a non-zero status as policy, not as convenience: a non-zero exit is exactly the comparison it may not make |
 

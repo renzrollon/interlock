@@ -137,8 +137,8 @@ Attempts are counted, not reads: the read of section 2 and the first read after 
 | `interlock batch note` exits non-zero in the loop | print `BATCH STATE UNAVAILABLE:` with its `BATCH NOTE REFUSED:` line, then go to section 5 |
 | `interlock depends add` refuses, `BASE MOVED:` aside | note the item `--defer` with the reason `depends refused`; its block prints the refusal's first line |
 | `openspec new change` fails | note the item `--defer` with the reason `new change failed`; its block prints the line that holds `Error:` |
-| the item's artifacts cannot be made to validate | note the item `--defer` with the reason `not valid`; its block prints the first entry of `problems` |
-| `SKILL.md` section 4 stops the item before its gate, a dependency check that fails twice for example | note the item `--defer` with the reason `stopped before its gate`; its block prints the check's first `errors[].message` |
+| the item's artifacts cannot be made to validate, a `journey cite` problem that the one fix of `SKILL.md` section 4 left standing included | note the item `--defer` with the reason `not valid`; its block prints the first entry of `problems` |
+| `SKILL.md` section 4 stops the item before its gate on anything but a `journey cite` problem, a dependency check that fails twice for example | note the item `--defer` with the reason `stopped before its gate`; its block prints the check's first `errors[].message` |
 | the gate wrote no findings file | note the item `--defer` with the reason `gate wrote no findings file`, at once |
 | the item just worked on is `next` again | note the item `--defer` with the reason `no progress` |
 | fewer briefs than items | `BRIEF MISSING:` per item, and the item is written from the plan |

@@ -550,3 +550,134 @@ test('readGraphAt says so when the graph has no links array', () => {
   assert.match(read.reason, /no links array/)
   rmSync(root, { recursive: true, force: true })
 })
+
+// --- journeys: the living check on the drift line (change
+// `check-journeys-against-living-requirements`, spec `spec/journey-citations`)
+
+/** Write the living journeys spec and the capability specs it cites. */
+function journeysRepo(root, { cites, held = ['A thing SHALL happen'] }) {
+  const j = join(root, 'openspec', 'specs', 'journeys')
+  mkdirSync(j, { recursive: true })
+  const steps = cites.map((c, i) => `  ${i + 1}. Step ${i + 1}.\n     - **Cites:** ${c}`).join('\n')
+  writeFileSync(
+    join(j, 'spec.md'),
+    `### Requirement: Journey — a person acts\nA person SHALL act.\n\n#### Scenario: Main flow\n- **GIVEN** a person\n- **WHEN** the person takes these steps in order\n${steps}\n- **THEN** done\n`
+  )
+  const cap = join(root, 'openspec', 'specs', 'orders')
+  mkdirSync(cap, { recursive: true })
+  writeFileSync(
+    join(cap, 'spec.md'),
+    held.map(h => `### Requirement: ${h}\nThe system SHALL hold it.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n`).join('\n')
+  )
+}
+
+test('drift: a broken living cite is listed, hasFindings is true and nothing throws', () => {
+  const root = repo()
+  journeysRepo(root, { cites: ['orders › An order SHALL be removed'] })
+  const report = analyzeDrift(root, { lastCommit: () => null })
+  assert.equal(report.journeys.checked, true)
+  assert.equal(report.journeys.rows.length, 1)
+  assert.equal(report.journeys.rows[0].status, 'broken')
+  assert.deepEqual(report.journeys.touched, [])
+  assert.ok(report.journeys.lines.some(l => l.startsWith('JOURNEY BROKEN:') && l.includes('An order SHALL be removed')))
+  assert.equal(report.hasFindings, true)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('drift: every cite resolving prints the none broken form with the ok count', () => {
+  const root = repo()
+  journeysRepo(root, { cites: ['orders › A thing SHALL happen', 'orders › A thing SHALL happen'] })
+  const report = analyzeDrift(root, { lastCommit: () => null })
+  assert.equal(report.journeys.rows.length, 0)
+  assert.match(formatDrift(report), /JOURNEYS — none broken\. 2 of 2 cite\(s\) in 1 journey\(s\) resolve\./)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('drift: a throwing journeys reader returns a report, not checked, hasFindings true', () => {
+  const root = repo()
+  const report = analyzeDrift(root, {
+    lastCommit: () => null,
+    readJourneys: () => {
+      throw new Error('boom `tick`')
+    }
+  })
+  assert.equal(report.journeys.checked, false)
+  assert.match(report.journeys.reason, /^the journeys check failed: boom tick$/)
+  assert.equal(report.hasFindings, true)
+  assert.match(formatDrift(report), /JOURNEYS — not checked: the journeys check failed: boom tick/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('drift: a repository with no journeys capability says so and hasFindings is unchanged', () => {
+  const root = repo()
+  const report = analyzeDrift(root, { lastCommit: () => null })
+  assert.equal(report.journeys.checked, true)
+  assert.equal(report.journeys.present, false)
+  assert.equal(report.hasFindings, false)
+  assert.match(formatDrift(report), /JOURNEYS — none: no journeys capability under openspec\/specs\/\./)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('drift: a block holding only pending rows prints the counting form, not none broken', () => {
+  const root = repo()
+  journeysRepo(root, { cites: ['orders › A coming thing SHALL happen'] })
+  const other = join(root, 'openspec', 'changes', 'adds-it', 'specs', 'orders')
+  mkdirSync(other, { recursive: true })
+  writeFileSync(
+    join(other, 'spec.md'),
+    '## ADDED Requirements\n### Requirement: A coming thing SHALL happen\nThe system SHALL hold it.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n'
+  )
+  const report = analyzeDrift(root, { lastCommit: () => null })
+  assert.deepEqual(report.journeys.rows.map(r => r.status), ['pending'])
+  const text = formatDrift(report)
+  assert.match(text, /JOURNEYS — 1 cite\(s\) the living specs do not hold/)
+  assert.doesNotMatch(text, /none broken/)
+  assert.ok(text.includes('JOURNEY PENDING:'))
+  assert.equal(report.hasFindings, true)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('drift: a malformed cite line prints even when no row is broken', () => {
+  const root = repo()
+  journeysRepo(root, { cites: ['no separator here'] })
+  const report = analyzeDrift(root, { lastCommit: () => null })
+  assert.equal(report.journeys.malformed.length, 1)
+  assert.equal(report.hasFindings, true)
+  assert.match(formatDrift(report), /JOURNEY MALFORMED: no separator/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('drift: a partial check with no broken row prints the partly checked form, never none broken or N of N (PR #52 review)', () => {
+  const malformedRoot = repo()
+  journeysRepo(malformedRoot, { cites: ['orders › A thing SHALL happen', 'no separator here'] })
+  const malformed = formatDrift(analyzeDrift(malformedRoot, { lastCommit: () => null }))
+  assert.match(
+    malformed,
+    /JOURNEYS — partly checked: no broken cite among those checked, but 1 cite line\(s\) malformed; those cites were not checked\./
+  )
+  assert.doesNotMatch(malformed, /none broken|resolve\./)
+  rmSync(malformedRoot, { recursive: true, force: true })
+
+  const unreadRoot = repo()
+  journeysRepo(unreadRoot, { cites: ['orders › A thing SHALL happen'] })
+  mkdirSync(join(unreadRoot, 'openspec', 'specs', 'journeys', 'area', 'spec.md'), { recursive: true })
+  const report = analyzeDrift(unreadRoot, { lastCommit: () => null })
+  assert.equal(report.journeys.rows.length, 0)
+  assert.equal(report.journeys.unread.length, 1)
+  const unread = formatDrift(report)
+  assert.match(unread, /JOURNEYS — partly checked: no broken cite among those checked, but 1 source\(s\) unread; those cites were not checked\./)
+  assert.doesNotMatch(unread, /none broken|resolve\./)
+  assert.ok(unread.includes('JOURNEY UNREAD: openspec/specs/journeys/area/spec.md'))
+  rmSync(unreadRoot, { recursive: true, force: true })
+})
+
+test('drift: the JOURNEYS section sits after UNARCHIVED and before the spec references', () => {
+  const root = repo()
+  journeysRepo(root, { cites: ['orders › A thing SHALL happen'] })
+  graph(root, [specLink('openspec/specs/orders/spec.md', 'lib/orders.ts')])
+  const text = formatDrift(analyzeDrift(root, { exists: allPresent, lastCommit: () => null }))
+  const at = s => text.indexOf(s)
+  assert.ok(at('UNARCHIVED') >= 0 && at('JOURNEYS —') > at('UNARCHIVED'))
+  assert.ok(at('BROKEN REFERENCES') > at('JOURNEYS —'))
+  rmSync(root, { recursive: true, force: true })
+})
