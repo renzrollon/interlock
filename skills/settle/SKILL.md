@@ -764,7 +764,7 @@ Five findings, in descending order of how much they deserve the reader's attenti
   ```bash
   openspec archive <change-name>
   ```
-- **`journeys`** — print each entry of `journeys.lines` verbatim. A `JOURNEY BROKEN:` line means a living journey cites a requirement no living spec holds; the fix is a change that edits the journey; settle reports it and repairs nothing.
+- **`journeys`** — print each entry of `journeys.lines` verbatim. A `JOURNEY BROKEN:` line means a living journey cites a requirement no living spec holds; the fix is a change that edits the journey; settle reports it and repairs nothing. No `journeys` key in the report (an older CLI): print `JOURNEYS: not reported by this CLI`, the one entry of this list that is printed for a field that is absent.
 - **`stale.broken`** — a spec cites a file that no longer exists. This is **evidence**, not inference: the file was there when the graph was built. Report it as a real finding. If `stale.graphBuiltAt` is old, say so too — a rename against a stale graph looks identical to a deletion.
 - **`orphans.orphans`** — changed source files no spec describes. **Always report `orphans.coverage` alongside the count.** "2 files have no spec" is alarming; "2 of 6, in a repo where 34% of source files have one" is informative, and on a repo still being specced the second is the honest framing.
 - **`stale.aging`** — living specs older than files they cite. Weakest of the five: it compares dates on **inferred** edges, and a file can be refactored without the spec becoming wrong. Mention it only if it names a spec relevant to this change.

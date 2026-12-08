@@ -10,6 +10,7 @@ import {
   listChanges,
   resolveChange,
   inspectChange,
+  journeyGaps,
   readJourneySources,
   formatInspection,
   parseTasks,
@@ -1046,6 +1047,103 @@ test('journeys: a reader that throws is said, never thrown, and leaves ready alo
   assert.equal(r.ready, true)
   assert.deepEqual(problemsOf(r), [])
   assert.ok(formatInspection(r).split('\n').some(l => l.startsWith('JOURNEYS NOT CHECKED:')))
+})
+
+test('journeys: journeyGaps carries the not-checked and unread lines of a block, and no other line', () => {
+  const dir = jproject({ living: living2, changes: { c: { specs: { orders: deltaOf({ modified: ['An order SHALL be placed with one item'] }) } } } })
+  const whole = inspectChange(dir, 'c')
+  assert.ok(whole.journeys.lines.some(l => l.startsWith('JOURNEY TOUCHED:')), whole.journeys.lines.join('\n'))
+  assert.deepEqual(journeyGaps(whole), [])
+
+  const thrown = inspectChange(dir, 'c', { readJourneys: () => { throw new Error('boom') } })
+  assert.deepEqual(journeyGaps(thrown), thrown.journeys.lines)
+  assert.equal(journeyGaps(thrown).length, 1)
+  assert.ok(journeyGaps(thrown)[0].startsWith('JOURNEYS NOT CHECKED:'))
+
+  // A cited capability whose spec is a directory: the touched line stays out,
+  // the unread line is carried.
+  rmSync(join(dir, 'openspec', 'specs', 'loyalty', 'spec.md'))
+  mkdirSync(join(dir, 'openspec', 'specs', 'loyalty', 'spec.md'))
+  const partial = inspectChange(dir, 'c')
+  assert.ok(partial.journeys.lines.some(l => l.startsWith('JOURNEY TOUCHED:')), partial.journeys.lines.join('\n'))
+  assert.equal(journeyGaps(partial).length, 1)
+  assert.ok(journeyGaps(partial)[0].startsWith('JOURNEY UNREAD:'))
+  assert.ok(journeyGaps(partial)[0].includes('openspec/specs/loyalty/spec.md'))
+
+  for (const nothing of [null, undefined, {}, { journeys: {} }, { journeys: { lines: 'JOURNEY UNREAD: x' } }]) assert.deepEqual(journeyGaps(nothing), [])
+})
+
+test('journeys: a ready change turns not ready, with no edit of its own, once a journey citing what it removes is living', () => {
+  // `c` removes a requirement no living journey cites; `other` adds the journey
+  // that cites it. While both are active that journey is not in force (D32), so
+  // `c` is ready. Archiving `other` puts its journey in the living specs, and
+  // `c` now leaves that cite dangling (PR #52 blast radius, B1).
+  const late = journey('Journey — a late flow', [{ text: 'Watches a cart expire.', cites: ['orders › A cart SHALL expire'] }])
+  const dir = jproject({
+    living: { orders: ORDERS, loyalty: LOYALTY },
+    changes: {
+      c: { specs: { orders: deltaOf({ removed: ['A cart SHALL expire'] }) } },
+      other: { specs: { journeys: deltaOf({ added: [{ block: late }] }) } }
+    }
+  })
+  const before = inspectChange(dir, 'c')
+  assert.equal(before.ready, true)
+  assert.deepEqual(problemsOf(before), [])
+  assert.deepEqual(before.journeys.lines, [])
+
+  // What `openspec archive other` leaves on disk for the check to read.
+  mkdirSync(join(dir, 'openspec', 'specs', 'journeys'), { recursive: true })
+  writeFileSync(join(dir, 'openspec', 'specs', 'journeys', 'spec.md'), late)
+  rmSync(join(dir, 'openspec', 'changes', 'other'), { recursive: true })
+
+  const after = inspectChange(dir, 'c')
+  assert.equal(after.ready, false)
+  assert.equal(problemsOf(after).length, 1)
+  assert.match(problemsOf(after)[0], /^journey cite orphaned:/)
+  for (const token of ['Journey — a late flow', 'A cart SHALL expire', 'openspec/specs/journeys/spec.md:']) {
+    assert.ok(problemsOf(after)[0].includes(token), `${token} in ${problemsOf(after)[0]}`)
+  }
+})
+
+test('journeys: a change whose own journey cites a requirement turns not ready once another change\'s removal of it is living', () => {
+  // The mirror of the test above: `c` writes the journey and `other` removes
+  // the requirement. `other`'s removal is not read while it is active; once
+  // archived, the heading is gone and the cite in the journey `c` writes is broken.
+  const mine = journey('Journey — mine', [{ text: 'Watches a cart expire.', cites: ['orders › A cart SHALL expire'] }])
+  const dir = jproject({
+    living: { orders: ORDERS },
+    changes: {
+      c: { specs: { journeys: deltaOf({ added: [{ block: mine }] }) } },
+      other: { specs: { orders: deltaOf({ removed: ['A cart SHALL expire'] }) } }
+    }
+  })
+  const before = inspectChange(dir, 'c')
+  assert.equal(before.ready, true)
+  assert.deepEqual(problemsOf(before), [])
+
+  writeFileSync(join(dir, 'openspec', 'specs', 'orders', 'spec.md'), livingOf(['An order SHALL be placed with one item']))
+  rmSync(join(dir, 'openspec', 'changes', 'other'), { recursive: true })
+
+  const after = inspectChange(dir, 'c')
+  assert.equal(after.ready, false)
+  assert.equal(problemsOf(after).length, 1)
+  assert.match(problemsOf(after)[0], /^journey cite broken:/)
+  assert.ok(problemsOf(after)[0].includes('openspec/changes/c/specs/journeys/spec.md:'), problemsOf(after)[0])
+})
+
+test('journeys: an archived change read by its archive/<name> path, with no option, is not checked', () => {
+  // `readLedger(root, 'archive/<dated>-x')` reaches `inspectChange` this way,
+  // through `lib/merge-evidence.mjs`: the directory decides, not a flag (D27).
+  const spec = { specs: { orders: deltaOf({ removed: ['An order SHALL be placed with one item'] }) } }
+  const dir = jproject({ living: living2, archive: { '2026-01-01-c': spec } })
+  const r = inspectChange(dir, 'archive/2026-01-01-c')
+  assert.equal(r.exists, true)
+  assert.equal(r.journeys.checked, false)
+  assert.match(r.journeys.reason, /archived/)
+  assert.deepEqual(r.journeys.lines, [])
+  assert.deepEqual(problemsOf(r), [])
+  assert.equal(r.ready, true)
+  assert.deepEqual(journeyGaps(r), [])
 })
 
 test('journeys: readJourneySources reads nothing for a repository with no journeys and writes nothing', () => {

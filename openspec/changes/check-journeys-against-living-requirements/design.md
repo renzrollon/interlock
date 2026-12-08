@@ -143,7 +143,7 @@ Lines, each starting with a fixed token:
 - `JOURNEY BROKEN:` and `JOURNEY MALFORMED: <reason> — <file>:<line>` are one line per entry on the drift line. On the validate line, the broken cites and malformed lines in journeys the change does not write are one counting line, `JOURNEY BROKEN:`, that names `interlock drift`, so a stale journey costs an unrelated change one line;
 - `JOURNEYS NOT CHECKED: <reason>` is the only line when `checked` is false for a reason other than the archive.
 
-Problem entries are whole on their own, because `interlock run start`, `interlock ready` and the checkpoint card print `problems` and nothing else. They are not repeated in `lines`, so the validate text output prints each fact one time.
+Problem entries are whole on their own, because `interlock run start`, `interlock ready` and the checkpoint card print `problems` and, of the lines, only the two that say a check did not run in full (D42, Decision 8). They are not repeated in `lines`, so the validate text output prints each fact one time.
 
 Every value read from a spec file that goes into a `problems` entry or a line (a journey heading, a path title, a cited capability or heading, a reason) is printed as one line: control characters and backticks removed, whitespace folded, and cut at a display bound of 200 characters with `…`. That is the `clean` and `cut` pair `lib/depends.mjs:86-88` uses for the same `capability › requirement` shape (its bound at `:51`), and `lib/instruction-file.mjs:79-85` keeps its own copy; `lib/journeys.mjs` keeps one too, so it still imports only `./spec-text.mjs` (D35). `rows`, `touched` and `malformed` keep the raw values.
 
@@ -191,24 +191,32 @@ The reader is `readJourneySources(root, change)` in `lib/artifacts.mjs`, where `
 
 ### 8. Every reader of the verdict (the invariant sweep)
 
-`ready` and `problems` are written in one place and read in five. None needs an edit; two are pinned by a new test because they are where a run stops.
+`ready` and `problems` are written in one place and read in five. None needed an edit to carry a problem; two are pinned by a new test because they are where a run stops. The PR #52 blast radius review then showed that three of them dropped the lines of a check that did not run in full, and those three were edited (D42).
 
 | Reader | Where | With a journey problem | Edit | Pin |
 |---|---|---|---|---|
 | `interlock validate` | `cli/interlock:3357-3362` | prints the problems and the lines, exits 1 | none | new, `test/spine/cli.test.mjs` |
-| `interlock run start` | `lib/run.mjs:3070-3075` | halts with `validate failed:` and the problems | none | new, `test/spine/run.test.mjs` |
-| `interlock ready` | `lib/ready.mjs:420-435` | blocks `artifacts.implementable` with the problems | none | new, `test/spine/ready.test.mjs` |
+| `interlock run start` | `lib/run.mjs:3070-3077` | halts with `validate failed:` and the problems; a `JOURNEYS NOT CHECKED:` or `JOURNEY UNREAD:` line is a banner on the start step, halted or not (D42) | `lib/run.mjs`, one line (PR #52 blast radius, B6) | new, `test/spine/run.test.mjs` |
+| `interlock ready` | `lib/ready.mjs:420-445` | blocks `artifacts.implementable` with the problems, under the code `ARTIFACTS_INCOMPLETE` and a message that says every artifact is present when journey cites alone are in the way (D46); a line of a check that did not run in full is a `JOURNEYS_CHECK_INCOMPLETE` warning (D42) | `lib/ready.mjs` (PR #52 blast radius, B6 and B9) | new, `test/spine/ready.test.mjs` |
 | the batch facts | `lib/batch.mjs:501-502` | `fact.ready` is false; the item reads `writing` and, when every artifact is present, its `note` and card row name the `journey cite` count (D39) | `lib/batch.mjs` (PR #52 review) | `test/spine/batch.test.mjs` |
-| the checkpoint card | `lib/checkpoint-cli.mjs:50-65` | prints the problems, each on one line | none | the `inspectChange` tests |
+| the checkpoint card | `lib/checkpoint-cli.mjs:50-71` | prints the problems, each on one line, then each line of a check that did not run in full (D42) | `lib/checkpoint-cli.mjs` (PR #52 blast radius, B6) | `test/spine/checkpoint-cli.test.mjs` |
 
 The other callers of `inspectChange` read `tasks`, `specFiles`, `present` or `path` only.
 
-- A batch item stopped by a journey problem after the one fix takes the failure row `not valid` of `skills/spec/batch.md:140`, whose block prints the first entry of `problems`, which is the `journey cite` entry. `batch.md` is not edited.
-- The ship summary reads `detectUnarchived` alone (`lib/run.mjs:4998`), not the drift report, so it carries no journeys line and `lib/run.mjs` stays unedited.
+The three edited readers take the two lines from one helper, `journeyGaps(inspection)` in `lib/artifacts.mjs`, which returns the entries of `journeys.lines` that begin `JOURNEYS NOT CHECKED:` or `JOURNEY UNREAD:`. None of them changes the verdict for such a line: the check still fails open (D31). The batch card is not edited: each of its rows prints `interlock checkpoint <item>`, whose card now carries the line.
+
+- A batch item stopped by a journey problem after the one fix takes the failure row `not valid` of `skills/spec/batch.md:140`, whose block prints the first entry of `problems`, which is the `journey cite` entry. `batch.md` says so in that row, and its `stopped before its gate` row excepts a `journey cite` problem, because a journeys stop matched both rows as first written (D44).
+- The ship summary reads `detectUnarchived` alone (`lib/run.mjs:4998`), not the drift report, so it carries no journeys line. `lib/run.mjs` gains the one banner line at run start and nothing else; it is 241,639 bytes against the 245,760-byte line of `test/spine/package.test.mjs`.
+- The verdict is computed on every read and stored nowhere. So a change that was ready turns not ready, with no edit of its own, when another change's archive puts a journey in the living specs that cites a requirement it removes or renames, or takes out a requirement that a journey it writes cites (Decision 16). A batch item whose gate passed then reads `writing` again and the batch is not credited. Both are the check working as Decision 4 states it; they are pinned in `test/spine/artifacts.test.mjs` and `test/spine/batch.test.mjs` and written down in `docs/04-when-it-stops.md` (D43).
 
 ### 9. The skills' prose (D17, D18, D33, D34)
 
-Five edits to `skills/spec/SKILL.md` and one to `skills/settle/SKILL.md`. Each addition is pinned by token in `test/skills.test.mjs`; the reworded counts ("Three findings", "Five findings") are not. The wording below is the wording to ship.
+Five edits to `skills/spec/SKILL.md` and one to `skills/settle/SKILL.md`. Each addition is pinned by token in `test/skills.test.mjs`; the reworded counts ("Three findings", "Five findings") are not. The wording below is the wording to ship, with four later additions from the PR #52 blast radius review (D44), each pinned by token too:
+
+- the last sentence of the §3 bullet reads "Never add a new journey for a change that stays inside one capability; that rule is about a new journey only, and the `## MODIFIED` block above is written however few capabilities the change touches.", because the first wording sat beside the instruction to write a `## MODIFIED` block and read as a ban on it;
+- the wide bullet of §4 **Width** ends "A `journeys` capability on that list goes in the brief of the capability whose removed or renamed requirement its block answers: a brief that separates the two fails validate on a `journey cite` problem.";
+- `skills/spec/batch.md` names the `journey cite` stop in its `not valid` row and excepts it from its `stopped before its gate` row;
+- the settle bullet ends "No `journeys` key in the report (an older CLI): print `JOURNEYS: not reported by this CLI`, the one entry of this list that is printed for a field that is absent.", so an older CLI is said at settle as it is at spec.
 
 §1c, the lead sentence of the list, which reads "Two findings matter … because both mean" today, becomes:
 
@@ -291,6 +299,7 @@ The `via: journey` route of the brief (D16) and the question of sharing `maxDoma
 - A near-miss cite line, such as `- Cites:` without the bold, is not reported (D37): it reads as a plain list item and its step counts in `uncited`, which both blocks print.
 - The one-fix rule is pinned by token and has no eval case (D38): a case is authored from an observed failure, and none has been observed.
 - A journey renamed by a change takes the requirement key of its new heading as `journey` in `touched` and in its rows (D41, PR #52 review). The key differs from the heading only in folded whitespace, which every printed line folds anyway.
+- Three things the PR #52 blast radius review named stay as they are (D47). The drift report prints its `JOURNEYS` section in every repository, `JOURNEYS — none:` included, as the drift-line requirement's own scenario for a repository with no journeys capability states; `hasFindings` has no reader in this repository, and widening it changes no output. The task guard (`hooks/guard-tasks.mjs`) imports `lib/artifacts.mjs` and so loads `lib/journeys.mjs` on each edit: under 1 ms measured, and an import error there allows the edit. The reserved names `journeys` and `journeys/<area>` stand as `docs/16-upgrading.md` describes them.
 
 ### 16. What happens at archive
 
@@ -312,7 +321,8 @@ Nothing new runs at archive; `openspec archive` treats `journeys` as any capabil
 - [A heading is reworded by REMOVED plus ADDED] → The cite reads `orphaned` and the author follows it to the new heading. That is the intended cost of citing by heading.
 - [A journey in another unarchived change is not in force] → A sibling's journey can be left citing a requirement this change removes (D32). The drift line reports it after both archive; reading every active change's journeys would make each change's verdict depend on unreviewed deltas of others.
 - [`journeys` becomes a reserved capability name] → A consumer whose own domain has a `journeys` capability sees its requirements read as journeys. Nothing blocks unless such a change writes an unresolvable cite; `shared/JOURNEYS.md` and `docs/16-upgrading.md` name the reservation.
-- [Every `inspectChange` call now reads the journeys specs] → Only when a journeys capability is present, and then the journeys specs and the capabilities they cite: for this repository's two journeys, one journeys spec and the ten capabilities it cites.
+- [Every `inspectChange` call now reads the journeys specs] → Only when a journeys capability is present, and then the journeys specs and the capabilities they cite: for this repository's two journeys, one journeys spec and the ten capabilities it cites. Measured on 2026-12-08 in a scratch copy with this change archived and 13 active changes (medians of 7 runs): `interlock drift --json` 61 ms without the journeys capability and 87 ms with it, `interlock depends order` 61 and 86 ms, one `interlock validate --json` 59 and 62 ms. No caller was given a way to skip the check, because a skipped check would leave a `ready` on the result that no check stands behind (D45).
+- [A ready change can turn not ready when another change is archived] → The verdict follows the living specs (Decision 8, D43). The entry names the journey, the step and the line, the fix is a `## MODIFIED` block in the change, and a run already under way is not stopped.
 
 ## How it is undone
 

@@ -10477,3 +10477,42 @@ test('run start halts with validate failed naming the journey cite a change orph
     cleanup(root)
   }
 })
+
+test('run start banners a journeys check that could not read a source, and still starts the run', () => {
+  const { root, change } = repo()
+  try {
+    file(
+      root,
+      'openspec/specs/journeys/spec.md',
+      '### Requirement: Journey — a person orders\nA person SHALL order.\n\n#### Scenario: Main flow\n- **GIVEN** a person\n- **WHEN** the person takes these steps in order\n  1. Places an order.\n     - **Cites:** orders › Place an order\n- **THEN** done\n'
+    )
+    // A directory where the cited capability's spec should be: its cite is not
+    // checked, the change stays ready, and the run says so (the check fails open).
+    mkdirSync(join(root, 'openspec', 'specs', 'orders', 'spec.md'), { recursive: true })
+    const step = run(root, ['run', 'start', '--change', change]).step
+    assert.notEqual(step.action, 'halt', step.reason)
+    assert.ok(
+      (step.banners || []).some(b => b.startsWith('JOURNEY UNREAD: openspec/specs/orders/spec.md')),
+      (step.banners || []).join('\n')
+    )
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('run start raises no journeys banner when every journey source reads', () => {
+  const { root, change } = repo()
+  try {
+    file(
+      root,
+      'openspec/specs/journeys/spec.md',
+      '### Requirement: Journey — a person orders\nA person SHALL order.\n\n#### Scenario: Main flow\n- **GIVEN** a person\n- **WHEN** the person takes these steps in order\n  1. Places an order.\n     - **Cites:** orders › Place an order\n- **THEN** done\n'
+    )
+    file(root, 'openspec/specs/orders/spec.md', '### Requirement: Place an order\nThe system SHALL hold it.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n')
+    const step = run(root, ['run', 'start', '--change', change]).step
+    assert.notEqual(step.action, 'halt', step.reason)
+    assert.ok(!(step.banners || []).some(b => /^JOURNEYS? /.test(b)), (step.banners || []).join('\n'))
+  } finally {
+    cleanup(root)
+  }
+})

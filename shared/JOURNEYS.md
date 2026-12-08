@@ -49,7 +49,7 @@ A journey never names a file path. A path a spec mentions becomes a spec-to-file
 
 ## 7. What checks it
 
-`interlock validate` reads the change's delta and the living specs, and `interlock drift` reads the living specs alone. Each cite reads `ok`, `pending` (it names a requirement an unarchived change this one builds on adds), `modified`, or a broken status. `pending` is not a problem. A journey that exists only in another unarchived change's delta is not checked; the drift line reports it once both are archived.
+`interlock validate` reads the change's delta and the living specs, and `interlock drift` reads the living specs alone. Each cite reads `ok`, `pending` (it names a requirement an unarchived change this one builds on adds), `modified`, or a broken status. `pending` is not a problem. A journey that exists only in another unarchived change's delta is not checked; the drift line reports it once both are archived. When that other change is archived first, its journey is a living one: a change that removes or renames a requirement it cites is then not ready until it edits that journey, although it wrote none of it.
 
 ## 8. Reserved names
 

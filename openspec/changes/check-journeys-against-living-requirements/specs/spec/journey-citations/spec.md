@@ -34,6 +34,16 @@ A journey SHALL be any requirement of the capability `journeys` or of a capabili
 - **WHEN** the journeys are read
 - **THEN** no step and no cite is read from the block
 
+### Requirement: The reading of journeys and the resolution of their cites SHALL be held in one pure module
+
+`lib/journeys.mjs` SHALL hold the reading of journeys and the resolution of their cites, and SHALL import only `./spec-text.mjs`. The spec files it works from SHALL be read by `lib/artifacts.mjs` and handed to it as text.
+
+#### Scenario: Edge case — the module imports one sibling and reads no file
+
+- **GIVEN** the source text of `lib/journeys.mjs`
+- **WHEN** a test reads its import specifiers
+- **THEN** they are `./spec-text.mjs` alone
+
 ### Requirement: A cite the reader cannot place SHALL be reported with its line, and SHALL count as no cite
 
 A `**Cites:**` line of a journeys capability SHALL be reported in `malformed`, with its file, its line and a reason, when it has no separator, when either side of the separator is empty, when no step precedes it in its path, or when it sits outside every path. Such a line SHALL add nothing to the cite count.
@@ -167,6 +177,25 @@ An `orphaned` cite, a `renamed` cite, and a `broken` or malformed cite inside a 
 - **WHEN** the validate line runs
 - **THEN** the rows read `modified` and `pending`, each with `problem` false, and `ready` is true
 
+#### Scenario: Edge case — a ready change turns not ready once a journey citing what it removes is living
+
+- **GIVEN** a change that removes `orders › A`, which no living journey cites, and another active change whose `journeys` delta adds a journey citing `orders › A`
+- **WHEN** the validate line runs for the first change, the other change's journey is then written to the living `journeys` spec as an archive leaves it, and the validate line runs again
+- **THEN** the first run reads `ready` true with no entry beginning `journey cite`
+- **AND** the second reads `ready` false with one entry beginning `journey cite orphaned:` that names the living journeys spec and the line of the cite
+
+#### Scenario: Edge case — a change whose journey cites a requirement turns not ready once its removal is living
+
+- **GIVEN** a change whose `journeys` delta adds a journey citing `orders › A`, which the living `orders` spec holds, and another active change that removes `A`
+- **WHEN** the validate line runs, `A` is then taken out of the living `orders` spec as an archive leaves it, and the validate line runs again
+- **THEN** the first run reads `ready` true, and the second reads `ready` false with one entry beginning `journey cite broken:`
+
+#### Scenario: Edge case — a batch item whose gate passed reads writing again
+
+- **GIVEN** a batch plan whose item removes `orders › A` and whose gate passed, so the item reads `clean`
+- **WHEN** a journey citing `orders › A` reaches the living specs and the batch status is read again
+- **THEN** the item reads `writing` with a note naming one journey cite problem, `next` names it, and a credit is refused
+
 ### Requirement: The validate line SHALL carry a journeys block and print its lines
 
 `interlock validate <change> --json` SHALL carry `journeys`, an object with `checked`, `reason`, `present`, `count`, `cites`, `uncited`, `rows`, `touched`, `malformed`, `unread` and `lines`. `rows` SHALL hold one entry for each cite whose status is not `ok`. The text output SHALL print each entry of `lines` after the problems.
@@ -268,6 +297,42 @@ When a journeys spec, the living spec of a cited capability, or a delta spec the
 - **THEN** `journeys.checked` is false, its `reason` begins `the journeys check failed:`, and `journeys.lines` holds one line beginning `JOURNEYS NOT CHECKED:`
 - **AND** the text output prints that line, `ready` is true, and `problems` holds no entry beginning `journey cite`
 
+### Requirement: A reader that prints only the verdict SHALL carry the lines of a journeys check that did not run in full
+
+Run start, `interlock ready` and the checkpoint card read `ready` and print no journey line. Each SHALL carry every `JOURNEYS NOT CHECKED:` and `JOURNEY UNREAD:` line of the block: run start as a banner, `interlock ready` as a warning under the code `JOURNEYS_CHECK_INCOMPLETE`, and the card after the verdict on its `validate:` line. None of them SHALL change the verdict for such a line, and a block with neither line SHALL add nothing.
+
+#### Scenario: Happy path — run start raises the unread line as a banner and starts the run
+
+- **GIVEN** a ready change, a living journey citing `orders › A`, and `openspec/specs/orders/spec.md` a directory
+- **WHEN** `interlock run start` runs for the change
+- **THEN** the step is not a halt and its `banners` hold one entry beginning `JOURNEY UNREAD:` that names that path
+
+#### Scenario: Edge case — readiness lists the line as a warning and does not block on it
+
+- **GIVEN** the same repository and a change that is otherwise ready to continue
+- **WHEN** `interlock ready` assesses it
+- **THEN** `artifacts.implementable` passes and `warnings` holds one entry with the code `JOURNEYS_CHECK_INCOMPLETE` whose message is the `JOURNEY UNREAD:` line
+- **AND** no blocker names journeys
+
+#### Scenario: Edge case — the checkpoint card prints the line after the verdict
+
+- **GIVEN** the same repository
+- **WHEN** `interlock checkpoint <change>` runs
+- **THEN** its `validate:` line holds the verdict and then the `JOURNEY UNREAD:` line, and `--json` carries the same text in `validate`
+
+#### Scenario: Edge case — a check that ran in full adds nothing
+
+- **GIVEN** a repository whose journeys specs and cited specs all read
+- **WHEN** run start, `interlock ready` and the checkpoint card read a ready change
+- **THEN** no banner, no warning and no text on the `validate:` line names journeys
+
+#### Scenario: Edge case — the readiness blocker says journey cites alone are in the way
+
+- **GIVEN** a change with its three artifacts present, a task list, and one `journey cite orphaned:` problem
+- **WHEN** `interlock ready` assesses it
+- **THEN** `artifacts.implementable` fails under the code `ARTIFACTS_INCOMPLETE`, its message says every artifact is present and names the count of journey cite problems, and its evidence holds the problem
+- **AND** a change that also has no checkbox task keeps the message that the artifacts are not implementable as written
+
 ### Requirement: The drift line SHALL carry the same block for the living specs and SHALL never change its exit code
 
 `interlock drift --json` SHALL carry `journeys`, the object the validate line carries, read with no change named: `rows` holds the `pending` and `broken` cites and `touched` is empty. `hasFindings` SHALL be true when `rows`, `malformed` or `unread` holds an entry, or `checked` is false. The text report SHALL print a `JOURNEYS` section. The exit code SHALL stay 0, also when the check itself fails.
@@ -337,6 +402,34 @@ When `problems` holds an entry beginning `journey cite`, `/interlock:spec` SHALL
 - **WHEN** the skill reads it
 - **THEN** it writes one `needs_human` ledger row naming the journey, prints the problems, runs no artifact review, writes no autonomy line, and stops at the checkpoint
 
+### Requirement: The spec skill SHALL keep a journey edit with the requirement change it answers
+
+`/interlock:spec` SHALL write the `## MODIFIED` block of a journey that cites a requirement the change removes or renames in that same change, however few capabilities the change touches, and SHALL add no new journey for a change that stays inside one capability. When the change is wide, it SHALL put a `journeys` capability in the brief of the capability whose requirement change its block answers. A batch item stopped by a journey cite SHALL be deferred as `not valid`.
+
+#### Scenario: Happy path — a one-capability change that removes a cited requirement edits the journey
+
+- **GIVEN** a change whose only delta removes `orders › A`, which a living journey cites
+- **WHEN** the skill generates the delta specs
+- **THEN** it writes that journey's `## MODIFIED Requirements` block in the same change and adds no new journey
+
+#### Scenario: Edge case — a wide change keeps the journeys delta with the capability it answers
+
+- **GIVEN** a change over the capability cap whose `orders` delta renames a cited requirement and whose `journeys` delta follows the rename
+- **WHEN** the skill proposes the epic of briefs
+- **THEN** one brief names both `orders` and `journeys`
+
+#### Scenario: Edge case — a batch item stopped by a journey cite takes the not valid row
+
+- **GIVEN** a batch item whose second validate run still holds an entry beginning `journey cite`
+- **WHEN** the batch loop notes the item
+- **THEN** it defers the item with the reason `not valid`, and the item's block prints the first entry of `problems`
+
+#### Scenario: Edge case — the three instructions are pinned by token
+
+- **GIVEN** `skills/spec/SKILL.md` with `new journey` removed from the journeys bullet of section 3, or the `journeys` capability sentence removed from the wide bullet of section 4, or `skills/spec/batch.md` with `journey cite` removed from its cannot-validate row
+- **WHEN** `test/skills.test.mjs` runs
+- **THEN** it fails and names the missing token
+
 ### Requirement: The journey format and the rule for when to write one SHALL live in one shared reference
 
 `shared/JOURNEYS.md` SHALL state the journey format with one worked example, when a journey is worth writing, when a change edits one, and that a journey names no file path. The spec skill SHALL point at that file and SHALL not restate the format.
@@ -355,7 +448,7 @@ When `problems` holds an entry beginning `journey cite`, `/interlock:spec` SHALL
 
 ### Requirement: The settle skill SHALL print the journey lines of its drift line
 
-`/interlock:settle` SHALL list `journeys` among the findings of the drift line it already runs, SHALL print each entry of `journeys.lines` verbatim when there is one, and SHALL say that a broken cite is fixed by a change that edits the journey.
+`/interlock:settle` SHALL list `journeys` among the findings of the drift line it already runs, SHALL print each entry of `journeys.lines` verbatim when there is one, and SHALL say that a broken cite is fixed by a change that edits the journey. When the drift JSON carries no `journeys`, it SHALL print `JOURNEYS: not reported by this CLI`.
 
 #### Scenario: Happy path — a broken living cite reaches the settle report
 
@@ -363,8 +456,14 @@ When `problems` holds an entry beginning `journey cite`, `/interlock:spec` SHALL
 - **WHEN** settle reports the drift line
 - **THEN** it prints that line verbatim among the drift findings
 
+#### Scenario: Edge case — an older CLI at settle
+
+- **GIVEN** a drift JSON with `unarchived` and no `journeys` key
+- **WHEN** settle reports the drift line
+- **THEN** it prints `JOURNEYS: not reported by this CLI` among the drift findings
+
 #### Scenario: Edge case — the instruction is pinned by token
 
-- **GIVEN** `skills/settle/SKILL.md` with `journeys.lines` removed from the section that runs `interlock drift`
+- **GIVEN** `skills/settle/SKILL.md` with `journeys.lines` or `JOURNEYS: not reported by this CLI` removed from the section that runs `interlock drift`
 - **WHEN** `test/skills.test.mjs` runs
 - **THEN** it fails and names the missing token

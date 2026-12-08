@@ -4578,6 +4578,56 @@ test('journeys: settle names journeys.lines in the section that runs interlock d
   }
 })
 
+// ---- journeys: the PR #52 blast radius answers (B2, B7) ----
+
+test('journeys: spec section 3 holds the search-and-MODIFIED instruction, and keeps the one-capability rule to a new journey', () => {
+  const s3 = sectionOfSkill(journeysSpecText(), /^## 3\. Generate artifacts/m)
+  const bullet = s3.split('\n').find(l => l.startsWith('- **Journeys.**'))
+  assert.ok(bullet, 'spec §3 must hold a **Journeys.** bullet')
+  for (const token of ['openspec/specs/journeys', '`## MODIFIED` block', 'removes or renames', 'new journey', 'stays inside one capability']) {
+    assert.ok(bullet.includes(token), `the §3 Journeys bullet must carry ${token}`)
+  }
+  assert.ok(
+    !/Never write a journey for a change/.test(bullet),
+    'the one-capability rule must name a new journey, or it reads as a ban on the MODIFIED block beside it'
+  )
+})
+
+test('journeys: the Width split keeps a journeys capability in the brief of the capability it answers', () => {
+  const s4 = sectionOfSkill(journeysSpecText(), /^## 4\. Validate/m)
+  const bullet = s4.split('\n').find(l => l.includes('`width.wide` true'))
+  assert.ok(bullet, 'spec §4 must hold the wide bullet')
+  for (const token of ['`journeys` capability', 'removed or renamed', 'journey cite']) {
+    assert.ok(bullet.includes(token), `the wide bullet must carry ${token}`)
+  }
+})
+
+test('journeys: the hand-off names both empty readings', () => {
+  const s6 = sectionOfSkill(journeysSpecText(), /^## 6\. Hand off to the human/m)
+  for (const token of ['journeys: none touched', 'journeys: none in this repository']) {
+    assert.ok(s6.includes(token), `spec §6 must carry ${token}`)
+  }
+})
+
+test('journeys: batch gives a journey cite stop the not valid row, and keeps it out of the stopped-before-its-gate row', () => {
+  const loop = batchSection(3)
+  const invalid = rowWith(loop, 'cannot be made to validate')
+  for (const token of ['`journey cite`', '`not valid`', 'first entry of `problems`']) {
+    assert.ok(invalid.includes(token), `the cannot-validate row must carry ${token}`)
+  }
+  const stopped = rowWith(loop, 'stops the item before its gate')
+  assert.ok(stopped.includes('anything but a `journey cite` problem'), 'the stopped-before-its-gate row must leave the journey cite stop to the not valid row')
+})
+
+test('journeys: settle prints the older-CLI line when its drift report has no journeys key', () => {
+  const text = readFileSync(join(SKILLS_DIR, 'settle', 'SKILL.md'), 'utf8')
+  const at = text.indexOf('interlock drift --changed')
+  const start = text.lastIndexOf('\n## ', at)
+  const end = text.indexOf('\n## ', at)
+  const section = text.slice(start, end === -1 ? undefined : end)
+  assert.ok(section.includes('JOURNEYS: not reported by this CLI'), 'settle drift section must carry the older-CLI line')
+})
+
 test('journeys: the reference worked example reads through parseJourneys', async () => {
   const { parseJourneys } = await import('../lib/journeys.mjs')
   const fence = /```markdown\n([\s\S]*?)\n```/.exec(journeysReferenceText())

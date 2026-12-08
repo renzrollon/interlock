@@ -14,7 +14,8 @@ this project adheres to Semantic Versioning 2.0.0.
 
 ### Changed
 
-- A change that leaves a journey cite dangling is not ready: `interlock validate` prints a `journey cite …` problem and exits non-zero. A failed check prints `JOURNEYS NOT CHECKED:` and never stops a change.
+- A change that leaves a journey cite dangling is not ready: `interlock validate` prints a `journey cite …` problem and exits non-zero. That covers a change that removes or renames a requirement a journey still cites, whether or not it writes that journey. Readiness is read from the spec files each time, so a ready change can turn not ready when another change's journey is archived; `docs/04-when-it-stops.md` says what to do. A failed check prints `JOURNEYS NOT CHECKED:`, a source that could not be read prints `JOURNEY UNREAD:`, and neither stops a change: `interlock run start` raises each as a banner, `interlock ready` lists each as a `JOURNEYS_CHECK_INCOMPLETE` warning, and the checkpoint card prints each on its `validate:` line.
+- `interlock ready` words its `ARTIFACTS_INCOMPLETE` blocker for the case where every artifact is present and journey cites alone are in the way.
 
 ## [1.23.0] - 2026-12-02
 

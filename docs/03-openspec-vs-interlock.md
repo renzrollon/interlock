@@ -66,7 +66,7 @@ What Interlock adds is noticing when it has not run. The failure is quiet and en
 
 The last row is the weak one and is printed last for that reason. A file can be refactored without the spec becoming wrong, so it is a prompt to look, not a defect.
 
-**Journeys.** A journey is a requirement in a `journeys` capability whose steps cite the living requirements they walk through. The format, and the rules for what a cite must name, are in `shared/JOURNEYS.md`. `interlock drift` and `interlock validate` both carry a `journeys` block; a change that leaves one of its journey cites dangling is not ready, and a stale journey it does not write is one `JOURNEY BROKEN:` line that points at `interlock drift`.
+**Journeys.** A journey is a requirement in a `journeys` capability whose steps cite the living requirements they walk through. The format, and the rules for what a cite must name, are in `shared/JOURNEYS.md`. `interlock drift` and `interlock validate` both carry a `journeys` block; a change is not ready when it removes or renames a requirement a journey still cites, whether or not it writes that journey, or when a journey it adds or modifies holds a cite that resolves to nothing. A cite that was already broken, in a journey the change does not write, is one `JOURNEY BROKEN:` line that points at `interlock drift`.
 
 **Nothing here blocks.** `drift` exits 0 whatever it finds. Every other gating subcommand exits non-zero when it blocks, so this is the exception worth remembering — a blocking gate built on `INFERRED` edges would be wrong often enough to get switched off, and a gate everyone disables protects nothing. Archiving rewrites the living specs, which is a decision for whoever merged the change, not for a tool that noticed a date.
 
