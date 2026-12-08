@@ -200,7 +200,7 @@ The checkpoint card (`interlock checkpoint <change>`) lists the questions to ask
 |---|---|
 | `interlock doctor` | Whether anything would stop an unattended run on this machine |
 | `interlock limits` | Every cap the loop obeys |
-| `interlock drift` | Changes never archived, specs that cite deleted files, changed files no spec describes |
+| `interlock drift` | Changes never archived, specs that cite deleted files, `journeys` cites the living specs do not hold, changed files no spec describes |
 | `interlock merge-confidence` | The `MERGE` / `HUMAN` / `BLOCK` verdict |
 
 Every subcommand: [CLI and configuration](docs/07-cli-and-configuration.md).

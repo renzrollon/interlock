@@ -4517,3 +4517,78 @@ test('bootstrap allowed-tools admits the instruction-file check and nothing wide
   assert.doesNotMatch(allowed, /Bash\(interlock \*\)/, 'allowed-tools must not admit every interlock command')
   assert.doesNotMatch(allowed, /Bash\(interlock agents-md \*\)/, 'allowed-tools must stay narrowed to the check verb')
 })
+
+// ---- journeys (check-journeys-against-living-requirements, task 3.3) ----
+
+const journeysSpecText = () => readFileSync(join(SKILLS_DIR, 'spec', 'SKILL.md'), 'utf8')
+const journeysReferenceText = () => readFileSync(join(ROOT, 'shared', 'JOURNEYS.md'), 'utf8')
+
+test('journeys: spec section 1c names journeys.lines and JOURNEY BROKEN:', () => {
+  const text = journeysSpecText()
+  const start = text.indexOf('### 1c')
+  const end = text.indexOf('\n## 2', start)
+  assert.ok(start !== -1 && end !== -1, 'spec §1c must exist')
+  const section = text.slice(start, end)
+  for (const token of ['journeys.lines', 'JOURNEY BROKEN:']) {
+    assert.ok(section.includes(token), `spec §1c must carry ${token}`)
+  }
+})
+
+test('journeys: spec sections 4 and 6 print JOURNEYS: not reported by this CLI', () => {
+  const text = journeysSpecText()
+  const s4 = sectionOfSkill(text, /^## 4\. Validate/m)
+  const s6 = sectionOfSkill(text, /^## 6\. Hand off to the human/m)
+  assert.ok(s4.includes('JOURNEYS: not reported by this CLI'), 'spec §4 must carry the older-CLI line')
+  assert.ok(s6.includes('JOURNEYS: not reported by this CLI'), 'spec §6 must carry the older-CLI line')
+})
+
+test('journeys: the section 4 opening and the Journeys paragraph carry the journey cite rule, before Width', () => {
+  const text = journeysSpecText()
+  const s4 = sectionOfSkill(text, /^## 4\. Validate/m)
+  const opening = s4.slice(0, s4.indexOf('interlock depends check'))
+  assert.ok(opening.includes('journey cite'), 'the §4 opening must name `journey cite`')
+  const para = paragraphWith(s4, '**Journeys.**')
+  assert.ok(para, 'spec §4 must hold a **Journeys.** paragraph')
+  assert.ok(para.includes('journey cite'), 'the Journeys paragraph must name `journey cite`')
+  assert.ok(s4.indexOf('**Journeys.**') < s4.indexOf('**Width.**'), 'the Journeys paragraph must sit before **Width.**')
+  assert.ok(para.includes('needs_human'), 'the journey cite rule must name needs_human')
+  assert.ok(para.includes('one more time'), 'the journey cite rule must say one more time')
+})
+
+test('journeys: the spec skill carries the hand-off and reference tokens', () => {
+  const text = journeysSpecText()
+  for (const token of ['JOURNEY TOUCHED:', 'JOURNEYS NOT CHECKED:', 'journeys.present', 'shared/JOURNEYS.md']) {
+    assert.ok(text.includes(token), `spec skill must carry ${token}`)
+  }
+})
+
+test('journeys: the spec skill has no **Cites:** line', () => {
+  assert.ok(!journeysSpecText().includes('**Cites:**'), 'the format belongs in shared/JOURNEYS.md only')
+})
+
+test('journeys: settle names journeys.lines in the section that runs interlock drift', () => {
+  const text = readFileSync(join(SKILLS_DIR, 'settle', 'SKILL.md'), 'utf8')
+  const at = text.indexOf('interlock drift --changed')
+  assert.ok(at !== -1, 'settle must run interlock drift --changed')
+  const start = text.lastIndexOf('\n## ', at)
+  const end = text.indexOf('\n## ', at)
+  const section = text.slice(start, end === -1 ? undefined : end)
+  for (const token of ['journeys.lines', 'JOURNEY BROKEN:']) {
+    assert.ok(section.includes(token), `settle drift section must carry ${token}`)
+  }
+})
+
+test('journeys: the reference worked example reads through parseJourneys', async () => {
+  const { parseJourneys } = await import('../lib/journeys.mjs')
+  const fence = /```markdown\n([\s\S]*?)\n```/.exec(journeysReferenceText())
+  assert.ok(fence, 'shared/JOURNEYS.md must hold a fenced worked example')
+  const read = parseJourneys(fence[1])
+  assert.equal(read.malformed.length, 0, 'the example must have no malformed entry')
+  const steps = read.journeys.flatMap(j => j.paths.flatMap(p => p.steps))
+  assert.ok(steps.length > 0, 'the example must hold a step')
+  assert.ok(steps.some(s => s.cites.length > 0), 'the example must hold a cite')
+})
+
+test('journeys: the reference names file path', () => {
+  assert.ok(journeysReferenceText().includes('file path'), 'the reference must say a journey names no file path')
+})

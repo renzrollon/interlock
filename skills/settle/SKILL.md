@@ -758,15 +758,16 @@ interlock drift --changed <files> --json
 
 **Never blocks.** It exits 0 whatever it finds — do not branch on the exit code here, and do not refuse to publish because of it.
 
-Four findings, in descending order of how much they deserve the reader's attention. Report only what is non-empty:
+Five findings, in descending order of how much they deserve the reader's attention. Report only what is non-empty:
 
 - **`unarchived`** — earlier changes finished their tasks but were never archived, so their delta specs never reached `openspec/specs/` and the living specs no longer describe what shipped. Name them and give the command:
   ```bash
   openspec archive <change-name>
   ```
+- **`journeys`** — print each entry of `journeys.lines` verbatim. A `JOURNEY BROKEN:` line means a living journey cites a requirement no living spec holds; the fix is a change that edits the journey; settle reports it and repairs nothing.
 - **`stale.broken`** — a spec cites a file that no longer exists. This is **evidence**, not inference: the file was there when the graph was built. Report it as a real finding. If `stale.graphBuiltAt` is old, say so too — a rename against a stale graph looks identical to a deletion.
 - **`orphans.orphans`** — changed source files no spec describes. **Always report `orphans.coverage` alongside the count.** "2 files have no spec" is alarming; "2 of 6, in a repo where 34% of source files have one" is informative, and on a repo still being specced the second is the honest framing.
-- **`stale.aging`** — living specs older than files they cite. Weakest of the four: it compares dates on **inferred** edges, and a file can be refactored without the spec becoming wrong. Mention it only if it names a spec relevant to this change.
+- **`stale.aging`** — living specs older than files they cite. Weakest of the five: it compares dates on **inferred** edges, and a file can be refactored without the spec becoming wrong. Mention it only if it names a spec relevant to this change.
 
 Then ask the review policy whether its history now suggests a rule:
 

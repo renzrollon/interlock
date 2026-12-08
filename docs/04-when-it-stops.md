@@ -36,7 +36,7 @@ On the same hosts a halt is also **told**: a notification names the change and t
 
 | Condition | What it means | What to do |
 |---|---|---|
-| `interlock validate` exits non-zero | The change is not implementable: an artifact is missing or empty, or `tasks.md` has no real checkbox tasks | Run `interlock validate <change-name>` yourself and read the reason. Usually the change was never fully specced — go back to [the checkpoint](./02-the-checkpoint.md) or re-run `/interlock:spec`. |
+| `interlock validate` exits non-zero | The change is not implementable: an artifact is missing or empty, `tasks.md` has no real checkbox tasks, or a journey the change writes cites a living requirement that is gone, renamed or malformed (a `journey cite …` problem) | Run `interlock validate <change-name>` yourself and read the reason. Usually the change was never fully specced — go back to [the checkpoint](./02-the-checkpoint.md) or re-run `/interlock:spec`. |
 | Subagents unavailable | `ship` orchestrates and never implements inline — context isolation is the entire point, so it stops rather than falling back | Usually your own permission settings restrict the `Agent` tool. Allow it and re-run. Do not work around it by asking the model to implement in the main conversation. |
 | Unresolved blockers after two remediation rounds | `--review` / `--strict` only. The diff review found problems the fixers could not close in two passes. A round that leaves no findings list clears nothing: its blockers stand, and the run reaches this halt as if the round had fixed none ([below](#a-review-or-a-round-that-left-no-findings-list-and-review-work-file-not-cleared)) | Read the surviving findings. Two failed rounds usually means the design was wrong, not the code — consider re-speccing rather than a third round. A lean run never reaches this halt. |
 | Unit suite still red | Repair by root cause was capped and the suite did not go green | Fix it yourself, or run `/interlock:fix-tests`. Note what `ship` did **not** do: it will not weaken a test, loosen an assertion, or narrow the suite to get green. |
@@ -110,6 +110,8 @@ These halts come from state a run left behind, usually under a different version
 ### `/interlock:spec` stops too
 
 **Blockers at the artifact review.** It reports them and stops rather than fixing and continuing, because a blocker there means the spec was wrong and you should see that.
+
+**A dangling journey cite.** A `journeys` requirement the change writes cites a heading the living spec no longer holds. `interlock validate` prints a `journey cite orphaned:`, `journey cite renamed:`, `journey cite broken:` or `journey cite malformed:` problem and the change is not ready. The skill makes one fix, pointing the cite at the heading the living spec holds now, and re-runs validate; if the problem stands it reports and stops. A failed check prints `JOURNEYS NOT CHECKED: <reason>`, and that line never stops a change.
 
 **Continuity paused.** Only on a run you started with `--continue`. The readiness gate exited non-zero, so `spec` did not invoke `ship`. You get a short list — the decisions still marked as needing a person, and the named blockers — and nothing else; you opted out of reading the spec, so it does not hand the spec back.
 

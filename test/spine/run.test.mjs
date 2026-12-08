@@ -10454,3 +10454,26 @@ test('an undeclared base and a cycle are each said at the start, and both runs g
     cleanup(cycle.root)
   }
 })
+
+test('run start halts with validate failed naming the journey cite a change orphans', () => {
+  const { root, change } = repo()
+  try {
+    const req = h => `### Requirement: ${h}\nThe system SHALL hold it.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n`
+    file(
+      root,
+      'openspec/specs/journeys/spec.md',
+      '### Requirement: Journey — a person orders\nA person SHALL order.\n\n#### Scenario: Main flow\n- **GIVEN** a person\n- **WHEN** the person takes these steps in order\n  1. Places an order.\n     - **Cites:** orders › Place an order\n- **THEN** done\n'
+    )
+    file(root, 'openspec/specs/orders/spec.md', req('Place an order'))
+    file(
+      root,
+      `openspec/changes/${change}/specs/orders/spec.md`,
+      '## REMOVED Requirements\n### Requirement: Place an order\n**Reason**: gone\n'
+    )
+    const step = run(root, ['run', 'start', '--change', change]).step
+    assert.equal(step.action, 'halt')
+    assert.match(step.reason, /^validate failed: .*journey cite/)
+  } finally {
+    cleanup(root)
+  }
+})

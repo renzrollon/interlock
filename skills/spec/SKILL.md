@@ -124,10 +124,11 @@ interlock drift --json
 
 **Never blocks, never branches.** It exits 0 whatever it finds; read it and move on.
 
-Two findings matter before exploring, because both mean `openspec/specs/` describes something other than the code you are about to spec against:
+Three findings matter before exploring, because each means `openspec/specs/` is out of step with the code or with itself:
 
 - **`unarchived`** — changes that finished but were never archived, so the living specs never received their deltas. Name them and the command (`openspec archive <name>`).
 - **`stale.broken`** — a living spec cites a file that no longer exists. Evidence, not inference, and worth one line even when it looks unrelated: a spec pointing at a deleted file is the clearest sign the area you are about to spec has already moved.
+- **`journeys`** — when the report carries `journeys.lines`, print each entry verbatim. A `JOURNEY BROKEN:` line means a living journey cites a requirement no living spec holds. Nothing here asks this run to repair it. No `journeys` key (an older CLI): print nothing here, because section 4 prints `JOURNEYS: not reported by this CLI` from the validate JSON of the same CLI.
 
 Then continue. Do not stop, do not ask, and do not archive on the user's behalf: archiving rewrites the living specs, which is a decision that belongs to whoever merged the change.
 
@@ -171,6 +172,7 @@ Filter each ready artifact independently; do not dump the full instructions resp
 - **Invariant sweep.** If the change touches a shared or derived value, `tasks.md` must include a task per consumer. Use `interlock-graph consumers <symbol>` for the structural pass, then grep for string-keyed readers. See `${CLAUDE_PLUGIN_ROOT}/shared/INVARIANT-SWEEP.md`.
 - **Pinned versions.** If the design names a dependency without a version, ask for it. **Do not gap-fill a version number** — a plausible-looking wrong pin is worse than an open question.
 - **A change that builds on an unarchived change.** If a delta or the design leans on a requirement, a file or a decision that exists only in another active change, declare it before writing deltas, one command at a time: `interlock depends add "<name>" --on "<base>" --why "<one line>"`. Against a requirement that lives only in that base, write new requirements under `## ADDED`, each with a name of its own; never ADD a requirement name the base adds. A `## MODIFIED` of it needs the base declared, and copies every scenario title from the base's delta. Never pass `--again` without re-reading the change that builds on the base: when the verb refuses because the base moved, re-read this change against the base, then run the same line with `--again`. On any other non-zero exit, print its first line verbatim, write a `needs_human` ledger row naming the base, and write no delta that leans on that base. If the verb answers `Unknown command`, print `DEPENDS: not reported by this CLI`, state the base in `proposal.md`, and go on.
+- **Journeys.** A journey is a requirement in a `journeys` capability whose steps cite living requirements. `${CLAUDE_PLUGIN_ROOT}/shared/JOURNEYS.md` is the format and the rule for when one is worth writing; read it before writing or editing a journey. When a delta removes or renames a requirement, search the specs under `openspec/specs/journeys` for its heading, and when a journey cites it, write that journey's `## MODIFIED` block in this change. Never write a journey for a change that stays inside one capability.
 - **Genuine ambiguity.** Ask when it blocks a correct proposal. Otherwise take a reasonable default to keep momentum. Either way, write the row — see below.
 - **Advisor tool.** This session may have Claude Code's advisor tool because the user turned it on; this skill asks for no call to it. Never run `/advisor` or edit `advisorModel`: whether it is on, and what it spends, is the user's choice. If the session does consult it, its advice is guidance, not evidence: where it conflicts with what the code or the artifacts show, write a ledger row instead of settling it in prose. A call that fails is said at the hand-off and never retried, and the spec continues. The tool being absent is not an error either; §6 says so.
 - **MODIFIED keeps every scenario.** A `## MODIFIED` requirement copies every `#### Scenario:` title its living spec holds, each scenario title verbatim. To drop or rename one, use `## REMOVED` and add the requirement back under `## ADDED`, because archive refuses a MODIFIED block that omits a living scenario.
@@ -248,7 +250,7 @@ openspec validate "<name>"
 interlock validate "<name>" --json
 ```
 
-`openspec validate "<name>"` checks this change's delta structure and every MODIFIED block against its living spec; a bare `openspec validate` names no target and checks nothing. `interlock validate` checks the flow's own preconditions — all three artifacts present and non-empty, `tasks.md` actually containing checkbox tasks — and exits non-zero when the change is not implementable. Fix anything it reports before continuing. In the JSON, `ready` is the verdict and `problems` is the list to fix; an output carrying `error` and `candidates` instead of `ready` means the name did not resolve.
+`openspec validate "<name>"` checks this change's delta structure and every MODIFIED block against its living spec; a bare `openspec validate` names no target and checks nothing. `interlock validate` checks the flow's own preconditions — all three artifacts present and non-empty, `tasks.md` actually containing checkbox tasks, and no journey cite the change leaves dangling — and exits non-zero when the change is not implementable. Fix anything it reports before continuing; an entry beginning `journey cite` is fixed by the **Journeys** paragraph below, one time. In the JSON, `ready` is the verdict and `problems` is the list to fix; an output carrying `error` and `candidates` instead of `ready` means the name did not resolve.
 
 ```bash
 interlock depends check "<name>" --json
@@ -260,6 +262,8 @@ interlock depends check "<name>" --json
 - A non-zero exit with `errors`: drop an edge only when this run declared it by mistake, declare the right base when there is one, then run the check one more time. In every other case, and when the second check also fails, write a `needs_human` ledger row, print the lines, and stop at the checkpoint without the artifact review, as a wide change stops.
 - `Unknown command`: print `DEPENDS: not reported by this CLI` and continue.
 - Any other non-zero exit, or an output that is not one JSON object: print its first line, write a `needs_human` ledger row, and stop at the checkpoint without the artifact review.
+
+**Journeys.** Read `journeys` from the validate JSON and print each entry of `journeys.lines` verbatim. `journeys` absent (an older CLI): print `JOURNEYS: not reported by this CLI` and continue. An entry of `problems` that begins `journey cite` is fixed in the journey: write or correct that journey's block in this change's delta specs, then run both lines of the validate fence one more time, and read `ready`, `problems`, `journeys`, `width` and `wording` from that second output. If an entry beginning `journey cite` remains after that one run, write a `needs_human` ledger row naming the journey, print the problems, run no `/interlock:review-artifacts`, write no `interlock autonomy` line, and stop at the checkpoint.
 
 **Width.** Read `width.wide` from the validate JSON.
 
@@ -303,6 +307,7 @@ This is where the default run ends. Close with:
 - The task shape, and — **when it is TDD** — that ship will run section 1's failing tests first and skip that wave's check, so nobody is told whether the suite was genuinely red. Ask the reviewer to confirm the leading tests actually fail against the current code; a test that passes before the implementation exists pins nothing.
 - What the change builds on: each `BUILDS ON:` line of the check, or `builds on nothing`. After either stop of section 4, say that the check's lines replace the artifact review and no gate ran.
 - Anything the artifact review flagged below blocker severity. When the change was wide, the `CHANGE WIDE:` line and the epic of briefs split replace the review: no gate ran.
+- Journeys: `JOURNEYS: not reported by this CLI` when the validate JSON has no `journeys`; the `JOURNEYS NOT CHECKED:` line when `journeys.checked` is false; otherwise each `JOURNEY TOUCHED:` line of the validate output, `journeys: none touched` when there is none, or `journeys: none in this repository` when `journeys.present` is false.
 - The advisor tool: whether it was available to this session, or `not available in this session`, and the consults the session made, by its own account. The spec meter's advisor line is the record of that count.
 - Compound notes: how many `rows` matched, with `omitted` and `unreadable` when not 0, or the `note match` line's first output line when it failed
 

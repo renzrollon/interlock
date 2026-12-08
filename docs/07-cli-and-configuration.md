@@ -64,7 +64,7 @@ Each subcommand replaces a judgement the model used to re-derive in prose on eve
 | `interlock merge-lanes` | Whether a batch's isolated lane worktrees fold cleanly back into the shared tree (`--isolate-waves` runs only). A real path collision is a halt naming the path and both lanes, never a guess |
 | `interlock paths` | Which paths a commit actually touched (`touched`) and which the plan predicted (`predicted`). Always exit 0; an unreadable set is reported unobserved, never as empty |
 | `interlock risk` | How dangerous a change is, from its paths and artifacts |
-| `interlock drift` | Which completed changes were never archived, which specs cite files that are gone, and which changed files no spec describes |
+| `interlock drift` | Which completed changes were never archived, which specs cite files that are gone, which journey cites the living specs do not hold (`--json` carries a `journeys` block, see below), and which changed files no spec describes |
 | `interlock conformance` | Which spec scenarios a change must be checked against — the questions, never the verdicts. `--living` adds the living requirements already in force for the capabilities the change touches, read from `--base` when one is named ([below](#the-conformance-checklist-interlock-conformance)) |
 | `interlock domain-context` | Which living capabilities a diff is judged against by the `domain` review dimension, and the bounded text of their requirements in force. Always exits 0 on a completed report; a skip is stated, not failed ([below](#the-domain-dimensions-input-interlock-domain-context)) |
 | `interlock spec-audit` | How much domain contract each living capability carries: requirements, scenarios, bound and prohibition lines, failure and edge-case scenarios, numeric literals, broken file links, and coverable source no spec names. Gates nothing and always exits 0 ([below](#the-spec-audit-interlock-spec-audit)) |
@@ -73,7 +73,7 @@ Each subcommand replaces a judgement the model used to re-derive in prose on eve
 | `interlock pipeline` | What state each of a platform's checks is in, for the pipeline input `merge-confidence --pipeline` reads: the state tables for GitHub and GitLab are code, so nobody transcribes a check's state. Offline; it reads the document it is handed ([below](#the-pipeline-input-interlock-pipeline)) |
 | `interlock ready` | Whether a change may skip the human checkpoint — fail-closed. See [05](./05-continuity.md) |
 | `interlock ledger` | Whether the decision ledger still holds an unanswered product question |
-| `interlock validate` | Whether a change is actually implementable. `--json` also carries a `width` object (`wide`, `capabilities`, `tasks`, `over`): the delta spec count and the task count measured against the two `change width:` rows of `interlock limits`. A wide change prints a `CHANGE WIDE:` line naming the counts and the capability directories; it is advisory, so `ready` and the exit code do not change. `--json` also carries `wording`, a list of `{file, line, phrase, reason, message}` entries for requirement wording a reader could not test; each `message` is printed as a warning, and a wording entry never changes `ready` or the exit code. An older CLI has no `wording` field, and the spec skill then prints `WORDING: not reported by this CLI` |
+| `interlock validate` | Whether a change is actually implementable, which includes leaving no journey cite dangling in a journey the change writes; `--json` carries the same `journeys` block as `drift`. `--json` also carries a `width` object (`wide`, `capabilities`, `tasks`, `over`): the delta spec count and the task count measured against the two `change width:` rows of `interlock limits`. A wide change prints a `CHANGE WIDE:` line naming the counts and the capability directories; it is advisory, so `ready` and the exit code do not change. `--json` also carries `wording`, a list of `{file, line, phrase, reason, message}` entries for requirement wording a reader could not test; each `message` is printed as a warning, and a wording entry never changes `ready` or the exit code. An older CLI has no `wording` field, and the spec skill then prints `WORDING: not reported by this CLI` |
 | `interlock changes` | Which OpenSpec changes are active. A directory whose name begins with `.` (a stray `.claude/`, `.cache/`) is not a change and is not listed, nor does a nameless change resolution see it; this differs from `openspec list`, which does not skip them |
 | `interlock tasks` | Whether the wave plan covers every unchecked box (`coverage`), and which ids may be ticked (`tick`) |
 | `interlock run-log` | Whether a finished run's trajectory can actually be replayed (`check`), and what it recorded (`list`, `show`, `query`). `show --format board\|mermaid` draws the run as a handoff graph. `follow [--run <id>]` waits on one run and prints one line when it halts or completes, then exits 0; it prints no quiet line, because the trajectory records only the CLI's steps, and it gives up on a run with no recorded end after the `launch ledger max age (ms)` row of `interlock limits`, exit 1. It only reads, and the halt line is a record that asks for no relaunch |
@@ -90,6 +90,25 @@ Each subcommand replaces a judgement the model used to re-derive in prose on eve
 | `interlock evals` | Whether an eval results file shows a regression (`triage`), whether a case may move from advisory to blocking (`promote`), how often judged graders agreed with human labels (`calibrate`), and a draft case from a recorded run (`capture`). See [14](./14-evals.md) |
 | `interlock report` | Indicators over the three recorded corpora, read from the state home, every value with its denominator. Gates nothing, always exits 0. See [11](./11-the-indicators.md) |
 | `interlock outcomes` · `interlock autonomy` | Record a run's outcome, and per-path outcomes for the earned-autonomy ledger. **Nothing reads either to change what the workflow does**: no autonomy level and no accumulated outcome ever relaxes a gate. They exist so the question can be answered later, from evidence |
+
+**The `journeys` block.** `interlock validate --json` and `interlock drift --json` each carry `journeys`, the same object. A journey is a requirement in the `journeys` capability or a `journeys/<area>` capability whose steps cite living requirements; `shared/JOURNEYS.md` is the format. There is no `interlock journeys` verb.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `checked` | boolean | false when the check did not run |
+| `reason` | string or null | why `checked` is false: `the change is archived`, `the change directory does not exist`, or `the journeys check failed: <message>`; null otherwise |
+| `present` | boolean | a journeys capability exists in the living specs or in this change's delta specs; false whenever `checked` is false |
+| `count` | number | journeys in force |
+| `cites` | number | cites in those journeys that parsed |
+| `uncited` | number | steps in those journeys with no cite |
+| `rows` | array | one entry for each cite whose status is not `ok`, ordered by `file`, then `line` |
+| `touched` | array | `{ capability, journey, edited, steps }`: `edited` is `added`, `modified`, `renamed`, `removed` or null; `steps` is `{ path, step }` for each step with a `modified`, `orphaned` or `renamed` cite. Empty on the drift line |
+| `malformed` | array | `{ file, line, reason }`, with `reason` one of `no separator`, `empty side`, `no step above it`, `outside every path` |
+| `unread` | array | `{ file, reason }` |
+| `lines` | array of strings | what the text output prints for journeys, in order |
+
+When `checked` is false the only line is `JOURNEYS NOT CHECKED: <reason>` (none when the change is archived), so a check that did not run never reads like a repository with no journeys. The line never stops a change.
+
 
 `--json` on any command emits JSON instead of prose. Any `<file>` argument accepts `-` to read that input from stdin.
 

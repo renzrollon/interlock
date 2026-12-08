@@ -7167,3 +7167,80 @@ test('pr review comment: the usage text names review comment and --target', () =
   assert.match(help, /review comment\b/)
   assert.match(usageSection('review:'), /review comment\b|--target\b/)
 })
+
+// --- journeys: where a dangling cite stops a change (change
+// `check-journeys-against-living-requirements`, design §8) ---------------------
+
+/** A repo with a living journey citing orders › Place an order, and a change that removes it. */
+function journeyCiteRepo(prefix, { removeCited = true } = {}) {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  const put = (path, body) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), body)
+  }
+  const req = h => `### Requirement: ${h}\nThe system SHALL hold it.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n`
+  put(
+    'openspec/specs/journeys/spec.md',
+    '### Requirement: Journey — a person orders\nA person SHALL order.\n\n#### Scenario: Main flow\n- **GIVEN** a person\n- **WHEN** the person takes these steps in order\n  1. Places an order.\n     - **Cites:** orders › Place an order\n- **THEN** done\n'
+  )
+  put('openspec/specs/orders/spec.md', req('Place an order') + '\n' + req('Cancel an order'))
+  put('openspec/changes/drop-order/proposal.md', '# Drop order\n\nwhy\n')
+  put('openspec/changes/drop-order/design.md', '# Design\nhow\n')
+  put('openspec/changes/drop-order/tasks.md', '- [ ] 1.1 do it\n')
+  put(
+    'openspec/changes/drop-order/specs/orders/spec.md',
+    `## REMOVED Requirements\n### Requirement: ${removeCited ? 'Place an order' : 'Cancel an order'}\n**Reason**: gone\n`
+  )
+  return root
+}
+
+test('validate exits 1 with a journey cite orphaned entry when a change removes a cited requirement', () => {
+  const root = journeyCiteRepo('sf-cli-journey-validate-')
+  try {
+    const text = run(['validate', 'drop-order', '--root', root])
+    assert.equal(text.code, 1)
+    assert.match(text.stdout + text.stderr, /journey cite orphaned: /)
+
+    const out = runJson(['validate', 'drop-order', '--root', root], 1)
+    assert.equal(out.ready, false)
+    assert.ok(out.problems.some(p => p.startsWith('journey cite orphaned:')), JSON.stringify(out.problems))
+    assert.equal(out.journeys.checked, true)
+    assert.equal(out.journeys.present, true)
+    assert.ok(Array.isArray(out.journeys.lines))
+    assert.ok(out.journeys.rows.some(r => r.status === 'orphaned'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('validate stays ready when the change removes a requirement no journey cites', () => {
+  const root = journeyCiteRepo('sf-cli-journey-clean-', { removeCited: false })
+  try {
+    const out = runJson(['validate', 'drop-order', '--root', root], 0)
+    assert.equal(out.ready, true)
+    assert.equal(out.journeys.checked, true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('drift exits 0 and prints the JOURNEYS section for a fixture with a broken cite', () => {
+  const root = journeyCiteRepo('sf-cli-journey-drift-')
+  try {
+    // Make the cite broken in the living specs: no living spec holds it.
+    writeFileSync(
+      join(root, 'openspec', 'specs', 'orders', 'spec.md'),
+      '### Requirement: Cancel an order\nThe system SHALL hold it.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n'
+    )
+    const r = run(['drift', '--root', root])
+    assert.equal(r.code, 0, 'drift must never block, also with a broken journey cite')
+    assert.match(r.stdout, /JOURNEYS — 1 cite\(s\) the living specs do not hold/)
+    assert.match(r.stdout, /JOURNEY BROKEN: /)
+
+    const out = runJson(['drift', '--root', root], 0)
+    assert.equal(out.journeys.rows[0].status, 'broken')
+    assert.equal(out.hasFindings, true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

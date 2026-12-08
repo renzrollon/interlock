@@ -879,3 +879,26 @@ test('a base whose tasks.md cannot be read blocks as an input not read, never as
   assert.deepEqual(codes(r), ['DEPENDS_INPUT_UNREAD'])
   assert.match(r.blockers[0].message, /alpha\/tasks\.md/)
 })
+
+// --- journeys: a dangling cite blocks artifacts.implementable (change
+// `check-journeys-against-living-requirements`, design §8) -------------------
+
+test('artifacts.implementable blocks with the journey problem when a change orphans a cite', () => {
+  const put = (path, body) => {
+    mkdirSync(dirname(join(tmp, path)), { recursive: true })
+    writeFileSync(join(tmp, path), body)
+  }
+  put(
+    'openspec/specs/journeys/spec.md',
+    '### Requirement: Journey — a person acts\nA person SHALL act.\n\n#### Scenario: Main flow\n- **GIVEN** a person\n- **WHEN** the person takes these steps in order\n  1. Uses a widget.\n     - **Cites:** widget › Widget list\n- **THEN** done\n'
+  )
+  put('openspec/specs/widget/spec.md', '### Requirement: Widget list\nThe system SHALL list.\n\n#### Scenario: One\n- **WHEN** x\n- **THEN** y\n')
+  makeChange({ 'specs/widget/spec.md': '## REMOVED Requirements\n### Requirement: Widget list\n**Reason**: gone\n' })
+  const r = assess()
+  assert.equal(r.ready, false)
+  const check = checkFor(r, 'artifacts.implementable')
+  assert.equal(check.status, 'fail')
+  assert.ok(codes(r).includes('ARTIFACTS_INCOMPLETE'))
+  const blocker = r.blockers.find(b => b.code === 'ARTIFACTS_INCOMPLETE')
+  assert.match(JSON.stringify(blocker), /journey cite orphaned:/)
+})

@@ -43,7 +43,7 @@ In plain language, with the flavour of the failure each one prevents.
 
 | Check | Blocks when |
 |---|---|
-| Artifacts implementable | `proposal.md`, `design.md` or `tasks.md` is missing or empty, or `tasks.md` has no real checkbox tasks |
+| Artifacts implementable | `proposal.md`, `design.md` or `tasks.md` is missing or empty, `tasks.md` has no real checkbox tasks, or a requirement the change writes under `journeys` cites a living requirement that is gone, renamed or malformed |
 | Artifact review | The review found blockers, or no review result was supplied at all |
 | Decision ledger present | There is no `decisions.md`, so nothing proves no human is needed |
 | Decisions need a human | Any `needs_human` row remains |

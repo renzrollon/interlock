@@ -85,7 +85,7 @@ openspec validate                  # schema conformance
 interlock validate <change-name>    # all three artifacts present, non-empty, real checkbox tasks
 ```
 
-`interlock validate` exits non-zero when the change is not implementable. `/interlock:ship` runs it first and refuses to start on a failure, so a red result here is a hard stop either way.
+`interlock validate` exits non-zero when the change is not implementable, which includes a change that writes a journeys requirement citing a living requirement that is gone, renamed or malformed. `/interlock:ship` runs it first and refuses to start on a failure, so a red result here is a hard stop either way.
 
 ## When it looks wrong
 
