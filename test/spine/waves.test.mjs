@@ -4593,3 +4593,62 @@ test('guard: a plan with no failing-test wave is checked after each wave as befo
   assert.deepEqual(skipsOf(state), [])
   assert.equal('redWave' in state, false)
 })
+
+// --- failing names carried between inter-wave checks (judge-checks-from-the-measured-result) ---
+
+const carriedNames = (names, over = {}) => ({ names, complete: true, from: 'check after wave 1', ...over })
+
+function atFirstVerify(groups = [1, 2, 3]) {
+  const start = createRunState(simplePlan(groups))
+  return recordBatchResult(start, allOk(nextStep(start)))
+}
+
+test('recordVerifyResult stores result.failing as state.failingNames on a pass', () => {
+  const failing = carriedNames([])
+  const next = recordVerifyResult(atFirstVerify(), { ok: true, failing })
+  assert.deepEqual(next.failingNames, failing)
+})
+
+test('recordVerifyResult stores result.failing on a fail inside the fix budget', () => {
+  const failing = carriedNames(['parses a date', 'rounds a total'])
+  const next = recordVerifyResult(atFirstVerify(), { ok: false, errors: ['red'], failing })
+  assert.equal(next.verifyFailures, 1)
+  assert.ok(next.verifyFailures <= LIMITS.interWaveFixAttempts)
+  assert.deepEqual(next.failingNames, failing)
+})
+
+test('recordVerifyResult stores result.failing on a fail past the fix budget', () => {
+  let state = atFirstVerify()
+  for (let i = 0; i < LIMITS.interWaveFixAttempts; i++) {
+    state = recordVerifyResult(state, { ok: false, errors: ['red'] })
+  }
+  const failing = carriedNames(['rounds a total'], { complete: false })
+  const next = recordVerifyResult(state, { ok: false, errors: ['red'], failing })
+  assert.equal(next.unresolved.length, 1, 'the budget is spent and the check is recorded unresolved')
+  assert.deepEqual(next.failingNames, failing)
+})
+
+test('a verify result without failing leaves state.failingNames as it was', () => {
+  const failing = carriedNames(['parses a date'])
+  const first = recordVerifyResult(atFirstVerify(), { ok: false, errors: ['red'], failing })
+  assert.equal(nextStep(first).action, 'verify', 'a fix attempt re-runs the check')
+  const again = recordVerifyResult(first, { ok: false, errors: ['still red'] })
+  assert.deepEqual(again.failingNames, failing)
+})
+
+test('a skipped verify result leaves state.failingNames as it was', () => {
+  const failing = carriedNames(['parses a date'])
+  const first = recordVerifyResult(atFirstVerify(), { ok: false, errors: ['red'], failing })
+  assert.equal(nextStep(first).action, 'verify', 'a fix attempt re-runs the check')
+  const skipped = recordVerifyResult(first, { skipped: true, reason: 'no commands detected' })
+  assert.deepEqual(skipped.failingNames, failing)
+})
+
+test('state.failingNames survives advanceWave, so the next wave\'s check can read it', () => {
+  const failing = carriedNames([])
+  const advanced = recordVerifyResult(atFirstVerify(), { ok: true, failing })
+  assert.equal(nextStep(advanced).action, 'run-batch', 'the run has moved on to the next wave')
+  assert.deepEqual(advanced.failingNames, failing)
+  const again = recordVerifyResult(recordBatchResult(advanced, allOk(nextStep(advanced))), { ok: true })
+  assert.deepEqual(again.failingNames, failing, 'a result without failing does not clear it either')
+})

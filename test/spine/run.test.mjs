@@ -15,6 +15,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import {
+  appendFileSync,
   chmodSync,
   cpSync,
   existsSync,
@@ -4100,14 +4101,19 @@ test('the inter-wave budget is charged the checks\' own time when verify exec ti
       verifyStartedAt: new Date(Date.now() - LIMITS.interWaveVerifyBudgetMs * 2).toISOString()
     })
     // What `interlock verify exec` records: a unit run, a re-run after a repair,
-    // and a kind the plan never named.
+    // and a kind the plan never named. Each line carries the planned command
+    // read from the plan file and an `at` after the plan, as the CLI writes it;
+    // a line with neither no longer joins the report.
+    const planned = JSON.parse(readFileSync(join(root, '.claude/ship/vplan-inter-wave.json'), 'utf8'))
+    const command = planned.steps.find(s => s.kind === 'unit').command
+    const at = new Date(Date.parse(planned.plannedAt) + 1000).toISOString()
     file(
       root,
       VERIFY_TIMINGS_PATH,
       [
-        { kind: 'unit', exitCode: 1, durationMs: 1200 },
-        { kind: 'unit', exitCode: 0, durationMs: 800 },
-        { kind: 'e2e', exitCode: 0, durationMs: 50000 }
+        { kind: 'unit', exitCode: 1, durationMs: 1200, command, at },
+        { kind: 'unit', exitCode: 0, durationMs: 800, command, at },
+        { kind: 'e2e', exitCode: 0, durationMs: 50000, command: 'npm run e2e', at }
       ]
         .map(t => JSON.stringify(t))
         .join('\n') + '\n'
@@ -10552,6 +10558,931 @@ test('run start raises no journeys banner when every journey source reads', () =
     const step = run(root, ['run', 'start', '--change', change]).step
     assert.notEqual(step.action, 'halt', step.reason)
     assert.ok(!(step.banners || []).some(b => /^JOURNEYS? /.test(b)), (step.banners || []).join('\n'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- judge-checks-from-the-measured-result ------------------------------------
+//
+// `interlock run judge` holds each reported check to the exit code `interlock
+// verify exec` measured, keeps a run's first unit count as the baseline for its
+// later checks, speaks a weakened suite without halting for it, and carries the
+// failing test names a check judged to the check after it. Every test below
+// drives the run through the CLI and writes each measured line the way `verify
+// exec` does: the planned command read from the plan file, the exit code the
+// command returned, and an `at` after the time the plan was written. Assertions
+// are on banner prefixes, labels, kinds, codes and fields, never whole sentences.
+
+const MEASURED_PREFIXES = {
+  disagrees: 'CHECK RESULT DISAGREES:',
+  notMeasured: 'CHECK NOT MEASURED:',
+  weakened: 'SUITE WEAKENED:',
+  newFailing: 'NEW FAILING TESTS:',
+  notCompared: 'EARLIER CHECK NOT COMPARED:'
+}
+
+const MEASURED_PROFILE = {
+  version: 1,
+  unit: { command: 'npm test', cwd: '.', single_file: 'node --test <path>' }
+}
+const MEASURED_FULL_PROFILE = {
+  ...MEASURED_PROFILE,
+  typecheck: { command: 'npm run typecheck', cwd: '.' },
+  build: { command: 'npm run build', cwd: '.', timeout_ms: 300000 }
+}
+
+const VERDICT_KEYS = [
+  'banners',
+  'build',
+  'context',
+  'coverage',
+  'e2e',
+  'halt',
+  'haltingKinds',
+  'lint',
+  'reason',
+  'signals',
+  'skipped',
+  'typecheck',
+  'unit'
+]
+
+/**
+ * A repo with `groups` waves and the given profile, driven to the first check:
+ * an inter-wave `verify` step when there is a later wave, `verify-final` when
+ * this is the only one.
+ */
+function measuredRun({ groups = [1], profile = MEASURED_PROFILE } = {}) {
+  const { root, change, batch } = verifiableRepo({
+    tasks: THREE_GROUPS.tasks.filter(t => groups.includes(t.group))
+  })
+  file(root, '.claude/testing/profile.json', profile)
+  const step = completeBatch(root, batch)
+  return { root, change, step }
+}
+
+const measuredContext = step => (step.action === 'verify-final' ? 'final' : 'inter-wave')
+
+/** Append one line as `interlock verify exec` writes it, for the plan on disk. */
+function measuredLine(root, context, kind, exitCode, over = {}) {
+  const plan = jsonAt(root, join('.claude', 'ship', `vplan-${context}.json`))
+  const planned = plan.steps.find(s => s.kind === kind)
+  assert.ok(planned, `the plan holds no ${kind} step: ${JSON.stringify(plan.steps.map(s => s.kind))}`)
+  const { offsetMs = 1000, ...rest } = over
+  if (offsetMs < 0) assert.ok(plan.plannedAt, 'the plan file carries plannedAt, so an older line can be older')
+  const base = Date.parse(plan.plannedAt)
+  const at = new Date((Number.isFinite(base) ? base : Date.now()) + offsetMs).toISOString()
+  const line = { kind, exitCode, durationMs: 5, command: planned.command, at, ...rest }
+  mkdirSync(dirname(join(root, VERIFY_TIMINGS_PATH)), { recursive: true })
+  appendFileSync(join(root, VERIFY_TIMINGS_PATH), JSON.stringify(line) + '\n')
+}
+
+const measuredUnit = (over = {}) => ({
+  kind: 'unit',
+  exitCode: 0,
+  total: 3,
+  passed: 3,
+  failed: 0,
+  failures: [],
+  ...over
+})
+
+/**
+ * Report `reports` for `step` and run `run judge`. `lines` are the measured
+ * lines to write first, as `[kind, exitCode, over]`; left out, every report that
+ * ran gets one that agrees with it, so a test names only what differs.
+ */
+function measuredJudge(root, step, reports, lines) {
+  const context = measuredContext(step)
+  const written =
+    lines ??
+    reports
+      .filter(r => r.ran !== false && Number.isInteger(r.exitCode))
+      .map(r => [r.kind, r.exitCode])
+  for (const [kind, exitCode, over] of written) measuredLine(root, context, kind, exitCode, over)
+  return run(root, [...step.then.argv], { results: [{ results: reports }] }).step
+}
+
+const spokenWith = (step, prefix) => (step.banners || []).filter(b => String(b).startsWith(prefix))
+const noMeasuredBanner = step => {
+  for (const prefix of Object.values(MEASURED_PREFIXES)) {
+    assert.deepEqual(spokenWith(step, prefix), [], `${prefix} was raised: ${JSON.stringify(step.banners)}`)
+  }
+}
+
+// --- the plan file ---
+
+test('measured: each plan file carries plannedAt, the time its plan was written', () => {
+  const before = Date.now()
+  const { root, step } = measuredRun({ groups: [1, 2] })
+  try {
+    assert.equal(step.action, 'verify')
+    const interWave = jsonAt(root, '.claude/ship/vplan-inter-wave.json')
+    assert.equal(typeof interWave.plannedAt, 'string', 'the inter-wave plan names when it was written')
+    const at = Date.parse(interWave.plannedAt)
+    assert.ok(Number.isFinite(at) && at >= before - 1000 && at <= Date.now() + 1000, interWave.plannedAt)
+    assert.ok(Array.isArray(interWave.steps) && interWave.steps.length > 0, 'the plan is still the plan')
+    const next = measuredJudge(root, step, [measuredUnit()])
+    const final = completeBatch(root, next)
+    assert.equal(final.action, 'verify-final')
+    assert.equal(typeof jsonAt(root, '.claude/ship/vplan-final.json').plannedAt, 'string')
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- a check is held to the exit code verify exec measured ---
+
+test('measured: a report that agrees with the measured line is judged as it was', () => {
+  const { root, step } = measuredRun()
+  try {
+    assert.equal(step.action, 'verify-final')
+    const after = measuredJudge(root, step, [measuredUnit()])
+    assert.equal(after.action, 'commit')
+    noMeasuredBanner(after)
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.status, 'green')
+    assert.equal(written.unit.exitCode, 0)
+    assert.equal(written.unit.counts.total, 3)
+    assert.deepEqual(
+      Object.keys(written).filter(k => k !== 'runId').sort(),
+      VERDICT_KEYS,
+      'the recorded verdict holds the thirteen top-level keys it held before this change'
+    )
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a reported exit 0 over a measured exit 1 reads red, halts, and names both codes', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [measuredUnit()], [['unit', 1]])
+    assert.equal(after.action, 'halt')
+    assert.notEqual(after.action, 'commit')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.status, 'red')
+    assert.equal(written.unit.exitCode, 1)
+    assert.equal(written.halt, true)
+    const [banner, ...rest] = spokenWith(after, MEASURED_PREFIXES.disagrees)
+    assert.deepEqual(rest, [], 'one banner for the check')
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /final check/)
+    assert.match(banner, /\bunit\b/)
+    assert.match(banner, /\b0\b/, 'the reported code')
+    assert.match(banner, /\b1\b/, 'the measured code')
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.notMeasured), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a measured exit 0 does not clear a reported exit 1 that counts its failed tests', () => {
+  const { root, step } = measuredRun()
+  try {
+    const report = measuredUnit({ exitCode: 1, passed: 1, failed: 2, failures: ['boom one', 'boom two'] })
+    const after = measuredJudge(root, step, [report], [['unit', 0]])
+    assert.equal(after.action, 'halt')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.status, 'red')
+    assert.equal(written.unit.exitCode, 1)
+    assert.equal(written.unit.counts.failed, 2, 'the reported counts are kept')
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.disagrees)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /\bunit\b/)
+    assert.match(banner, /\b0\b/)
+    assert.match(banner, /\b1\b/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a measured exit 0 does not clear a reported exit 1 that counts nothing', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [{ kind: 'unit', exitCode: 1 }], [['unit', 0]])
+    assert.equal(after.action, 'halt', 'the run halts before the commit')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.status, 'red')
+    assert.equal(written.unit.exitCode, 1)
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.disagrees)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /\bunit\b/)
+    assert.match(banner, /\b1\b/, 'the reported code')
+    assert.match(banner, /\b0\b/, 'the measured code')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a measured exit 0 does not clear a failed build, and the run halts', () => {
+  const { root, step } = measuredRun({ profile: MEASURED_FULL_PROFILE })
+  try {
+    assert.ok(jsonAt(root, '.claude/ship/vplan-final.json').steps.some(s => s.kind === 'build'))
+    const after = measuredJudge(
+      root,
+      step,
+      [measuredUnit(), { kind: 'build', exitCode: 2 }, { kind: 'typecheck', exitCode: 0 }],
+      [['unit', 0], ['build', 0], ['typecheck', 0]]
+    )
+    assert.equal(after.action, 'halt')
+    assert.match(after.reason, /build failed \(exit 2\)/)
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.deepEqual(written.build, { ran: true, exitCode: 2, passed: false })
+    const [banner, ...rest] = spokenWith(after, MEASURED_PREFIXES.disagrees)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.deepEqual(rest, [], 'the unit and the type check agreed, so they are not named')
+    assert.match(banner, /\bbuild\b/)
+    assert.match(banner, /\b2\b/)
+    assert.match(banner, /\b0\b/)
+    assert.doesNotMatch(banner, /\bunit\b/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: two failing codes that differ read red with the measured code, and both are named', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [{ kind: 'unit', exitCode: 1 }], [['unit', 2]])
+    assert.equal(after.action, 'halt')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.status, 'red')
+    assert.equal(written.unit.exitCode, 2)
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.disagrees)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /\b1\b/)
+    assert.match(banner, /\b2\b/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: the last line of a check that was run again decides', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [measuredUnit()], [['unit', 1], ['unit', 0]])
+    assert.equal(after.action, 'commit')
+    assert.equal(jsonAt(root, VERIFY_FINAL_JSON).unit.status, 'green')
+    noMeasuredBanner(after)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a line for another command is not the check\'s and is named with its code', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [measuredUnit()], [['unit', 0, { command: 'true' }]])
+    assert.equal(after.action, 'commit', 'handled as a result with no measured line: its reported code stands')
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.disagrees), [])
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.notMeasured)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /final check/)
+    assert.match(banner, /\bunit\b/)
+    assert.match(banner, /\btrue\b/, 'the other command')
+    assert.match(banner, /\b0\b/, 'and its exit code')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a line older than the check\'s plan is not joined', () => {
+  const { root, step } = measuredRun()
+  try {
+    // Were it joined, its exit 1 would turn the reported pass red.
+    const after = measuredJudge(root, step, [measuredUnit()], [['unit', 1, { offsetMs: -60000 }]])
+    assert.equal(after.action, 'commit')
+    assert.equal(jsonAt(root, VERIFY_FINAL_JSON).unit.status, 'green')
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.disagrees), [])
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.notMeasured)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /\bunit\b/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a line with no command is not joined, and a line with no at is', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [measuredUnit()], [['unit', 1, { command: undefined }]])
+    assert.equal(after.action, 'commit', 'a line with no command is not this check\'s')
+    assert.ok(spokenWith(after, MEASURED_PREFIXES.notMeasured).length === 1, JSON.stringify(after.banners))
+  } finally {
+    cleanup(root)
+  }
+  const second = measuredRun()
+  try {
+    const after = measuredJudge(second.root, second.step, [measuredUnit()], [['unit', 1, { at: undefined }]])
+    assert.equal(after.action, 'halt', 'a line with no at is joined on its command alone')
+    assert.equal(jsonAt(second.root, VERIFY_FINAL_JSON).unit.exitCode, 1)
+    assert.equal(spokenWith(after, MEASURED_PREFIXES.disagrees).length, 1)
+  } finally {
+    cleanup(second.root)
+  }
+})
+
+// --- a report that a check did not run keeps its reason ---
+
+test('measured: a report that the type check did not run, over a measured 0, is not run and not passed', () => {
+  const { root, step } = measuredRun({ profile: MEASURED_FULL_PROFILE })
+  try {
+    const after = measuredJudge(
+      root,
+      step,
+      [
+        measuredUnit(),
+        { kind: 'build', exitCode: 0 },
+        { kind: 'typecheck', exitCode: 127, ran: false, reason: 'tsc: command not found' }
+      ],
+      [['unit', 0], ['build', 0], ['typecheck', 0]]
+    )
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.typecheck.ran, false)
+    assert.equal(written.typecheck.passed, false)
+    const [banner, ...rest] = spokenWith(after, MEASURED_PREFIXES.disagrees)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.deepEqual(rest, [])
+    assert.match(banner, /\btypecheck\b/)
+    assert.match(banner, /did not run/)
+    assert.match(banner, /\b0\b/, 'the measured code')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a report that the suite did not run, over a measured 127, keeps its reason and raises no disagreement', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(
+      root,
+      step,
+      [{ kind: 'unit', exitCode: 127, ran: false, reason: 'npm: command not found' }],
+      [['unit', 127]]
+    )
+    assert.equal(after.action, 'halt')
+    assert.match(after.reason, /npm: command not found/)
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.ran, false)
+    assert.equal(written.unit.status, 'error')
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.disagrees), [])
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.notMeasured), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- a reported check with no measured line is named, and its code stands ---
+
+test('measured: a final check whose suite ran outside the wrapper is named, judged on its reported code, and does not stop', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [measuredUnit()], [])
+    assert.equal(after.action, 'commit', 'the run goes on to its next step')
+    assert.equal(jsonAt(root, VERIFY_FINAL_JSON).unit.status, 'green')
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.notMeasured)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /final check/)
+    assert.match(banner, /\bunit\b/)
+    assert.match(banner, /absent/, 'the reason: the record is absent')
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.disagrees), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: an inter-wave check with no measured line is named and does not stop the run', () => {
+  const { root, step } = measuredRun({ groups: [1, 2] })
+  try {
+    assert.equal(step.action, 'verify')
+    const after = measuredJudge(root, step, [measuredUnit()], [])
+    assert.equal(after.action, 'run-batch', 'the next wave is named')
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.notMeasured)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /wave 1/)
+    assert.match(banner, /\bunit\b/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: one kind measured and one not names only the one that was not', () => {
+  const { root, step } = measuredRun({ profile: MEASURED_FULL_PROFILE })
+  try {
+    const after = measuredJudge(
+      root,
+      step,
+      [measuredUnit(), { kind: 'typecheck', exitCode: 0 }, { kind: 'build', exitCode: 0 }],
+      [['typecheck', 0]]
+    )
+    const [banner, ...rest] = spokenWith(after, MEASURED_PREFIXES.notMeasured)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.deepEqual(rest, [], 'one banner for the check')
+    assert.match(banner, /\bunit\b/)
+    assert.doesNotMatch(banner, /\btypecheck\b/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a planned check nobody reported still halts the final check, and names nothing as unmeasured', () => {
+  const { root, step } = measuredRun({ profile: MEASURED_FULL_PROFILE })
+  try {
+    const after = measuredJudge(root, step, [{ kind: 'build', exitCode: 0 }, { kind: 'typecheck', exitCode: 0 }], [
+      ['unit', 0],
+      ['build', 0],
+      ['typecheck', 0]
+    ])
+    assert.equal(after.action, 'halt')
+    assert.match(after.reason, /verification reported no result for unit/)
+    noMeasuredBanner(after)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a verification the run skipped raises neither banner', () => {
+  const { root, change } = repo()
+  try {
+    const verified = toTail(root, change, [])
+    assert.equal(verified.action, 'verify-final')
+    assert.equal(verified.skipped, true)
+    const after = run(root, [...verified.then.argv]).step
+    assert.ok(spokenWith(after, 'VERIFICATION SKIPPED').length > 0, JSON.stringify(after.banners))
+    noMeasuredBanner(after)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a partial report between waves is skipped and raises neither banner', () => {
+  const { root, step } = measuredRun({ groups: [1, 2], profile: MEASURED_FULL_PROFILE })
+  try {
+    assert.equal(step.action, 'verify')
+    const plan = jsonAt(root, '.claude/ship/vplan-inter-wave.json')
+    assert.deepEqual(plan.steps.map(s => s.kind).sort(), ['typecheck', 'unit'])
+    const after = measuredJudge(root, step, [{ kind: 'typecheck', exitCode: 0 }], [['typecheck', 0], ['unit', 0]])
+    assert.equal(after.action, 'run-batch')
+    assert.equal(spokenWith(after, 'VERIFICATION SKIPPED').length, 1, JSON.stringify(after.banners))
+    noMeasuredBanner(after)
+    assert.equal(stateOf(root).skippedVerifications.length, 1)
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- the baseline: a run's first unit count ---
+
+test('measured: the second check is judged against the first check\'s count, and the baseline stays', () => {
+  const { root, step } = measuredRun({ groups: [1, 2] })
+  try {
+    const second = measuredJudge(root, step, [measuredUnit({ total: 40, passed: 40 })])
+    assert.equal(second.action, 'run-batch')
+    assert.deepEqual(manifestOf(root).verifyBaseline, { total: 40, skipped: null, from: 'check after wave 1' })
+
+    const final = completeBatch(root, second)
+    assert.equal(final.action, 'verify-final')
+    const after = measuredJudge(root, final, [measuredUnit({ total: 42, passed: 42 })])
+    assert.equal(after.action, 'commit')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.weakenedCheck, 'ok')
+    assert.equal(written.unit.weakened, null)
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.weakened), [])
+    assert.equal(manifestOf(root).verifyBaseline.total, 40, 'the baseline is written once')
+    assert.equal(manifestOf(root).verifyBaseline.from, 'check after wave 1')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a run with one check has no baseline, and its weakened-suite check says so as before', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [measuredUnit()])
+    assert.equal(after.action, 'commit')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.weakenedCheck, 'unavailable')
+    assert.ok(
+      written.signals.some(s => /no baseline counts were supplied/.test(s.message)),
+      'the information line is the one this verdict always carried'
+    )
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.notCompared), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a red first check still supplies the baseline and names its check', () => {
+  const { root, step } = measuredRun({ groups: [1, 2] })
+  try {
+    const retry = measuredJudge(root, step, [
+      measuredUnit({ exitCode: 1, total: 40, passed: 37, failed: 3, failures: ['a', 'b', 'c'] })
+    ])
+    assert.equal(retry.action, 'verify')
+    assert.deepEqual(manifestOf(root).verifyBaseline, { total: 40, skipped: null, from: 'check after wave 1' })
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a result with no total supplies no baseline, and the next one that has a total does', () => {
+  const { root, step } = measuredRun({ groups: [1, 2] })
+  try {
+    const second = measuredJudge(root, step, [{ kind: 'unit', exitCode: 0 }])
+    assert.equal(manifestOf(root).verifyBaseline ?? null, null, 'a unit result with no total supplies none')
+    const final = completeBatch(root, second)
+    const after = measuredJudge(root, final, [measuredUnit({ total: 40, passed: 40 })])
+    assert.equal(after.action, 'commit')
+    assert.equal(jsonAt(root, VERIFY_FINAL_JSON).unit.weakenedCheck, 'unavailable', 'judged with no baseline')
+    assert.deepEqual(manifestOf(root).verifyBaseline, { total: 40, skipped: null, from: 'final check' })
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.notCompared), [], 'no baseline, nothing was owed')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a run started again takes its own baseline and is not judged against the old one', () => {
+  const { root, change, step } = measuredRun({ groups: [1, 2] })
+  try {
+    measuredJudge(root, step, [measuredUnit({ total: 40, passed: 40 })])
+    assert.equal(manifestOf(root).verifyBaseline.total, 40)
+
+    // The plan the first run classified is still on disk, so the new run goes
+    // straight to the batch that run had left: a new manifest, and its own first
+    // check, which is the final one.
+    const restarted = run(root, ['run', 'start', '--change', change, '--mode', 'waves']).step
+    assert.equal(restarted.action, 'run-batch')
+    assert.equal(manifestOf(root).verifyBaseline ?? null, null, 'a new manifest holds no baseline')
+    const check = completeBatch(root, restarted)
+    assert.equal(check.action, 'verify-final')
+    const after = measuredJudge(root, check, [measuredUnit({ total: 36, passed: 36 })])
+    assert.equal(after.action, 'commit')
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.weakened), [])
+    assert.equal(jsonAt(root, VERIFY_FINAL_JSON).unit.weakenedCheck, 'unavailable', 'judged with no baseline')
+    assert.deepEqual(manifestOf(root).verifyBaseline, { total: 36, skipped: null, from: 'final check' })
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- a weakened suite is spoken, and does not halt by itself ---
+
+/** A two-wave run whose first check reported `first`, driven to the final check. */
+function measuredToFinal(first = measuredUnit({ total: 40, passed: 40 }), over = {}) {
+  const { root, step } = measuredRun({ groups: [1, 2], ...over })
+  const next = measuredJudge(root, step, [first])
+  const final = completeBatch(root, next)
+  assert.equal(final.action, 'verify-final')
+  return { root, final }
+}
+
+test('measured: a count that fell on a green suite is named and does not halt', () => {
+  const { root, final } = measuredToFinal()
+  try {
+    const after = measuredJudge(root, final, [measuredUnit({ total: 38, passed: 38 })])
+    assert.equal(after.action, 'commit', 'the run does not halt for it')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.status, 'green')
+    assert.equal(written.unit.exitCode, 0)
+    assert.equal(written.unit.weakened.signal, 'total-decreased')
+    assert.equal(written.unit.weakenedCheck, 'ok')
+    assert.equal(written.halt, false)
+    assert.ok(!written.signals.some(s => s.level === 'halt'), 'no signal at level halt')
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.weakened)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /final check/)
+    assert.match(banner, /\b40\b/)
+    assert.match(banner, /\b38\b/)
+    assert.match(banner, /check after wave 1/, 'the check the 40 came from')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: the standalone judge still halts on a weakened suite', async () => {
+  const verifyModule = await import('../../lib/verify.mjs')
+  const result = { kind: 'unit', exitCode: 0, total: 38, passed: 38, failed: 0 }
+  const judged = verifyModule.judgeUnitResult(result, { baseline: { total: 40 } })
+  assert.equal(judged.status, 'weakened')
+  assert.equal(judged.halt, true)
+})
+
+test('measured: a count that fell on a red suite reads red, halts for the red suite, and is still named', () => {
+  const { root, final } = measuredToFinal()
+  try {
+    const after = measuredJudge(root, final, [
+      measuredUnit({ exitCode: 1, total: 38, passed: 37, failed: 1, failures: ['rounds a total'] })
+    ])
+    assert.equal(after.action, 'halt')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.status, 'red')
+    assert.match(after.reason, /1 failing|rounds a total|red|failed/i)
+    assert.equal(spokenWith(after, MEASURED_PREFIXES.weakened).length, 1, JSON.stringify(after.banners))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a count that rose says nothing', () => {
+  const { root, final } = measuredToFinal()
+  try {
+    const after = measuredJudge(root, final, [measuredUnit({ total: 45, passed: 45 })])
+    assert.equal(after.action, 'commit')
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.weakened), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a skipped count that rose on an unchanged total is spoken', () => {
+  const { root, final } = measuredToFinal(measuredUnit({ total: 40, passed: 40, skipped: 0 }))
+  try {
+    assert.deepEqual(manifestOf(root).verifyBaseline, { total: 40, skipped: 0, from: 'check after wave 1' })
+    const after = measuredJudge(root, final, [measuredUnit({ total: 40, passed: 37, skipped: 3 })])
+    assert.equal(after.action, 'commit')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.status, 'green')
+    assert.equal(written.unit.weakened.signal, 'skipped-increased')
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.weakened)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /\b0\b/)
+    assert.match(banner, /\b3\b/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a later judge process reads the baseline off the manifest and judges against it', () => {
+  const { root, step } = measuredRun()
+  try {
+    file(root, '.claude/ship/run.json', {
+      ...manifestOf(root),
+      verifyBaseline: { total: 40, skipped: null, from: 'check after wave 2' }
+    })
+    const after = measuredJudge(root, step, [measuredUnit({ total: 38, passed: 38 })])
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.weakened)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /check after wave 2/)
+    assert.equal(manifestOf(root).verifyBaseline.from, 'check after wave 2', 'the baseline is never replaced')
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- a check that could not be compared with the baseline says so ---
+
+test('measured: a later check that reports no count says it could not be compared', () => {
+  const { root, final } = measuredToFinal()
+  try {
+    const after = measuredJudge(root, final, [{ kind: 'unit', exitCode: 0 }])
+    assert.equal(after.action, 'commit')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.weakenedCheck, 'unavailable')
+    assert.ok(
+      written.signals.some(s => s.kind === 'unit' && /reported no count/.test(s.message)),
+      JSON.stringify(written.signals)
+    )
+    assert.ok(
+      !written.signals.some(s => /no baseline counts were supplied/.test(s.message)),
+      'a baseline was supplied'
+    )
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.notCompared)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /final check/)
+    assert.match(banner, /count/)
+    assert.match(banner, /check after wave 1/, 'the check the 40 came from')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a run whose only check reports no total raises no could-not-compare banner', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [{ kind: 'unit', exitCode: 0 }])
+    assert.equal(after.action, 'commit')
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.notCompared), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- the wave state carries the failing names ---
+
+/** Three waves, driven to the first inter-wave check. */
+const measuredThreeWaves = () => measuredRun({ groups: [1, 2, 3] })
+
+test('measured: a red inter-wave check records the names it reported, complete, and names its check', () => {
+  const { root, step } = measuredThreeWaves()
+  try {
+    const retry = measuredJudge(root, step, [
+      measuredUnit({ exitCode: 1, passed: 1, failed: 2, failures: ['parses a date', 'rounds a total'] })
+    ])
+    assert.equal(retry.action, 'verify')
+    assert.deepEqual(stateOf(root).failingNames, {
+      names: ['parses a date', 'rounds a total'],
+      complete: true,
+      from: 'check after wave 1'
+    })
+    assert.deepEqual(spokenWith(retry, MEASURED_PREFIXES.newFailing), [], 'no earlier list to compare with')
+    assert.deepEqual(spokenWith(retry, MEASURED_PREFIXES.notCompared), [], 'a first check owes nothing')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a green inter-wave check empties the record and marks it complete', () => {
+  const { root, step } = measuredThreeWaves()
+  try {
+    const retry = measuredJudge(root, step, [
+      measuredUnit({ exitCode: 1, passed: 1, failed: 2, failures: ['parses a date', 'rounds a total'] })
+    ])
+    measuredJudge(root, retry, [measuredUnit()])
+    assert.deepEqual(stateOf(root).failingNames, {
+      names: [],
+      complete: true,
+      from: 'check after wave 1, fix attempt 1'
+    })
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a check names a test that fails now and was not on the complete earlier list', () => {
+  const { root, step } = measuredThreeWaves()
+  try {
+    const retry = measuredJudge(root, step, [
+      measuredUnit({ exitCode: 1, passed: 2, failed: 1, failures: ['parses a date'] })
+    ])
+    const again = measuredJudge(root, retry, [
+      measuredUnit({ exitCode: 1, passed: 1, failed: 2, failures: ['parses a date', 'rounds a total'] })
+    ])
+    const [banner] = spokenWith(again, MEASURED_PREFIXES.newFailing)
+    assert.ok(banner, JSON.stringify(again.banners))
+    assert.match(banner, /rounds a total/)
+    assert.doesNotMatch(banner, /parses a date/)
+    assert.match(banner, /fix attempt 1/, 'the check that judged it')
+    assert.match(banner, /check after wave 1/, 'the check the earlier list came from')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: the same failures as before, or with another duration, say nothing', () => {
+  const { root, step } = measuredThreeWaves()
+  try {
+    const retry = measuredJudge(root, step, [
+      measuredUnit({ exitCode: 1, passed: 1, failed: 2, failures: ['✖ parses a date (12.5ms)', 'rounds a total'] })
+    ])
+    const again = measuredJudge(root, retry, [
+      measuredUnit({ exitCode: 1, passed: 1, failed: 2, failures: ['rounds a total', '✖ parses a date (13.1ms)'] })
+    ])
+    assert.deepEqual(spokenWith(again, MEASURED_PREFIXES.newFailing), [])
+    assert.deepEqual(spokenWith(again, MEASURED_PREFIXES.notCompared), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: an earlier list that is not complete is not compared, and the check says so', () => {
+  const { root, step } = measuredThreeWaves()
+  try {
+    // A crashed suite: exit 1, no failed count, one failure line.
+    const retry = measuredJudge(root, step, [{ kind: 'unit', exitCode: 1, failures: ['parses a date'] }])
+    const recorded = stateOf(root).failingNames
+    assert.deepEqual(recorded.names, ['parses a date'])
+    assert.equal(recorded.complete, false)
+    const again = measuredJudge(root, retry, [
+      measuredUnit({ exitCode: 1, passed: 2, failed: 1, failures: ['rounds a total'] })
+    ])
+    assert.deepEqual(spokenWith(again, MEASURED_PREFIXES.newFailing), [])
+    const [banner] = spokenWith(again, MEASURED_PREFIXES.notCompared)
+    assert.ok(banner, JSON.stringify(again.banners))
+    assert.match(banner, /rounds a total/)
+    assert.match(banner, /not complete/)
+    assert.match(banner, /check after wave 1/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a result that counts more failures than it names records the names it has, not complete', () => {
+  const { root, step } = measuredThreeWaves()
+  try {
+    measuredJudge(root, step, [
+      measuredUnit({ exitCode: 1, passed: 0, failed: 5, failures: ['parses a date', 'rounds a total'] })
+    ])
+    const recorded = stateOf(root).failingNames
+    assert.deepEqual(recorded.names, ['parses a date', 'rounds a total'])
+    assert.equal(recorded.complete, false)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: names beyond the published number are cut, and the list is marked not complete', () => {
+  const { root, step } = measuredThreeWaves()
+  try {
+    const cap = limitsModule.LIMITS.carriedFailingNames
+    assert.ok(Number.isInteger(cap) && cap > 0, 'the cap is published')
+    const names = Array.from({ length: cap + 5 }, (_, i) => `test number ${i}`)
+    measuredJudge(root, step, [
+      measuredUnit({ exitCode: 1, passed: 0, failed: names.length, failures: names })
+    ])
+    const recorded = stateOf(root).failingNames
+    assert.equal(recorded.names.length, cap)
+    assert.equal(recorded.complete, false)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: the final check reads the recorded list and does not write the wave state', () => {
+  const { root, step } = measuredRun({ groups: [1, 2] })
+  try {
+    const next = measuredJudge(root, step, [measuredUnit()])
+    const final = completeBatch(root, next)
+    assert.equal(final.action, 'verify-final')
+    assert.deepEqual(stateOf(root).failingNames, { names: [], complete: true, from: 'check after wave 1' })
+    const before = readFileSync(join(root, '.claude/ship/state.json'), 'utf8')
+    const after = measuredJudge(root, final, [
+      measuredUnit({ exitCode: 1, passed: 2, failed: 1, failures: ['rounds a total'] })
+    ])
+    assert.equal(after.action, 'halt')
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.newFailing)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /rounds a total/)
+    assert.match(banner, /final check/)
+    assert.equal(readFileSync(join(root, '.claude/ship/state.json'), 'utf8'), before, 'the final check wrote nothing')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: more new failing names than the failing row prints are cut, and the rest are counted', () => {
+  const { root, step } = measuredRun({ groups: [1, 2] })
+  try {
+    const next = measuredJudge(root, step, [measuredUnit()])
+    const final = completeBatch(root, next)
+    const shown = LIMITS.haltFailingTests
+    const names = Array.from({ length: shown + 3 }, (_, i) => `case-${i}`)
+    const after = measuredJudge(root, final, [
+      measuredUnit({ exitCode: 1, passed: 0, failed: names.length, failures: names })
+    ])
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.newFailing)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.equal((banner.match(/case-\d+/g) || []).length, shown, 'as many names as the row prints')
+    assert.match(banner, /\b3\b/, 'and a count of the rest')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a final check whose wave state cannot be read says it could not compare, and halts as the red suite alone does', () => {
+  const { root, step } = measuredRun({ groups: [1, 2] })
+  try {
+    const next = measuredJudge(root, step, [measuredUnit()])
+    const final = completeBatch(root, next)
+    assert.equal(final.action, 'verify-final')
+    // A directory where the file should be: it exists and cannot be read.
+    rmSync(join(root, '.claude/ship/state.json'))
+    mkdirSync(join(root, '.claude/ship/state.json'))
+    const after = measuredJudge(root, final, [
+      measuredUnit({ exitCode: 1, passed: 2, failed: 1, failures: ['rounds a total'] })
+    ])
+    assert.equal(after.action, 'halt')
+    assert.match(after.reason, /rounds a total|failing|red/i, 'the halt is the red suite\'s')
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.newFailing), [])
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.notCompared)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /rounds a total/)
+    assert.match(banner, /wave state/)
+    assert.equal(jsonAt(root, VERIFY_FINAL_JSON).unit.status, 'red')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a skipped inter-wave check leaves the recorded list as it was', () => {
+  const { root, step } = measuredRun({ groups: [1, 2, 3], profile: MEASURED_FULL_PROFILE })
+  try {
+    const retry = measuredJudge(
+      root,
+      step,
+      [
+        measuredUnit({ exitCode: 1, passed: 1, failed: 2, failures: ['parses a date', 'rounds a total'] }),
+        { kind: 'typecheck', exitCode: 0 }
+      ]
+    )
+    assert.equal(retry.action, 'verify')
+    const before = stateOf(root).failingNames
+    assert.equal(before.names.length, 2)
+    // The retry's report holds only the type check: the check is skipped.
+    const skipped = measuredJudge(root, retry, [{ kind: 'typecheck', exitCode: 0 }], [])
+    assert.equal(spokenWith(skipped, 'VERIFICATION SKIPPED').length, 1, JSON.stringify(skipped.banners))
+    assert.deepEqual(stateOf(root).failingNames, before)
   } finally {
     cleanup(root)
   }

@@ -11,6 +11,8 @@ this project adheres to Semantic Versioning 2.0.0.
 
 - `interlock run-log criteria [--run <id>] [--change <name>] [--json]` walks the recorded ship runs and prints, for each criterion, how many runs passed, failed and were unobserved out of the runs it applies to, and how many it does not apply to. It checks the outcome eval's three process criteria and three new run-contract criteria: every wave action is answered by a `wave-state` exit, a committed run last judged its verification as passing, and a run's close agrees with its receipt. It needs no model, writes nothing, exits 0 whatever it counts, and reads at most the report's trajectory scan cap. `docs/07-cli-and-configuration.md` documents it.
 
+- A ship run's judge now takes a check's result from what `interlock verify exec` measured, not from what the verify agent reported: a measured failure turns a reported pass red, and the five new banners `CHECK RESULT DISAGREES`, `CHECK NOT MEASURED`, `SUITE WEAKENED`, `NEW FAILING TESTS` and `EARLIER CHECK NOT COMPARED` say when a report and a measurement differ, a check was not measured, the suite shrank, or a test newly fails. `docs/04-when-it-stops.md` documents each.
+
 ### Changed
 
 - The outcome eval's process walker moved to `lib/run-criteria.mjs`, which ships in the package. `evals/ship/trajectory.mjs` re-exports the same five names, so the eval and the new verb decide the process criteria with one function.

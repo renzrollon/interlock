@@ -21,7 +21,7 @@
 // exists before the planner has run, so a repository seeded with the real file
 // would start every run with no classification at all.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 /** Write a file relative to the agent's own working directory (its lane worktree). */
@@ -55,6 +55,72 @@ function plannerAnswer() {
   }
   write('.claude/ship/classified.json', seed)
   return { ok: true, taskCount: Array.isArray(seed.tasks) ? seed.tasks.length : 0 }
+}
+
+/**
+ * The record `interlock verify exec` appends to, relative to the repository.
+ * A copy of `VERIFY_TIMINGS_PATH` in `lib/run.mjs`, because a fake host's agent
+ * process should not load the run program to answer one briefing;
+ * `test/workflows.test.mjs` pins the two equal.
+ */
+export const VERIFY_TIMINGS_PATH = join('.claude', 'ship', 'verify-timings.jsonl')
+
+/**
+ * Write the measured lines a briefed verify agent leaves behind.
+ *
+ * The briefing tells the agent to run every planned command through
+ * `interlock verify exec`, which appends `{ kind, exitCode, durationMs, command,
+ * at }` once the command returns, and `run judge` holds the report to that line
+ * (a report with none reads CHECK NOT MEASURED). So a fixture standing for an
+ * agent that followed its briefing writes, for each result it reports as run,
+ * the line the wrapper would have written: the kind, the planned command read
+ * from the newest plan file (`vplan-<context>.json`), the reported exit code,
+ * and an `at` after the plan. A kind the plan does not hold, or a result that
+ * did not run, writes nothing, as the wrapper would. No readable plan is said
+ * on stderr, never skipped silently.
+ *
+ * @param {string} root the repository the run's `.claude/ship/` lives in
+ * @param {unknown} results the results the agent reports
+ * @param {string} [timingsPath] the record, relative to `root`
+ * @returns {number} the lines written
+ */
+export function writeMeasured(root, results, timingsPath = VERIFY_TIMINGS_PATH) {
+  const dir = join(root, '.claude', 'ship')
+  let plan = null
+  let names = []
+  try {
+    names = readdirSync(dir).filter(name => /^vplan-[\w-]+\.json$/.test(name))
+  } catch {
+    names = []
+  }
+  for (const name of names) {
+    try {
+      const read = JSON.parse(readFileSync(join(dir, name), 'utf8'))
+      if (!plan || String(read.plannedAt || '') > String(plan.plannedAt || '')) plan = read
+    } catch {
+      // An unreadable plan is not this check's; the newest readable one is.
+    }
+  }
+  if (!plan) {
+    process.stderr.write(`fixture verify: no readable plan under ${dir} — wrote no measured line\n`)
+    return 0
+  }
+  const steps = Array.isArray(plan.steps) ? plan.steps : []
+  let lines = ''
+  let count = 0
+  for (const r of Array.isArray(results) ? results : []) {
+    if (!r || r.ran === false || !Number.isInteger(r.exitCode)) continue
+    const step = steps.find(s => s && s.kind === r.kind && typeof s.command === 'string')
+    if (!step) continue
+    const at = new Date().toISOString()
+    lines += JSON.stringify({ kind: r.kind, exitCode: r.exitCode, durationMs: 1, command: step.command, at }) + '\n'
+    count++
+  }
+  if (!count) return 0
+  const dest = join(root, timingsPath)
+  mkdirSync(dirname(dest), { recursive: true })
+  appendFileSync(dest, lines)
+  return count
 }
 
 /** The answer file a review or skeptic briefing names, or null when it names none. */
@@ -167,13 +233,19 @@ export function shipAnswer(text, { writePath = 'README.md', perLane = false, sch
   if (requires('results')) {
     // A test that needs a fix attempt names a marker file: the first verify
     // answer that finds it absent creates it and reports a red unit suite, so
-    // the run emits a fix attempt; every later answer is green.
+    // the run emits a fix attempt; every later answer is green. Both answers
+    // stand for an agent that ran the suite through `interlock verify exec`, so
+    // each leaves the measured line its report is held to.
+    const measured = body => {
+      writeMeasured(process.cwd(), body.results)
+      return body
+    }
     const redOnce = process.env.INTERLOCK_FIXTURE_RED_VERIFY_ONCE
     if (redOnce && !existsSync(redOnce)) {
       writeFileSync(redOnce, 'red\n')
-      return { results: [{ kind: 'unit', exitCode: 1, total: 1, passed: 0, failed: 1, failures: ['fixture red'] }] }
+      return measured({ results: [{ kind: 'unit', exitCode: 1, total: 1, passed: 0, failed: 1, failures: ['fixture red'] }] })
     }
-    return { results: [{ kind: 'unit', exitCode: 0, total: 1, passed: 1, failed: 0 }] }
+    return measured({ results: [{ kind: 'unit', exitCode: 0, total: 1, passed: 1, failed: 0 }] })
   }
   if (requires('revised')) return { revised: false }
 

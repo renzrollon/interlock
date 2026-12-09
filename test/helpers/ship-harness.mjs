@@ -38,6 +38,8 @@ import { basename, join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findingId } from '../../lib/findings.mjs'
 import { INTERLOCK_BIN, runCli as hostRunCli } from '../../lib/host.mjs'
+import { VERIFY_TIMINGS_PATH } from '../../lib/run.mjs'
+import { writeMeasured } from '../fixtures/hosts/ship-answers.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SHIP = join(ROOT, 'workflows', 'ship.js')
@@ -342,6 +344,24 @@ export function reviewResponders(shape) {
   }
 }
 
+/**
+ * A verify responder for an agent that followed its briefing: before it hands
+ * back `body`, it appends to `VERIFY_TIMINGS_PATH` the line `interlock verify
+ * exec` would have written for each result it reports as run, with the planned
+ * command read from the plan file (`writeMeasured`). `run judge` holds the
+ * report to that line, so a fixture without it reads CHECK NOT MEASURED; only a
+ * test whose subject is an agent that skipped the wrapper should answer with a
+ * bare object instead.
+ *
+ * @param {object} body the result the agent reports
+ */
+export function measuredVerify(body) {
+  return (label, n, ctx) => {
+    writeMeasured(ctx.root, body && body.results, VERIFY_TIMINGS_PATH)
+    return body
+  }
+}
+
 /** A handoff packet the wave state machine would accept. */
 export function handoffFor(id) {
   return {
@@ -529,7 +549,7 @@ export function defaultResponses() {
     validate: { hasGraph: true, hasTestProfile: true },
     'plan-waves': { ok: true, taskCount: 1 },
     '1.1': { id: '1.1', ok: true, handoff: handoffFor('1.1'), filesChanged: ['lib/a.mjs'] },
-    verify: { results: [{ kind: 'unit', exitCode: 0, total: 1, passed: 1, failed: 0 }] },
+    verify: measuredVerify({ results: [{ kind: 'unit', exitCode: 0, total: 1, passed: 1, failed: 0 }] }),
     // Two findings raised, one refuted by both skeptics with a citation in the
     // diff, one warning surviving — computed by the CLI from these files, not
     // asserted by the agent. The review is a fan-out: each `review-<dimension>`

@@ -1148,3 +1148,24 @@ test('the spec batch caps are positive integers in LIMITS, printed by interlock 
   const payload = JSON.parse(run.stdout)
   for (const cap of Object.keys(rows)) assert.equal(payload.limits[cap], LIMITS[cap], `limits --json does not carry ${cap}`)
 })
+
+test('the carried failing-name cap is a positive integer, printed by interlock limits, and emitted by --json', () => {
+  assert.ok(Number.isInteger(LIMITS.carriedFailingNames), 'LIMITS.carriedFailingNames must be an integer')
+  assert.ok(LIMITS.carriedFailingNames > 0)
+  assert.ok(
+    LIMITS.carriedFailingNames > LIMITS.haltFailingTests,
+    'the carried list is longer than the `failing:` row, or carrying it would be pointless'
+  )
+  assert.match(
+    formatLimits(),
+    new RegExp(`^\\s+(?=.*carried)(?=.*failing).*\\s${LIMITS.carriedFailingNames}\\s*$`, 'mi'),
+    'interlock limits does not print a row for the carried failing names carrying the cap'
+  )
+  const run = spawnSync(process.execPath, [join(ROOT, 'cli', 'interlock'), 'limits', '--json'], {
+    cwd: ROOT,
+    encoding: 'utf8'
+  })
+  assert.equal(run.status, 0, `interlock limits --json exited ${run.status}: ${run.stderr}`)
+  const payload = JSON.parse(run.stdout)
+  assert.equal(payload.limits.carriedFailingNames, LIMITS.carriedFailingNames)
+})

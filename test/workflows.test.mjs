@@ -23,7 +23,8 @@ import { assembleDimensionPrompt } from '../lib/prompts/review-dimension.mjs'
 import { laneTitle } from '../lib/lane.mjs'
 import { SHIP_BANNER_PREFIXES } from '../lib/depends.mjs'
 import { CHATGPT_PLAN_BANNER, LOGIN_NOT_INSPECTED_BANNER } from '../lib/host/codex.mjs'
-import { FIXTURE_CLASSIFIED_PATH } from './fixtures/hosts/ship-answers.mjs'
+import { FIXTURE_CLASSIFIED_PATH, VERIFY_TIMINGS_PATH as FIXTURE_TIMINGS_PATH } from './fixtures/hosts/ship-answers.mjs'
+import { VERIFY_TIMINGS_PATH as VERIFY_TIMINGS_PATH_RUN } from '../lib/run.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const WORKFLOWS_DIR = join(ROOT, 'workflows')
@@ -329,7 +330,8 @@ test('the CLI plans the verification itself, so no ping has to fuse it in', () =
   // saving is structural and the instruction that arranged it is gone.
   const run = readFileSync(join(ROOT, 'lib', 'run.mjs'), 'utf8')
   assert.match(run, /planVerification\(profile, opts\)/, 'the CLI builds the plan')
-  assert.match(run, /judgeVerification\(plan, reportedSteps, \{ context \}\)/, 'and renders the verdict')
+  // The reported steps pass through the measured-result join first (judge-checks-from-the-measured-result).
+  assert.match(run, /judgeVerification\(plan, before\.steps, before\.opts\)/, 'and renders the verdict')
   const ship = readFileSync(join(WORKFLOWS_DIR, 'ship.js'), 'utf8')
   assert.doesNotMatch(ship, /verify plan --no-profile/, 'no host asks an agent to plan a verification')
   assert.doesNotMatch(ship, /If that last stdout has action:"verify"/)
@@ -1899,6 +1901,21 @@ test('every ship banner prefix of the dependency check has a docs/04 heading', (
   assert.ok(!new RegExp('^#+ .*`?DEPENDS CYCLE`?', 'm').test(without))
 })
 
+test('run-judge banner prefix: every banner prefix of the run judge has a docs/04 heading', async () => {
+  // The banner text lives in lib/run-judge.mjs, so the scan of lib/run.mjs above never sees it.
+  // Imported inside the test so a missing module fails this test by name, not the whole file at link time.
+  const { RUN_JUDGE_BANNER_PREFIXES } = await import('../lib/run-judge.mjs')
+  const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  assert.equal(RUN_JUDGE_BANNER_PREFIXES.length, 5)
+  assert.ok(RUN_JUDGE_BANNER_PREFIXES.every(p => /^[A-Z][A-Z ]+:$/.test(p)), 'each prefix is capitals ending in a colon')
+  const missing = RUN_JUDGE_BANNER_PREFIXES.map(p => p.replace(/:$/, '')).filter(name => !new RegExp(`^### .*\`?${name}\`?`, 'm').test(docs))
+  assert.deepEqual(missing, [], `a banner prefix with no \`### \` heading in docs/04-when-it-stops.md: ${missing.join(', ')}`)
+  // The check itself: a doc without a heading for one is caught.
+  const first = RUN_JUDGE_BANNER_PREFIXES[0].replace(/:$/, '')
+  const without = docs.replace(new RegExp(`^### .*\`?${first}\`?.*$`, 'm'), '### something else')
+  assert.ok(!new RegExp(`^### .*\`?${first}\`?`, 'm').test(without))
+})
+
 test('review adjudication appends compound notes after the review metrics, and a lost note is a documented banner', () => {
   // The notes sit with the outcome corpus and the review metrics, not with the
   // trajectory: a failed append is spoken and never fatal. The ratchet above
@@ -2373,6 +2390,7 @@ const {
   makeRepo,
   reviewFiles,
   reviewResponders,
+  measuredVerify,
   DEMO_CHANGE
 } = await import('./helpers/ship-harness.mjs')
 
@@ -2475,12 +2493,13 @@ test('a lean run records no remediation rounds, distinguishably from "ran and us
  * That distinction is the point. The agent used to return `{ok, unitGreen}` and
  * the run branched on it, which made the party being verified the party
  * deciding whether verification passed. It reports what the suites did; the CLI
- * judges.
+ * judges. The agent ran each command through `interlock verify exec`, as briefed,
+ * so the answer leaves the measured line `run judge` holds the report to.
  */
 const verifyRun = results =>
   runShip({
     repo: { profile: { version: 1, unit: { command: 'npm test' } } },
-    responses: { verify: { results } }
+    responses: { verify: measuredVerify({ results }) }
   })
 
 test('a green verification proceeds to the commit', async () => {
@@ -2489,6 +2508,26 @@ test('a green verification proceeds to the commit', async () => {
   ])
   assert.ok(calls.includes('commit'), 'a green verification must reach the commit step')
   assert.match(output, /SHIP COMPLETE/)
+  assert.doesNotMatch(output, /CHECK NOT MEASURED/, 'a check run through the wrapper was measured')
+})
+
+test('a verification reported without a measured line still commits, and says CHECK NOT MEASURED', async () => {
+  // The subject is a verify agent that skipped `interlock verify exec`, so this
+  // answer leaves no line: "A reported check with no measured line SHALL be
+  // named, and its reported code SHALL stand".
+  const { output, calls } = await runShip({
+    repo: { profile: { version: 1, unit: { command: 'npm test' } } },
+    responses: { verify: { results: [{ kind: 'unit', exitCode: 0, total: 3, passed: 3, failed: 0 }] } }
+  })
+  assert.ok(calls.includes('commit'), 'an unmeasured green check is named, not stopped')
+  assert.match(output, /CHECK NOT MEASURED/)
+})
+
+test('the fake hosts write the measured record where the run reads it', () => {
+  // `ship-answers.mjs` keeps its own copy of the path so a fake host's agent
+  // process does not load the run program; a drifted copy would turn every
+  // host run's check into CHECK NOT MEASURED without failing anything.
+  assert.equal(FIXTURE_TIMINGS_PATH, VERIFY_TIMINGS_PATH_RUN)
 })
 
 test('a red verification halts, whatever the agent says about it', async () => {
@@ -2512,7 +2551,7 @@ test('an agent cannot vote its own verification through', async () => {
   ]) {
     const { output, calls } = await runShip({
       repo: { profile: { version: 1, unit: { command: 'npm test' } } },
-      responses: { verify: claim }
+      responses: { verify: measuredVerify(claim) }
     })
     assert.ok(
       !calls.includes('commit'),
@@ -3544,7 +3583,7 @@ test('the block is always printed: either the degradations, or that there were n
   // clean sentence is asserted where a clean list can actually be produced.
   const { output } = await runShip({
     repo: { profile: { version: 1, unit: { command: 'npm test' } } },
-    responses: { verify: { results: [{ kind: 'unit', exitCode: 0, total: 1, passed: 1, failed: 0 }] } }
+    responses: { verify: measuredVerify({ results: [{ kind: 'unit', exitCode: 0, total: 1, passed: 1, failed: 0 }] }) }
   })
   assert.ok(
     /No degradation banners/.test(output) || /VERIFICATION SKIPPED|UNAVAILABLE|NOT/.test(output),
@@ -3767,7 +3806,7 @@ test('every exit path appends a receipt, and exactly one', async () => {
     '--no-commit': { args: 'demo-change --no-commit' },
     'a halt': {
       repo: { profile: { version: 1, unit: { command: 'npm test' } } },
-      responses: { verify: { results: [{ kind: 'unit', exitCode: 1, total: 1, passed: 0, failed: 1 }] } }
+      responses: { verify: measuredVerify({ results: [{ kind: 'unit', exitCode: 1, total: 1, passed: 0, failed: 1 }] }) }
     }
   }
   for (const [name, run] of Object.entries(exits)) {
@@ -3924,7 +3963,7 @@ test('a halted run records a receipt naming the halt and every task left behind'
       [labelFor(lane)]: {
         tasks: lane.map(t => ({ id: t.id, outcome: 'failed', error: 'no migration runner' }))
       },
-      verify: { results: [{ kind: 'unit', exitCode: 1, total: 2, passed: 0, failed: 2 }] }
+      verify: measuredVerify({ results: [{ kind: 'unit', exitCode: 1, total: 2, passed: 0, failed: 2 }] })
     }
   })
   try {

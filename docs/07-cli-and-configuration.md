@@ -301,6 +301,8 @@ The runs are read newest first, up to the report's scan cap, the `report traject
 
 `interlock run-log criteria` exits 0 whatever it counts, and writes nothing. Nothing in a run, a gate or a skill reads it: `interlock run-log check` stays the only check a run makes on its own trajectory. An unknown flag still exits 2.
 
+`interlock run judge` now compares each reported check result with the line `interlock verify exec` measured for the same planned command, keeps the measured code, and speaks any difference or missing measurement as one of five banners documented in [`docs/04-when-it-stops.md`](04-when-it-stops.md).
+
 The three run-contract criteria are these:
 
 - `run-contract-action-has-exit`: each recorded `wave-action` is answered by a later `cli-exit` of a `wave-state` command. It applies to a run that recorded a wave action.
