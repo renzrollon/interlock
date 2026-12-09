@@ -274,3 +274,18 @@ test('a missing trajectory leaves all three unobserved, never passing', () => {
     }
   }
 })
+
+test('the evals path is a re-export of the shipped walker, five names and no other', async () => {
+  // spec ship/run-criteria: the outcome eval and `interlock run-log criteria`
+  // decide the process criteria with one function. Imported inside the test so
+  // the file's other tests still run while the lib module is missing.
+  const lib = await import('../../lib/run-criteria.mjs')
+  const evals = await import('../../evals/ship/trajectory.mjs')
+  const names = ['PROCESS_CRITERIA', 'PROCESS_STATUSES', 'COMPLETED_REQUIRED_TYPES', 'HALTING_UNIT_STATUSES', 'walkTrajectory']
+  const imported = { PROCESS_CRITERIA, PROCESS_STATUSES, COMPLETED_REQUIRED_TYPES, HALTING_UNIT_STATUSES, walkTrajectory }
+  for (const name of names) {
+    assert.equal(imported[name], lib[name], `${name} from evals/ship/trajectory.mjs is not the lib module's own object`)
+    assert.equal(evals[name], lib[name], name)
+  }
+  assert.deepEqual(Object.keys(evals).sort(), [...names].sort())
+})

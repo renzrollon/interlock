@@ -198,6 +198,7 @@ import { dependsCommand } from '../lib/depends-cli.mjs'
 import { agentsMdCommand } from '../lib/agents-md-cli.mjs'
 import { batchCommand } from '../lib/batch-cli.mjs'
 import { runLogFollow } from '../lib/run-follow-cli.mjs'
+import { runLogCriteria } from '../lib/run-criteria-cli.mjs'
 import { openspecCommand } from '../lib/openspec-cli.mjs'
 import { SETTLE_HELP, settleCommand } from '../lib/settle-cli.mjs'
 import { domainContextCommand, reviewCommand } from '../lib/review-cli.mjs'
@@ -472,6 +473,8 @@ Usage:
                                             recorded end is given up on after
                                             "launch ledger max age (ms)" of
                                             interlock limits, exit 1
+  interlock run-log criteria [--run <id>]   Count recorded runs against the run
+                                            criteria; reads only, exit 0
   interlock checkpoint [change] [--json]    Print the spec checkpoint card; reads
                                             only, exit 0 when the change resolves
   interlock depends add <change> --on <base> --why "<why>" [--again]
@@ -1123,6 +1126,12 @@ run-log:
                          after the last run-start. Unparseable and
                          foreign-schema lines are set aside, and the line says
                          how many.
+  criteria [--run <id>] [--change <name>]
+                         Walk the recorded runs (newest first, under the
+                         report's scan cap) against the process and run-contract
+                         criteria; per criterion: pass, fail, unobserved, of the
+                         runs it applies to, and not applicable. Reads only;
+                         exit 0 whatever it counts.
   Session-query (list/show/query) is read-only and never-throws, like
   "outcomes list": a missing run, a torn final line, or an unreadable log is
   reported, never an exception. Always exits 0 — reading the trajectory is
@@ -4132,6 +4141,8 @@ async function main() {
         emit(json, result, formatRunLog(result))
       } else if (sub === 'follow') {
         await runLogFollow(cliIo, logHome, flags, json)
+      } else if (sub === 'criteria') {
+        runLogCriteria(cliIo, logHome, flags, json)
       } else if (sub === 'check') {
         const runId = runIdFromFlags(flags)
         if (!runId) die('run-log check requires --state <file> (with a runId) or --run-id <id>')
@@ -4139,7 +4150,7 @@ async function main() {
         emit(json, result, formatRunLogCheck(result))
         if (!result.ok) process.exit(1)
       } else {
-        die(`unknown run-log subcommand: ${sub || '(none)'} — expected append|list|show|query|check|follow`)
+        die(`unknown run-log subcommand: ${sub || '(none)'} — expected append|list|show|query|check|follow|criteria`)
       }
       break
     }

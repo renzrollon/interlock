@@ -40,7 +40,9 @@ them a new judgement:
 | the receipt is present and observed | `interlock run-log query --type run-receipt` — tallies, spend, remediation rounds and leftover ids as observed values |
 
 …and, **on the loop arm only**, three **process** criteria, decided by walking
-the events the run already wrote (`interlock run-log show --json`):
+the events the run already wrote (`interlock run-log show --json`). The walker
+lives in `lib/run-criteria.mjs`, which ships in the package, and
+`evals/ship/trajectory.mjs` re-exports it:
 
 | Criterion | Decided by |
 |---|---|
