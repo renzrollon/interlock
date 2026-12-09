@@ -77,9 +77,9 @@ A reported result with no candidate line keeps its reported code, and the step c
 
 It is not a stop, in either context.
 
-This is the default taken for a question the brief leaves to the owner. The case for a stop at the final check is that an agent can avoid the measurement by running a command outside the wrapper. The case against, on first landing: the living `verify` requirement says a record `verify exec` cannot write "SHALL change nothing else", and a stop would turn a failed append into a halted run. A stop would also need a host capability: a host whose verify agent cannot append under `.claude/ship/` would halt at every final check, and `lib/host/` declares no such capability today, so it would have to be declared per host and bannered.
+The brief left this to the owner, who handed it back on 2026-12-09; ledger row D9 settles it as a banner. The case for a stop at the final check is that an agent can avoid the measurement by running a command outside the wrapper. The case against, on first landing: the living `verify` requirement says a record `verify exec` cannot write "SHALL change nothing else", and a stop would turn a failed append into a halted run. A stop would also need a host capability: a host whose verify agent cannot append under `.claude/ship/` would halt at every final check, and `lib/host/` declares no such capability today, so it would have to be declared per host and bannered.
 
-What the recorded runs say: `VERIFY BUDGET CLOCKED BY ROUND TRIP` is raised when a judged inter-wave check finds no line for a planned kind. Of the 23 recorded runs that judged an inter-wave check since that banner landed, none raised it (Context). So between waves, verify agents have gone through the wrapper every time on record. The figure says nothing about the final check, which has no budget and no banner, nor about whether the command matched, since that banner joins by kind alone. D9 is `needs_human`. Turning the banner into a stop later is one branch in `runJudge` beside the unreported rule, one host capability, and one MODIFIED requirement.
+What the recorded runs say: `VERIFY BUDGET CLOCKED BY ROUND TRIP` is raised when a judged inter-wave check finds no line for a planned kind. Of the 23 recorded runs that judged an inter-wave check since that banner landed, none raised it (Context). So between waves, verify agents have gone through the wrapper every time on record. The figure says nothing about the final check, which has no budget and no banner, nor about whether the command matched, since that banner joins by kind alone. The verify agents' own transcripts do cover it: 26 of 26 recorded final checks ran every reported kind through the wrapper with the planned command, all on host `workflow` (D9). Turning the banner into a stop later is one branch in `runJudge` beside the unreported rule, one host capability, and one MODIFIED requirement.
 
 ### 3. Where the join runs (D6, D8, D15, D19)
 
@@ -127,7 +127,7 @@ What the chosen source cannot see: tests removed before the first check, and any
 
 So in a run, `unit.status` is never `weakened`, and `unit.weakened` can be non-null beside a `green` or `red` status. `runJudge` raises `SUITE WEAKENED` from `unit.weakened`, for a total that fell and for a skipped count that rose.
 
-Why not let the judge halt, as it does whenever it is handed a baseline: between waves a halt signal is an error handed to the fix attempts (`lib/run.mjs:3936`), so a change whose tasks remove tests on purpose would spend its fix attempts being told to restore them, record the check unresolved, and halt at the final check before the commit. Every later check of that run would read the same, because the run's baseline is never replaced. A restart is the way through: a run started again with `interlock run start` takes its baseline from its own first check, after the removal (decision 5). So a halt costs a deliberate removal one halted run, its fix attempts and a restart. The banner costs that nothing, and costs an accidental removal its stop: the run commits with a banner, and the merge verdict reads the suite green. The baseline is a count from the middle of a run, not a committed figure. D10 is `needs_human`; the default taken is the banner.
+Why not let the judge halt, as it does whenever it is handed a baseline: between waves a halt signal is an error handed to the fix attempts (`lib/run.mjs:3936`), so a change whose tasks remove tests on purpose would spend its fix attempts being told to restore them, record the check unresolved, and halt at the final check before the commit. Every later check of that run would read the same, because the run's baseline is never replaced. A restart is the way through: a run started again with `interlock run start` takes its baseline from its own first check, after the removal (decision 5). So a halt costs a deliberate removal one halted run, its fix attempts and a restart. The banner costs that nothing, and costs an accidental removal its stop: the run commits with a banner, and the merge verdict reads the suite green. The baseline is a count from the middle of a run, not a committed figure. A halt would also hand the retry, which runs with test edits allowed, an error that tells it to restore the removed tests. Ledger row D10 settles it as the banner.
 
 The merge verdict reads `unit.status` (`lib/merge-confidence.mjs:502-513`), so it reads this run as green or red, as before. A merge signal for a weakened suite is brief 7 (D18).
 
@@ -141,7 +141,7 @@ The merge verdict reads `unit.status` (`lib/merge-confidence.mjs:502-513`), so i
 - `complete`: true when the unit is green. When it is red, true only when no name was cut off the list, the result reported an integer failed count, and the list holds at least that many names. A red result with no failed count, which is what a crashed suite reports, is not complete. Nor is one with fewer names than failures.
 - `from`: the check's label.
 
-`LIMITS.carriedFailingNames` is new. Recommended value 200: with names of at most 120 characters that bounds the list at about 24 KB of state, and it is forty times the 5 names the `failing:` row prints. The value is the owner's (D11).
+`LIMITS.carriedFailingNames` is new. Recommended value 200: with names of at most 120 characters that bounds the list at about 24 KB of state, and it is forty times the 5 names the `failing:` row prints. The largest failing list in the recorded runs is 160 names (D11).
 
 Names are compared on a key: `normalizeFailureSignature` of each name, on both sides (D21). A test that failed at both checks therefore matches even when its reported line carries a different duration, TAP ordinal or path with a line number. The banner prints the raw names. The cost: two different tests whose names differ only in a path, a line number, a timing or a hash read as one, so a new failure of the second is not called new.
 
@@ -228,7 +228,7 @@ Known today:
 
 ## Risks / Trade-offs
 
-- [An agent runs a command outside the wrapper and reports it green] → it is named by `CHECK NOT MEASURED` and not stopped. D9 decides whether that becomes a stop.
+- [An agent runs a command outside the wrapper and reports it green] → it is named by `CHECK NOT MEASURED` and not stopped (D9, with the trigger for a stop).
 - [The agent passes the planned command re-quoted, so no line joins] → the same banner, with the reason naming the other command and its code, on a check that was in fact measured. The briefing prints the exact command (`lib/prompts/verify.mjs:54-56`); a run that repeats the banner is a briefing defect to fix there.
 - [A stale line from an earlier check or a caller outside the run] → a line older than the plan's `plannedAt` does not join, whether or not the clear succeeded (D20).
 - [A judge step run a second time for one check] → the first cleared the record, so every kind reads `CHECK NOT MEASURED` and the reported codes stand. Spoken, and no worse than today.
@@ -245,4 +245,4 @@ Revert the commit. The manifest field `verifyBaseline`, the plan file's `planned
 
 ## Open Questions
 
-None that can wait. The three rows that need the owner are D9 (a stop for an unmeasured final check), D10 (a halt for a weakened suite) and D11 (the value of `carriedFailingNames`). Each has a default written above, and each can be overturned without changing the module's contract.
+None. D9 (a stop for an unmeasured final check), D10 (a halt for a weakened suite) and D11 (the value of `carriedFailingNames`) were the owner's; on 2026-12-09 the owner handed them back, and each was resolved as the default written above. Each can still be overturned without changing the module's contract.

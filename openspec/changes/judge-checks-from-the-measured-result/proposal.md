@@ -15,7 +15,7 @@ Every ship verdict rests on the unit suite, and the suite's result reaches the j
 
 Not in this change:
 
-- No stop for an unmeasured check. That is ledger row D9, for the owner.
+- No stop for an unmeasured check (ledger row D9).
 - No suite run at run start. A run with one check has no baseline and reads `unavailable`, as today.
 - No change to `interlock verify judge`, to the verify result schema, or to what the merge verdict reads. The schema asks for no skipped count, so a suite weakened by skipping tests is seen only when a report carries one.
 - No `verify-judgement` event from the run path. The sibling change `check-recorded-runs-against-the-run-contract` reports that gap.
