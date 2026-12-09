@@ -263,7 +263,7 @@ Three measurements, not one with three names:
 |---|---|---|
 | **Transcript** | One briefing or skill against a real model (`regex`, `tool_used`, `tool_order`, judged graders) | `claude plugin eval` over `evals/<case>/` |
 | **Outcome** | Disk after a real ship: ticks, suite, commit, receipt, weakened-suite | `node evals/ship/run.mjs` |
-| **Process** | The reconstructable JSONL, not chat: required event types, known `action` values, halt when unit was red | `evals/ship/trajectory.mjs`, on the loop arm only |
+| **Process** | The reconstructable JSONL, not chat: required event types, known `action` values, halt when unit was red | `lib/run-criteria.mjs`, re-exported by `evals/ship/trajectory.mjs`, on the loop arm only |
 
 The loop's stage sequence is a contract (`lib/run.mjs`). Implementer tool order
 is not. Match the former by event type on the run-log. Match the latter with

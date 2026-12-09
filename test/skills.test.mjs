@@ -4098,6 +4098,15 @@ test('pr review docs: docs/07 names interlock review target, interlock review co
   }
 })
 
+test('run criteria docs: docs/07 names the verb, the scan cap and verify-judgement, and docs/14 names the walker module', () => {
+  const cli = readFileSync(join(ROOT, 'docs', '07-cli-and-configuration.md'), 'utf8')
+  for (const token of ['run-log criteria', 'report trajectory scan cap', 'verify-judgement']) {
+    assert.ok(cli.includes(token), `docs/07-cli-and-configuration.md does not name ${token}`)
+  }
+  const evals = readFileSync(join(ROOT, 'docs', '14-evals.md'), 'utf8')
+  assert.ok(evals.includes('lib/run-criteria.mjs'), 'docs/14-evals.md does not name lib/run-criteria.mjs')
+})
+
 test('pr review docs: the README links the new page', () => {
   const text = readFileSync(join(ROOT, 'README.md'), 'utf8')
   assert.ok(text.includes('docs/17-reviewing-a-teammates-pull-request.md'), 'README.md does not link docs/17-reviewing-a-teammates-pull-request.md')

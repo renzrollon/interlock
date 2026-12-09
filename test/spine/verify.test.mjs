@@ -22,6 +22,9 @@ import {
   interWaveVerifyBudget
 } from '../../lib/verify.mjs'
 import { LIMITS } from '../../lib/limits.mjs'
+// A namespace import, so a missing export is reported by the test that reads it
+// instead of failing the whole file at link time.
+import * as verifyModule from '../../lib/verify.mjs'
 
 const profile = (over = {}) => ({
   version: 1,
@@ -1204,4 +1207,99 @@ test('build kind: a lint result that ran and carries no exit code is refused as 
   assert.throws(() => judgeVerification(buildPlan(), [greenUnit, { kind: 'lint' }]), /lint result must include a numeric exitCode/)
   assert.throws(() => judgeVerification(buildPlan(), [greenUnit, { kind: 'typecheck' }]), /typecheck result must include a numeric exitCode/)
   assert.throws(() => judgeVerification(buildPlan(), [greenUnit, { kind: 'build' }]), /build result must include a numeric exitCode/)
+})
+
+// --- haltOnWeakened: a weakened suite spoken, not halted (judge-checks-from-the-measured-result) ---
+
+const weakenedBaseline = { kind: 'unit', exitCode: 0, total: 40, skipped: 0 }
+
+test('haltOnWeakened false keeps a green suite green and carries the weakening', () => {
+  const judgement = judgeUnitResult(
+    unitResult({ exitCode: 0, total: 38, failed: 0, skipped: 0 }),
+    { baseline: weakenedBaseline, haltOnWeakened: false }
+  )
+  assert.equal(judgement.status, 'green')
+  assert.equal(judgement.halt, false)
+  assert.equal(judgement.weakened.signal, 'total-decreased')
+  assert.equal(judgement.weakenedCheck, 'ok')
+  const signal = judgement.signals.find(s => /weakened/.test(s.message))
+  assert.ok(signal, JSON.stringify(judgement.signals))
+  assert.equal(signal.level, 'warn')
+  assert.equal(judgement.signals.filter(s => s.level === 'halt').length, 0)
+})
+
+test('haltOnWeakened false keeps a red suite red and carries the weakening', () => {
+  const judgement = judgeUnitResult(
+    unitResult({ exitCode: 1, total: 38, failed: 1, skipped: 0 }),
+    { baseline: weakenedBaseline, haltOnWeakened: false }
+  )
+  assert.equal(judgement.status, 'red')
+  assert.equal(judgement.halt, true)
+  assert.match(judgement.reason, /fail|red/i)
+  assert.equal(judgement.weakened.signal, 'total-decreased')
+  assert.equal(judgement.weakenedCheck, 'ok')
+})
+
+test('haltOnWeakened false carries a pre-existing red suite and its weakening', () => {
+  const judgement = judgeUnitResult(
+    unitResult({ exitCode: 1, total: 38, failed: 1, skipped: 0 }),
+    { baseline: weakenedBaseline, haltOnWeakened: false, preExistingFailures: true }
+  )
+  assert.equal(judgement.status, 'red-pre-existing')
+  assert.equal(judgement.weakened.signal, 'total-decreased')
+  assert.equal(judgement.weakenedCheck, 'ok')
+})
+
+test('haltOnWeakened false speaks a skipped count that rose at warn level', () => {
+  const judgement = judgeUnitResult(
+    unitResult({ exitCode: 0, total: 40, failed: 0, skipped: 3 }),
+    { baseline: weakenedBaseline, haltOnWeakened: false }
+  )
+  assert.equal(judgement.status, 'green')
+  assert.equal(judgement.weakened.signal, 'skipped-increased')
+  assert.equal(judgement.signals.find(s => /weakened/.test(s.message)).level, 'warn')
+})
+
+test('without haltOnWeakened, and with it true, a weakened suite still halts', () => {
+  for (const opts of [{ baseline: weakenedBaseline }, { baseline: weakenedBaseline, haltOnWeakened: true }]) {
+    const judgement = judgeUnitResult(unitResult({ exitCode: 0, total: 38, failed: 0, skipped: 0 }), opts)
+    assert.equal(judgement.halt, true)
+    assert.equal(judgement.status, 'weakened')
+    assert.equal(judgement.signals.find(s => /weakened/.test(s.message)).level, 'halt')
+  }
+})
+
+test('only the value false turns the halt off', () => {
+  for (const haltOnWeakened of [undefined, null, 0, '', 'false']) {
+    const judgement = judgeUnitResult(
+      unitResult({ exitCode: 0, total: 38, failed: 0, skipped: 0 }),
+      { baseline: weakenedBaseline, haltOnWeakened }
+    )
+    assert.equal(judgement.status, 'weakened', `haltOnWeakened ${JSON.stringify(haltOnWeakened)} must still halt`)
+  }
+})
+
+test('the unavailable information line names the side that lacked counts', () => {
+  const infoOf = judgement => judgement.signals.find(s => s.level === 'info' && /unavailable/.test(s.message))
+
+  const noBaseline = judgeUnitResult(unitResult({ exitCode: 0, total: 40, failed: 0 }))
+  assert.match(infoOf(noBaseline).message, /no baseline counts were supplied/)
+
+  const noCounts = judgeUnitResult(unitResult({ exitCode: 0 }), { baseline: weakenedBaseline })
+  assert.equal(noCounts.weakenedCheck, 'unavailable')
+  const line = infoOf(noCounts).message
+  assert.match(line, /result/i)
+  assert.match(line, /no (total|count)/i)
+  assert.doesNotMatch(line, /no baseline counts were supplied/, 'a baseline was supplied')
+})
+
+test('failingNamesOf is exported and reads the names of a unit judgement', () => {
+  assert.equal(typeof verifyModule.failingNamesOf, 'function', 'lib/verify.mjs does not export failingNamesOf')
+  const judgement = judgeUnitResult(
+    unitResult({ exitCode: 1, total: 5, failed: 2, failures: ['✖ parses a date (12.5ms)', '✖ rounds a total'] })
+  )
+  const names = verifyModule.failingNamesOf(judgement)
+  assert.equal(names.length, 2)
+  assert.ok(names.every(n => n.length <= LIMITS.haltFailingNameChars))
+  assert.deepEqual(verifyModule.failingNamesOf({ ...judgement, failing: [] }), [])
 })

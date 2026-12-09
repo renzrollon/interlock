@@ -778,7 +778,27 @@ This does not mean the final unit suite was skipped — that one is a hard halt 
 
 The inter-wave verification budget (`interlock limits`) is meant to count only the checks: how long typecheck, unit and lint actually ran. The verify agent runs each planned step through `interlock verify exec`, which times the command itself and records it to `.claude/ship/verify-timings.jsonl`. The judge charges those timings to the budget.
 
-This banner means at least one planned step has no such timing, usually because the agent ran the command directly instead of through the wrapper. The judge then falls back to the time between the checkpoint's dispatch and its judgement. That interval also counts the relays and the verify agent's own turns, so the budget runs out early and later checkpoints degrade to typecheck only (see [`VERIFICATION SKIPPED`](#verification-skipped)). The banner names the steps with no timing and the milliseconds it charged instead. On a run that repeats it, check whether the verify agent is following its briefing.
+This banner means at least one planned step has no such timing, usually because the agent ran the command directly instead of through the wrapper. The judge then falls back to the time between the checkpoint's dispatch and its judgement. That interval also counts the relays and the verify agent's own turns, so the budget runs out early and later checkpoints degrade to typecheck only (see [`VERIFICATION SKIPPED`](#verification-skipped)). The banner names the steps with no timing and the milliseconds it charged instead. On a run that repeats it, check whether the verify agent is following its briefing. The same timing record now also settles what a check reported: see the five banners below, which compare a reported result with the measured line.
+
+### `CHECK RESULT DISAGREES`
+
+The verify agent reported a check as passing, or with an exit code, that the measured line for the same planned command contradicts. The measured line comes from `interlock verify exec`, which ran the command itself. The judge keeps the measured result, so a report can add a failure to a passing check and can never remove one from a failing check. The banner names the check, and for each kind the reported code, the measured code and the code judged. Read the verify agent's briefing and its output before trusting its next report.
+
+### `CHECK NOT MEASURED`
+
+A planned check was reported, but no measured line from `interlock verify exec` joins it: the agent ran the command directly, the record is absent, or the line is for another command or from before the plan. The reported codes stand, and the banner names the check and, for each kind, the reason. Nothing is stopped. It says the result rests on the agent's word alone.
+
+### `SUITE WEAKENED`
+
+The unit check ran green, red or as before, but its total fell or its skipped count rose against the baseline the run recorded after an earlier check. In a run this is a warning carried beside the verdict, not a halt. The banner names the check, the two counts and the check the baseline came from. Look for deleted or skipped tests.
+
+### `NEW FAILING TESTS`
+
+A later check is red and at least one failing test name was not among the failing names of the earlier check. The banner names the check, at most the published number of new names (`interlock limits`), counts the rest, and names the check the earlier list came from. It is raised only when the earlier list exists and is complete, and the final check reads that list without writing it. The earlier list is the last one a check that ran the suite recorded: a skipped check, or one whose suite did not run, leaves it as it was, so it can be several checks old, and the banner's earlier check names which. A test fixed after that list was taken and broken again before the next check that ran is not called new.
+
+### `EARLIER CHECK NOT COMPARED`
+
+A comparison with an earlier check could not be made, so the run says so instead of staying silent. Either the unit ran with no total or skipped count against a baseline, or the unit is red and the earlier failing names are incomplete or could not be read. The banner names what was not compared, why, and the earlier check when there is one.
 
 ### `HANDOFF REJECTED`
 
