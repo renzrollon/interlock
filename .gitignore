@@ -28,6 +28,7 @@ __pycache__/
 .claude/memory/
 .claude/ship/
 .claude/skills/
+.claude/agents/
 
 # Compound-notes writer's transient lock and staging file (lib/notes.mjs)
 docs/notes/compound.md.lock
