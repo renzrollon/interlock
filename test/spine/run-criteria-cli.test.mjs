@@ -402,6 +402,34 @@ test('a run file that holds no event is named as empty', () => {
   assert.equal(typeof entry.reason, 'string')
 })
 
+test('the top-level usage row of the verb names every flag it takes', () => {
+  const r = exec(['--help'])
+  assert.equal(r.code, 0, r.stderr)
+  const usageRow = r.stdout.split('\n').find(l => /^ {2}interlock run-log criteria\b/.test(l))
+  assert.ok(usageRow, 'the usage block holds a run-log criteria row')
+  for (const flag of ['--run <id>', '--change <name>', '--json']) assert.ok(usageRow.includes(flag), `${flag} in: ${usageRow}`)
+})
+
+test('a run file of torn lines only is named with how many lines could not be parsed', () => {
+  const home = freshHome()
+  plant(home, 'r-ok', completed('r-ok', 'alpha'))
+  plant(home, 'r-shredded', ['{"schema":"interlock.ship-run/1","seq":', 'not json', '{"half'])
+  plant(home, 'r-empty', [])
+  const r = exec(['run-log', 'criteria', '--state-home', home])
+  assert.equal(r.code, 0, r.stderr)
+  assert.match(r.stdout, /no event: r-shredded — .*3 line\(s\) could not be parsed/)
+  for (const id of IDS) assert.ok(row(r.stdout, id).unobserved >= 2, `${id} counts both runs with no event unobserved`)
+  const j = json(['run-log', 'criteria', '--state-home', home])
+  const shredded = j.runs.noEvent.find(e => e.runId === 'r-shredded')
+  assert.ok(shredded)
+  assert.equal(shredded.cause, 'empty')
+  assert.match(shredded.reason, /3 line\(s\) could not be parsed/)
+  const empty = j.runs.noEvent.find(e => e.runId === 'r-empty')
+  assert.ok(empty)
+  assert.doesNotMatch(empty.reason, /could not be parsed/, 'a file with no line at all names no torn line')
+  assert.notEqual(shredded.reason, empty.reason, 'a file of torn lines does not read as an empty one')
+})
+
 test('a file with one foreign line beside readable ones is walked and named partly read', () => {
   const home = freshHome()
   const lines = completed('r-mixed', 'alpha')

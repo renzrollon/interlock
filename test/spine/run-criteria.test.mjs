@@ -288,6 +288,24 @@ test('close-agrees-with-receipt: a halted run with no receipt passes and says no
   assert.match(f.detail, /no receipt was read$/)
 })
 
+test('close-agrees-with-receipt: a receipt with no boolean halted field is not called in agreement', async () => {
+  for (const [close, extra] of [
+    [{ type: 'run-complete' }, {}],
+    [{ type: 'run-complete' }, { halted: 'yes' }],
+    [{ type: 'run-halt' }, { halted: null }]
+  ]) {
+    const label = `${close.type} with ${JSON.stringify(extra)}`
+    const f = await findingOf(run(receipt(extra), close), CLOSE)
+    assert.equal(f.status, 'pass', label)
+    assert.equal(f.applies, true, label)
+    assert.equal(f.receipt, true, label)
+    assert.equal(f.receiptHalted, null, label)
+    assert.match(f.detail, /no boolean halted field/, label)
+    assert.match(f.detail, /close alone/, label)
+    assert.doesNotMatch(f.detail, /agrees/, label)
+  }
+})
+
 test('close-agrees-with-receipt: a run with no close does not apply', async () => {
   const f = await findingOf(run({ type: 'run-start' }, action(), receipt({ halted: false })), CLOSE)
   assert.equal(f.applies, false)

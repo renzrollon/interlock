@@ -39,4 +39,4 @@ Every test builds its fixture in a temporary directory outside this repository. 
 
 - Archive the change after its pull request merges: `openspec archive judge-checks-from-the-measured-result`.
 - Rows D9, D10 and D11 of `decisions.md` were resolved on 2026-12-09 as the defaults these tasks build. Overturning one later is a small change of its own.
-- The `verify exec` help text (`cli/interlock:1265-1275`) still describes the record as a timing for the budget. It is not edited here because `cli/interlock` is 242,639 bytes against a 245,760 pin; fix it in the next change that frees room in that file.
+- The `verify exec` help text in `cli/interlock` described the record as a timing for the budget only. Left out of the ship for the file-size pin, it was reworded in answer to the PR #53 review: it now says `run judge` holds each reported code to the measured line.

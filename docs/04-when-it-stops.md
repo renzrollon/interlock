@@ -794,7 +794,7 @@ The unit check ran green, red or as before, but its total fell or its skipped co
 
 ### `NEW FAILING TESTS`
 
-A later check is red and at least one failing test name was not among the failing names of the earlier check. The banner names the check, at most the published number of new names (`interlock limits`), counts the rest, and names the check the earlier list came from. It is raised only when the earlier list exists and is complete, and the final check reads that list without writing it.
+A later check is red and at least one failing test name was not among the failing names of the earlier check. The banner names the check, at most the published number of new names (`interlock limits`), counts the rest, and names the check the earlier list came from. It is raised only when the earlier list exists and is complete, and the final check reads that list without writing it. The earlier list is the last one a check that ran the suite recorded: a skipped check, or one whose suite did not run, leaves it as it was, so it can be several checks old, and the banner's earlier check names which. A test fixed after that list was taken and broken again before the next check that ran is not called new.
 
 ### `EARLIER CHECK NOT COMPARED`
 

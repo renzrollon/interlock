@@ -473,7 +473,8 @@ Usage:
                                             recorded end is given up on after
                                             "launch ledger max age (ms)" of
                                             interlock limits, exit 1
-  interlock run-log criteria [--run <id>]   Count recorded runs against the run
+  interlock run-log criteria [--run <id>] [--change <name>] [--json]
+                                            Count recorded runs against the run
                                             criteria; reads only, exit 0
   interlock checkpoint [change] [--json]    Print the spec checkpoint card; reads
                                             only, exit 0 when the change resolves
@@ -1278,10 +1279,11 @@ verify exec:
   --record <file>        Also append the same line to <file> (a failed write is a stderr warning)
   Runs the command with its stdout, stderr and exit code passed through
   unchanged, and appends { kind, exitCode, durationMs, command, at } to
-  .claude/ship/verify-timings.jsonl. \`run judge\` folds those durations into
-  the inter-wave verify budget, so the budget counts the checks themselves
-  rather than the relay and agent time around them. A failed append is a
-  stderr warning; the exit code is always the command's.
+  .claude/ship/verify-timings.jsonl. \`run judge\` holds each reported exit
+  code to the last line for its planned kind and command (a measured failure
+  replaces a reported pass), and folds the durations into the inter-wave
+  verify budget. A failed append is a stderr warning; the exit code is always
+  the command's.
 
 plan:
   fingerprint [change]   Hash the inputs a plan for this change is derived from:

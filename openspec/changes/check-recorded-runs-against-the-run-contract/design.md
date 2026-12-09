@@ -80,7 +80,7 @@ The rules, each in sequence order (`seq` ascending, records with no finite `seq`
 
 - **`run-contract-action-has-exit`.** Applies when the run holds a `wave-action`. Walk the records once, keeping a queue of unanswered actions. A `wave-action` joins the queue. A `cli-exit` whose `command` is a string that begins `wave-state` followed by a space (the writer's `wave-state <verb>`; `wave-stateful` answers nothing) answers the oldest action in the queue. Pass when the queue is empty at the end. Fail otherwise, with `unanswered` holding the sequence numbers left, at most `MAX_REPORTED`. Extra: `{ actions, unanswered }`.
 - **`run-contract-commit-follows-green-judge`.** Applies when the run's last `run-receipt` has `committed === true`. Take the last `cli-exit` whose `command` is exactly `verify judge` and that comes before that receipt in the sequence order above. "Before" is position in that order, not a comparison of `seq` values, so a judge exit or a receipt with no finite `seq` is still placed: after every record that has one, in file order. None: `unobserved`, detail "no verify judge exit is recorded before the receipt". Exit code 0: pass. Any other: fail, naming its `seq`. Extra: `{ judgeSeq, judgeExitCode, receiptSeq }`.
-- **`run-contract-close-agrees-with-receipt`.** Applies when the run holds a `run-complete` or a `run-halt`. Fail when it holds both; when it completed and its last receipt has `halted === true`; when it halted and its last receipt has `halted === false`. Pass otherwise. With no receipt the detail ends "no receipt was read". Extra: `{ close: 'run-complete' | 'run-halt' | 'both', receipt, receiptHalted }`.
+- **`run-contract-close-agrees-with-receipt`.** Applies when the run holds a `run-complete` or a `run-halt`. Fail when it holds both; when it completed and its last receipt has `halted === true`; when it halted and its last receipt has `halted === false`. Pass otherwise. With no receipt the detail ends "no receipt was read"; with a last receipt whose `halted` is not a boolean, it says so and that the run was judged on its close alone, never that the receipt agrees. Extra: `{ close: 'run-complete' | 'run-halt' | 'both', receipt, receiptHalted }`.
 
 A committed run with no judge exit is unobserved and not a failure because a final verification the run skipped (no test profile, no detectable command) logs no `verify judge` exit (`lib/run.mjs:3881-3885` logs it only when a verdict was judged) and still commits. Failing it would fail every run in a repository with no test profile.
 
@@ -118,7 +118,7 @@ Each finding in `perRun` carries the walker's fields unchanged and one more besi
 2. **Read.** `readRunLog(home, runId)` for each. A run whose read gives no record is put in `runs.noEvent` with a `cause` and a `reason` (D19):
    - `unreadable`: the reader's `reason` (the file could not be read);
    - `foreign`: no record, and `foreignLines` is not empty; the reason names the foreign schema and its line count, for example "3 line(s) of interlock.ship-run/2, which this release does not read" (`lib/run-log.mjs:932-933` puts such lines in `foreignLines` and returns no reason);
-   - `empty`: the file holds no event.
+   - `empty`: the file holds no event. When lines of it could not be parsed, the reason counts them, so a file of torn lines does not read as an empty one.
 3. **Filter.** With `--change`, a run that gave records and whose change (its `run-start`'s, else its first record's; every appended event carries one, `lib/run-log.mjs:875`) differs is left out and counted in `runs.filteredOut`. A run in `runs.noEvent` has no change to compare: under `--change` it is left out of the walk and still listed, marked change unknown, never dropped without a word (D17). Without `--change` it is walked.
 4. **Walk.** `walkTrajectory` and `walkRunContract` over each walked run's records; a run in `runs.noEvent` that is walked gets six `unobserved` findings.
 5. **Tally and print.**
@@ -147,6 +147,7 @@ RUN CRITERIA: 50 run(s) walked from <home>
   …
   not read: <runId> — <reason>
   no event: <runId> — the file holds no event
+  no event: <runId> — the file holds no event: 3 line(s) could not be parsed
   no event: <runId> — 3 line(s) of interlock.ship-run/2, which this release does not read
   partly read: <runId> — 1 line(s) skipped; 2 line(s) of another release's schema not read
 ```

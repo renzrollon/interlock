@@ -10738,6 +10738,60 @@ test('measured: a reported exit 0 over a measured exit 1 reads red, halts, and n
   }
 })
 
+test('measured: a reported exit code written as text is joined as its number', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [measuredUnit({ exitCode: '0' })], [['unit', 1]])
+    assert.equal(after.action, 'halt')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.status, 'red')
+    assert.equal(written.unit.exitCode, 1)
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.disagrees)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /\bunit\b/)
+    assert.match(banner, /exit 0/, 'the reported code, read as a number')
+    assert.match(banner, /exit 1/, 'the measured code')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a report with no integer exit code over a measured failure reads red and is named', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [measuredUnit({ exitCode: false })], [['unit', 1]])
+    assert.equal(after.action, 'halt')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.status, 'red')
+    assert.equal(written.unit.exitCode, 1)
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.disagrees)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /\bunit\b/)
+    assert.match(banner, /no integer exit code/)
+    assert.match(banner, /measured exit 1/)
+    assert.deepEqual(spokenWith(after, MEASURED_PREFIXES.notMeasured), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('measured: a report with no integer exit code over a measured 0 is judged as reported and is named', () => {
+  const { root, step } = measuredRun()
+  try {
+    const after = measuredJudge(root, step, [measuredUnit({ exitCode: 1.5 })], [['unit', 0]])
+    assert.equal(after.action, 'halt')
+    const written = jsonAt(root, VERIFY_FINAL_JSON)
+    assert.equal(written.unit.status, 'red', 'a measured 0 does not clear the report')
+    const [banner] = spokenWith(after, MEASURED_PREFIXES.disagrees)
+    assert.ok(banner, JSON.stringify(after.banners))
+    assert.match(banner, /no integer exit code/)
+    assert.match(banner, /measured exit 0/)
+    assert.match(banner, /judged as reported/)
+  } finally {
+    cleanup(root)
+  }
+})
+
 test('measured: a measured exit 0 does not clear a reported exit 1 that counts its failed tests', () => {
   const { root, step } = measuredRun()
   try {

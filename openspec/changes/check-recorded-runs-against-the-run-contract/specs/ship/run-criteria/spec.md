@@ -50,7 +50,7 @@ Says which criteria a recorded ship run is walked against, how the verb that wal
 
 ### Requirement: The verb SHALL write nothing, SHALL exit 0 whenever it printed, and SHALL be read by nothing
 
-`interlock run-log criteria` SHALL write no file. It SHALL exit 0 whenever it printed its result, whatever the counts, and SHALL exit non-zero only for an argument it refuses. No `interlock run` step, no gate verb, no readiness check and no skill SHALL read its output.
+`interlock run-log criteria`, held in `lib/run-criteria-cli.mjs`, SHALL write no file. It SHALL exit 0 whenever it printed its result, whatever the counts, and SHALL exit non-zero only for an argument it refuses. No `interlock run` step, no gate verb, no readiness check and no skill SHALL read its output.
 
 #### Scenario: Happy path — a run that fails a criterion changes no exit code and no file
 
@@ -93,6 +93,13 @@ A run a criterion does not apply to SHALL be counted as not applicable, never as
 - **GIVEN** a recorded run whose file holds one line that is not valid JSON
 - **WHEN** the runs are walked
 - **THEN** the run is walked on its other lines and named as partly read
+
+#### Scenario: Edge case — a run file of torn lines only
+
+- **GIVEN** a recorded run whose every line is not valid JSON
+- **WHEN** the runs are walked
+- **THEN** that run is counted unobserved on every criterion
+- **AND** it is named with how many lines could not be parsed, not only as a file that holds no event
 
 #### Scenario: Edge case — a run file written by another release
 
@@ -166,7 +173,7 @@ The verb SHALL say that no run is recorded only when the run directory was liste
 
 ### Requirement: The process criteria SHALL be decided by one shipped function, for the outcome eval and for the verb
 
-The three process criteria SHALL be decided by one function that ships in the package. The outcome eval's graders and `interlock run-log criteria` SHALL both call it. Its identifiers, its statuses and the findings it returns SHALL be the ones the outcome eval read before this change.
+The three process criteria SHALL be decided by one function that ships in the package, in `lib/run-criteria.mjs`. The outcome eval's graders and `interlock run-log criteria` SHALL both call it. Its identifiers, its statuses and the findings it returns SHALL be the ones the outcome eval read before this change.
 
 #### Scenario: Happy path — the eval's path and the shipped module hold the same objects
 
@@ -256,7 +263,7 @@ The criterion `run-contract-commit-follows-green-judge` SHALL apply to a run who
 
 ### Requirement: A run's close SHALL agree with its receipt
 
-The criterion `run-contract-close-agrees-with-receipt` SHALL apply to a run that recorded a `run-complete` or a `run-halt`. The run fails when it recorded both, when it completed and its receipt reads `halted: true`, or when it halted and its receipt reads `halted: false`. Otherwise it passes. A closed run with no receipt SHALL be judged on its close events alone, and its finding SHALL say that no receipt was read.
+The criterion `run-contract-close-agrees-with-receipt` SHALL apply to a run that recorded a `run-complete` or a `run-halt`. The run fails when it recorded both, when it completed and its receipt reads `halted: true`, or when it halted and its receipt reads `halted: false`. Otherwise it passes. A closed run with no receipt, or whose last receipt has no boolean `halted`, SHALL be judged on its close events alone, and its finding SHALL say which.
 
 #### Scenario: Happy path — a completed run whose receipt is not halted
 
@@ -281,6 +288,13 @@ The criterion `run-contract-close-agrees-with-receipt` SHALL apply to a run that
 - **GIVEN** a run that recorded `run-halt` and no receipt
 - **WHEN** the run is walked
 - **THEN** `run-contract-close-agrees-with-receipt` passes and its finding says no receipt was read
+
+#### Scenario: Edge case — a receipt with no boolean halted field is not called in agreement
+
+- **GIVEN** a run that recorded `run-complete` and a receipt with no `halted` field
+- **WHEN** the run is walked
+- **THEN** `run-contract-close-agrees-with-receipt` passes on its close alone
+- **AND** its finding says the receipt carries no boolean `halted` field, and does not say the receipt agrees
 
 #### Scenario: Edge case — a run with no close
 

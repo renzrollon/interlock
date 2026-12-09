@@ -43,7 +43,7 @@ The join runs only when the check is judged: after the unreported rule, after a 
 
 For each planned kind, the join takes the last reported entry of that kind, the one the judge keeps (`lib/verify.mjs:1008`), and looks for candidate lines. A line is a candidate when its `kind` is that kind, its `command` is a string equal to the plan step's command after trimming both, its `exitCode` is an integer, and its `at` is not earlier than the plan's `plannedAt` (D20). A line with no parseable `at`, or a plan with no `plannedAt` (one written by an older CLI), skips the time test: the clears are then its only tie, as today. The last candidate is the measured result.
 
-Write `r` for the reported code (`null` when the report says the command did not run) and `m` for the measured one:
+Write `r` for the reported code (`null` when the report says the command did not run) and `m` for the measured one. A reported code written as whole-number text (`"0"`) is read as that number, since the judge reads any value `Number()` takes as finite:
 
 | Report | Measured | Judged | Named in `CHECK RESULT DISAGREES` |
 |---|---|---|---|
@@ -53,6 +53,8 @@ Write `r` for the reported code (`null` when the report says the command did not
 | `r` ≠ 0 | `m` ≠ 0, ≠ `r` | a copy with `exitCode: m` | yes |
 | did not run | `m` = 0 | the report, unchanged | yes |
 | did not run | `m` ≠ 0 | the report, unchanged, `ran: false` and `reason` kept | no |
+| ran, no integer code | `m` ≠ 0 | a copy with `exitCode: m` | yes, as `no integer exit code (<value>)` |
+| ran, no integer code | `m` = 0 | the report, unchanged, left to the judge | yes, judged `as reported` |
 
 The rule in one line: the judged result reads a failure when either side does, and when both do the measured code fills the exit-code field, except that a "did not run" report keeps its reason. `total`, `passed`, `failed`, `failures`, `locator` and `preview` are never touched.
 

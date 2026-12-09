@@ -2,7 +2,7 @@
 
 ### Requirement: A ship run SHALL hold each check to the exit code `interlock verify exec` measured
 
-`interlock run judge` SHALL join each reported result to the last line `interlock verify exec` recorded for its planned kind and command since the check's plan was written. Where the codes differ, a measured failure SHALL replace a reported pass, a measured 0 SHALL NOT clear a reported failure, and the step SHALL carry `CHECK RESULT DISAGREES` naming the check, the kind and both codes. Reported counts and failure lines SHALL be kept.
+`interlock run judge` SHALL join each reported result to the last line `interlock verify exec` recorded for its planned kind and command since the check's plan was written. Where the codes differ, a measured failure SHALL replace a reported pass, a measured 0 SHALL NOT clear a reported failure, and the step SHALL carry `CHECK RESULT DISAGREES` naming the check, the kind and both codes. Reported counts and failure lines SHALL be kept. The join SHALL be held in `lib/run-judge.mjs`.
 
 #### Scenario: Happy path — a report that agrees is judged as it was
 
@@ -63,6 +63,31 @@
 - **GIVEN** a measured line for `unit` with the planned command and exit code 0 whose time is earlier than the time the check's plan was written, and a report for `unit` with exit code 0
 - **WHEN** `interlock run judge` judges the check
 - **THEN** the line is not joined and the result is handled as one with no measured line
+
+### Requirement: A reported exit code that is not an integer SHALL still be held to the measured code
+
+A reported exit code written as whole-number text SHALL be joined as that number. When a report that ran carries no integer exit code and a measured line joins, a measured failure SHALL replace it, a measured 0 SHALL leave the report to the judge, and the step SHALL carry `CHECK RESULT DISAGREES` naming the kind, that the report carried no integer exit code, and the measured code.
+
+#### Scenario: Happy path — an exit code written as text is joined as its number
+
+- **GIVEN** a measured line for `unit` with the planned command and exit code 1, and a report for `unit` whose exit code is the text `"0"`
+- **WHEN** `interlock run judge` judges the check
+- **THEN** the unit suite reads red with exit code 1
+- **AND** the step carries `CHECK RESULT DISAGREES` naming the reported code 0 and the measured code 1
+
+#### Scenario: Failure — a report with no integer exit code over a measured failure
+
+- **GIVEN** a measured line for `unit` with the planned command and exit code 1, and a report for `unit` that ran and whose exit code is `false`
+- **WHEN** `interlock run judge` judges the check
+- **THEN** the unit suite reads red with exit code 1
+- **AND** the step carries `CHECK RESULT DISAGREES` naming `unit`, that the report carried no integer exit code, and the measured code 1
+
+#### Scenario: Edge case — a report with no integer exit code over a measured 0
+
+- **GIVEN** a measured line for `unit` with the planned command and exit code 0, and a report for `unit` that ran and whose exit code is 1.5
+- **WHEN** `interlock run judge` judges the check
+- **THEN** the report is handed to the judge unchanged, and the unit suite reads red
+- **AND** the step carries `CHECK RESULT DISAGREES` naming that the report carried no integer exit code, the measured code 0, and that it was judged as reported
 
 ### Requirement: A report that a check did not run SHALL keep its reason over a measured code
 

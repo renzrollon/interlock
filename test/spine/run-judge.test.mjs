@@ -292,6 +292,43 @@ test('joinMeasured: a line whose exit code is not an integer is not a candidate'
   }
 })
 
+test('joinMeasured: a reported exit code written as whole-number text is joined as its number', () => {
+  const out = join1(planSteps('unit'), [report('unit', '0')], measuredOf(line('unit', 1)))
+  assert.equal(out.steps[0].exitCode, 1)
+  assert.deepEqual(out.disagreements, [{ kind: 'unit', reported: 0, measured: 1, judged: 1 }])
+  assert.deepEqual(out.unmeasured, [])
+  const agrees = join1(planSteps('unit'), [report('unit', ' 1 ')], measuredOf(line('unit', 1)))
+  assert.deepEqual(agrees.disagreements, [], 'text that reads as the measured code agrees with it')
+})
+
+test('joinMeasured: a report that ran with no integer exit code takes a measured failure, and is named', () => {
+  for (const exitCode of [false, true, null, undefined, 1.5, 'zero', '', []]) {
+    const label = `reported ${JSON.stringify(exitCode)}`
+    const out = join1(planSteps('unit'), [report('unit', exitCode)], measuredOf(line('unit', 1)))
+    assert.equal(out.steps[0].exitCode, 1, label)
+    assert.equal(out.disagreements.length, 1, label)
+    const [d] = out.disagreements
+    assert.equal(d.kind, 'unit', label)
+    assert.equal(d.measured, 1, label)
+    assert.equal(d.judged, 1, label)
+    assert.match(d.reported, /^no integer exit code \(.+\)$/, label)
+    assert.deepEqual(out.unmeasured, [], label)
+  }
+})
+
+test('joinMeasured: a report that ran with no integer exit code over a measured 0 is left to the judge, and is named', () => {
+  for (const exitCode of [1.5, true, null]) {
+    const label = `reported ${JSON.stringify(exitCode)}`
+    const reported = [report('unit', exitCode)]
+    const out = join1(planSteps('unit'), reported, measuredOf(line('unit', 0)))
+    assert.deepEqual(out.steps, reported, `${label}: a measured 0 never stands in for the report`)
+    assert.equal(out.disagreements.length, 1, label)
+    assert.match(out.disagreements[0].reported, /no integer exit code/, label)
+    assert.equal(out.disagreements[0].measured, 0, label)
+    assert.equal(out.disagreements[0].judged, 'as reported', label)
+  }
+})
+
 test('joinMeasured: a reported kind the plan does not hold passes through and is named nowhere', () => {
   const reported = [report('lint', 0)]
   const out = join1(planSteps('unit'), reported, measuredOf(line('lint', 1)))
@@ -353,6 +390,15 @@ test('unmeasured reason 5: the last such line is named, by its first line, cut a
   assert.ok(!entry.reason.includes(long), 'the command is cut')
   assert.ok(entry.reason.includes('x'.repeat(LIMITS.haltFailingNameChars - 5)))
   assert.match(entry.reason, /\b4\b/)
+})
+
+test('unmeasured reason 5: a line that ran another command with no integer exit code says so', () => {
+  for (const exitCode of [null, undefined, 'x', 1.5]) {
+    const [entry] = unmeasuredOf(planSteps('unit'), [report('unit', 0)], measuredOf(line('unit', exitCode, { command: 'true' })))
+    assert.match(entry.reason, /\btrue\b/, `exit code ${String(exitCode)}`)
+    assert.match(entry.reason, /no integer exit code/, `exit code ${String(exitCode)}`)
+    assert.doesNotMatch(entry.reason, /exit code \)/, 'never an empty code')
+  }
 })
 
 test('unmeasured reason 6: no line of the kind since the plan carries an integer exit code', () => {
@@ -701,6 +747,24 @@ test('beforeJudge: a "did not run" report is named as such in the disagreement',
   assert.equal(out.banners.length, 1)
   assert.match(out.banners[0], /did not run/)
   assert.match(out.banners[0], /typecheck/)
+})
+
+test('beforeJudge: a report with no integer exit code is named with its value, the measured code and how it was judged', () => {
+  const failed = before({ reported: [report('unit', false)], measured: measuredOf(line('unit', 1)) })
+  assert.equal(failed.steps[0].exitCode, 1)
+  assert.equal(failed.banners.length, 1)
+  assert.ok(failed.banners[0].startsWith('CHECK RESULT DISAGREES:'))
+  assert.match(failed.banners[0], /no integer exit code/)
+  assert.match(failed.banners[0], /\bfalse\b/)
+  assert.match(failed.banners[0], /measured exit 1/)
+  assert.match(failed.banners[0], /judged exit 1/)
+
+  const left = before({ reported: [report('unit', 1.5)], measured: measuredOf(line('unit', 0)) })
+  assert.equal(left.steps[0].exitCode, 1.5)
+  assert.equal(left.banners.length, 1)
+  assert.match(left.banners[0], /\b1\.5\b/)
+  assert.match(left.banners[0], /measured exit 0/)
+  assert.match(left.banners[0], /judged as reported/)
 })
 
 test('beforeJudge: CHECK NOT MEASURED names the check, the kind, the reason and that the reported codes stand', () => {
