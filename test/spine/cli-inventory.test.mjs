@@ -506,3 +506,22 @@ test('checkpoint and run-log follow are known subcommands, accept their flags, a
     )
   }
 })
+
+test('run-log criteria is a known subcommand, accepts its flags, and is in the smoke INVENTORY', async () => {
+  // check-recorded-runs-against-the-run-contract 1.5: the verb that walks the recorded runs.
+  const flags = await load('../../lib/cli-flags.mjs')
+  const smoke = await load('../../scripts/postinstall-smoke.mjs')
+  assert.ok(!flags.error && !smoke.error, 'the flag table and the smoke inventory must load')
+  const table = {
+    globalFlags: flags.mod.GLOBAL_FLAGS,
+    subcommandFlags: flags.mod.SUBCOMMAND_FLAGS,
+    inventory: smoke.mod.INVENTORY
+  }
+  assert.deepEqual(checkSegments([seg('run-log criteria'), seg('run-log criteria --run r-7 --change c --json')], table), [])
+  assert.match(checkSegments([seg('run-log criteria --bogus')], table)[0], /--bogus is not accepted for "run-log criteria"/)
+  assert.deepEqual(flags.mod.SUBCOMMAND_FLAGS['run-log criteria'], ['format', 'run'])
+  assert.ok(
+    smoke.mod.INVENTORY.some(entry => entry.bin === 'interlock' && ['run-log', 'criteria'].every((word, i) => entry.argv[i] === word)),
+    'the smoke runs interlock run-log criteria'
+  )
+})

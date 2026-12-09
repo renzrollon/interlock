@@ -472,7 +472,7 @@ export const INVENTORY = [
   { bin: I, argv: ['run-log', 'query', '--run', '{runId}', '--halted', '--state-home', '{state}', '--json'], codes: [0] },
   // The committed run ended in a halt, so the follower prints its line at once and never waits.
   { bin: I, argv: ['run-log', 'follow', '--run', '{runId}', '--state-home', '{state}'], codes: [0], check: r => (/halted: .*asks for no relaunch\.$/m.test(r.stdout) ? '' : 'no halt line for the committed halted run') },
-  { bin: I, argv: ['run-log', 'criteria', '--run', '{runId}', '--state-home', '{state}', '--json'], codes: [0], keys: ['criteria', 'runs.read'] },
+  { bin: I, argv: ['run-log', 'criteria', '--run', '{runId}', '--state-home', '{state}', '--json'], codes: [0], keys: ['criteria', 'runs.walked'] },
 
   // The recovery line the halt card prints: the change is a positional.
   { bin: I, argv: ['tasks', 'tick', CHANGE, '--ids', '1.1', '--json'], codes: [0], keys: ['ticked'] },
