@@ -126,7 +126,7 @@ A usage gains two optional fields beside its four counts:
 | `unpriced` | array | `{ model, agentResults, reason }` |
 | `repeated` | number | rows left out as repeats, over the window |
 | `incompleteRuns` | number | runs in the window whose figures are not complete (D16) |
-| `perRun` | array | one entry per run in the window: `{ runId, change, agentResults, repeated, tokens, usd, closed, agentsUnrecorded, fullyPriced }`, `tokens` and `usd` as indicators; `closed` is `hasTerminal`; `fullyPriced` is true when the run's figures are complete, it has a counted result and every counted result is priced |
+| `perRun` | array | one entry per run in the window, ordered by recorded start time and then run id (a run with no recorded start last), never by file order: `{ runId, change, agentResults, repeated, tokens, usd, closed, agentsUnrecorded, fullyPriced }`, `tokens` and `usd` as indicators; `closed` is `hasTerminal`; `fullyPriced` is true when the run's figures are complete, it has a counted result and every counted result is priced |
 
 - **Schema.** `interlock.report/1` stays; the key is added and nothing is renamed.
 - **Text.** One section after the gate-exit section: the table id, the dollars, the per-run mean, the four token counts, the split by kind, the split by model, the unpriced models and the host figure, then `left out as repeats: <n>` when `repeated` is above 0 and `runs not complete: <n>` when `incompleteRuns` is. Lists are capped by `TEXT_LIST_MAX_ROWS` as the other sections are. No line per run.
