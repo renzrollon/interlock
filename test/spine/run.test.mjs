@@ -12390,3 +12390,40 @@ test('test gate: a manifest with no testGate that reaches a remediation round na
     cleanup(root)
   }
 })
+
+// --- PR #54 review: B11 and the run-start leftover ---------------------------
+
+test('test gate: a strict run with no profile says not compared at its first remediation round alone', () => {
+  const { root, round1 } = gateStrictRound({ profile: null })
+  try {
+    gateBannerWith(round1, GATE_BANNERS.notCompared, 'remediation', 'round 1', 'no test profile')
+    writeReview(root, { blockers: 1 })
+    const round2 = run(root, [...round1.then.argv], { results: [{ ok: true }] }).step
+    assert.equal(round2.action, 'remediate', round2.reason)
+    assert.equal(round2.round, 2)
+    assert.deepEqual(gateBanners(round2, GATE_BANNERS.notCompared), [], 'the second round raises no second line')
+    const lines = manifestOf(root).banners.filter(b => String(b).startsWith(GATE_BANNERS.notCompared))
+    assert.equal(lines.length, 1, JSON.stringify(lines))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a leftover snapshot path that is a directory is named at run start and the run still records its profile', () => {
+  const { root, step } = gateLean({
+    prepare: dir => mkdirSync(join(dir, GATE_SNAPSHOT, 'inside'), { recursive: true })
+  })
+  try {
+    assert.equal(step.action, 'verify-final')
+    const manifest = manifestOf(root)
+    assert.ok(manifest.testGate.profile, `the profile is recorded: ${JSON.stringify(manifest.testGate)}`)
+    const notCompared = manifest.banners.filter(b => String(b).startsWith(GATE_BANNERS.notCompared))
+    assert.ok(notCompared.some(b => b.includes('run start') && b.includes('could not be removed')), JSON.stringify(notCompared))
+    assert.ok(notCompared.some(b => b.includes('fix-tests') && b.includes('could not be written')), JSON.stringify(notCompared))
+    assert.ok(!notCompared.some(b => /earlier release/.test(b)), JSON.stringify(notCompared))
+    const judged = gateGreen(root, step)
+    assert.equal(judged.action, 'commit', 'the banners halt nothing')
+  } finally {
+    cleanup(root)
+  }
+})

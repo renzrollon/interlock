@@ -16,7 +16,7 @@ The input term SHALL be the uncached input count alone. Cache-read tokens SHALL 
 
 A model the table does not contain, or a listed model with no read multiplier, SHALL yield no dollar figure. The reason SHALL name the table id. The figure SHALL NOT be zero and SHALL NOT be guessed from the model name.
 
-When the uncached input count, the output count, the cache-read count, or the cache-write record is absent, the dollar figure SHALL be absent and the reason SHALL name the missing field. A count that was measured and is zero SHALL be priced as zero. Inside a present cache-write record, a lifetime tier the record omits SHALL be priced as zero. A tier the record carries as absent SHALL make the whole dollar figure absent.
+When the uncached input count, the output count, the cache-read count, or the cache-write record is absent, the dollar figure SHALL be absent and the reason SHALL name the missing field. A count that was measured and is zero SHALL be priced as zero. Inside a present cache-write record, a lifetime tier the record omits SHALL be priced as zero. A tier the record carries as absent SHALL make the whole dollar figure absent. A write record given as a total with no lifetime split SHALL yield no dollar figure, and the reason SHALL name the missing split rather than the table.
 
 The dollar figure SHALL be recorded with the table id that produced it. It SHALL NOT change the eval's exit status, and it SHALL NOT be a bill.
 
@@ -70,6 +70,13 @@ The dollar figure SHALL be recorded with the table id that produced it. It SHALL
 - **THEN** the first figure is absent, with a reason that gives the count of 1
 - **AND** the second figure is priced at the published rates
 
+#### Scenario: Edge case — a cache-write total with no lifetime split names the split
+
+- **GIVEN** a `claude-opus-5-5` usage with every count present whose cache writes are recorded as a total of 5 tokens with no `ephemeral_5m` or `ephemeral_1h` figure
+- **WHEN** the eval prices it
+- **THEN** the dollar figure is absent
+- **AND** the reason says the write rate cannot be chosen without the split, and does not say the table publishes no multiplier
+
 ### Requirement: The outcome eval's default model is a key in the current price table
 
 When no model override is set, the outcome eval SHALL call `claude-opus-5-5` and SHALL record that id on the result. The override, when set, SHALL be recorded as given and SHALL be priced only when it is an exact key in the current table. An override the table does not contain SHALL still run, and its dollar figure SHALL be absent with a reason that names the table id.
@@ -120,3 +127,45 @@ The eval agent SHALL record, beside its four token counts, the largest prompt of
 - **WHEN** the eval reads it
 - **THEN** both the largest prompt and the off-rate count are absent
 - **AND** the four token counts are still summed over both records
+
+### Requirement: The list-price pricer SHALL be held in one shipped module
+
+The function that turns measured tokens into a list-price dollar figure SHALL be held in `lib/price-usage.mjs`. It SHALL import nothing and read nothing beyond its arguments, and it SHALL be the one pricer the outcome eval, the cost-per-task sweep, the report and the run close call. `evals/ship/arms.mjs` SHALL re-export that same function as `priceUsage`.
+
+#### Scenario: Happy path — the evals path re-exports the shipped function
+
+- **GIVEN** the shipped pricer module and the outcome eval's arms module
+- **WHEN** both are imported
+- **THEN** the `priceUsage` the arms module exports is the same function object the shipped module exports
+
+#### Scenario: Failure — the shipped module holds no import
+
+- **GIVEN** the source of `lib/price-usage.mjs`
+- **WHEN** it is read
+- **THEN** it holds no static and no dynamic import
+
+### Requirement: A spending ceiling SHALL count an off-rate usage at its standard-rate floor
+
+When a figure is withheld only for a request at another rate or a prompt past a first rate card, the pricer SHALL also give a floor: the same usage at the standard rate. The outcome eval and the cost-per-task sweep SHALL add that floor to the total their ceiling is checked against, SHALL NOT record or print it as an arm's or a row's spend, and SHALL say how many arms or rows the ceiling counted at the floor.
+
+#### Scenario: Happy path — an off-rate arm stops the sweep at a ceiling below its standard-rate cost
+
+- **GIVEN** an outcome-eval sweep whose first arm records one fast-mode request on a `claude-opus-5-5` usage of one million uncached input tokens, and a ceiling of 3 dollars
+- **WHEN** the sweep checks the ceiling before the next arm
+- **THEN** the next arm does not start and the sweep is partial, its reason naming 4 dollars counted at the standard rate as a floor for 1 off-rate arm
+- **AND** the first arm's spend is absent and the sweep's measured spend is 0
+- **AND** the text says the ceiling counts 1 off-rate arm at the standard rate, a floor
+
+#### Scenario: Edge case — a cost-per-task row is counted at its floor and recorded unpriced
+
+- **GIVEN** a cost-per-task sweep whose first cell records one request at another rate, and a ceiling below that cell's standard-rate cost
+- **WHEN** the sweep checks the ceiling before the next cell
+- **THEN** the next cell does not start and the sweep is partial
+- **AND** the recorded row's dollar figure is absent with the off-rate reason, and the sweep's priced spend is 0
+
+#### Scenario: Failure — a usage with no floor adds nothing to the ceiling
+
+- **GIVEN** an outcome-eval sweep whose arms are left unpriced for a reason other than another rate or a first rate card
+- **WHEN** the sweep runs under a ceiling
+- **THEN** nothing is added to the total the ceiling is checked against, and every arm runs
+- **AND** the text says nothing about a floor

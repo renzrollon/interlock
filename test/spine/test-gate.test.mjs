@@ -9,7 +9,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { createHash } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { symlinkSync, chmodSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { LIMITS } from '../../lib/limits.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -475,4 +477,249 @@ test('test gate: the module does not import the run program', () => {
   const specifiers = [...source.matchAll(/(?:from\s+|import\s*\(\s*)['"]([^'"]+)['"]/g)].map(m => m[1])
   assert.ok(specifiers.length > 0)
   assert.ok(!specifiers.some(s => /(^|\/)run\.mjs$/.test(s)), `imports: ${specifiers.join(', ')}`)
+})
+
+// --- PR #54 review: bounded reads, links, a retried compare, run-start leftovers ---
+//
+// M18/B5, M19 and the three "to investigate" rows of the review, plus B11. A read
+// that could block is made in a child process killed after a few seconds, so a
+// regression fails the test by name instead of hanging the file.
+
+const posixOnly = process.platform === 'win32' ? 'mkfifo, symlinks and modes are POSIX here' : false
+const COMPARED = root => join(root, '.claude', 'ship', 'test-gate.compared.json')
+const MODULE_URL = pathToFileURL(join(ROOT, 'lib', 'test-gate.mjs')).href
+
+/** Call `fn` of the module with JSON `args` in a child process; returns its result and the args as it left them. */
+function inChild(fn, args) {
+  const source =
+    `const gate = await import(${JSON.stringify(MODULE_URL)})\n` +
+    'const [fn, json] = process.argv.slice(1)\n' +
+    'const args = JSON.parse(json)\n' +
+    'const out = gate[fn](...args)\n' +
+    'process.stdout.write(JSON.stringify({ out, args }))\n'
+  const text = execFileSync(process.execPath, ['--input-type=module', '-e', source, fn, JSON.stringify(args)], {
+    timeout: 10_000,
+    encoding: 'utf8'
+  })
+  return JSON.parse(text)
+}
+
+test('test gate: a FIFO swapped in for the profile is read at once as unreadable, at a check and at run start', { skip: posixOnly }, async () => {
+  const root = fresh()
+  try {
+    const { gate, manifest } = await started(root)
+    rmSync(join(root, PROFILE_REL))
+    execFileSync('mkfifo', [join(root, PROFILE_REL)])
+    const { out } = inChild('checkProfile', [root, manifest, 'final check'])
+    assert.equal(out.length, 1, JSON.stringify(out))
+    assert.ok(out[0].startsWith('TEST PROFILE CHANGED:'), out[0])
+    assert.ok(out[0].includes('could not be read') && out[0].includes('not a regular file'), out[0])
+
+    const { args } = inChild('recordProfile', [root, manifestFor(root)])
+    const recorded = args[1].testGate
+    assert.equal(recorded.profile, null)
+    assert.match(recorded.unread, /not a regular file/)
+    const opened = gate.openGuarded(ctxFor(root, []), args[1], 'fix-tests', 'final check')
+    assert.equal(opened.length, 1, JSON.stringify(opened))
+    assert.ok(opened[0].startsWith('TEST GATE NOT COMPARED:') && opened[0].includes('could not be read at run start'), opened[0])
+    assert.doesNotMatch(opened[0], /has no test profile/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('test gate: a FIFO swapped in for the snapshot is read at once as unreadable, and nothing is reported from it', { skip: posixOnly }, async () => {
+  const root = fresh()
+  try {
+    const { manifest } = await openWith(root, { 'test/a.test.mjs': 'A' })
+    put(root, 'test/a.test.mjs', 'changed')
+    rmSync(SNAP(root))
+    execFileSync('mkfifo', [SNAP(root)])
+    const { out, args } = inChild('closeGuarded', [{ root }, manifest])
+    assert.equal(out.length, 1, JSON.stringify(out))
+    assert.ok(out[0].startsWith('TEST GATE NOT COMPARED:'), out[0])
+    assert.ok(out[0].includes('unreadable') && out[0].includes('not a regular file'), out[0])
+    assert.ok(!out[0].includes('test/a.test.mjs'))
+    assert.equal(args[1].testGate.pending, null)
+    assert.equal(existsSync(SNAP(root)), false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('test gate: a profile or a snapshot over its published read cap is not read, and says so', async () => {
+  const root = fresh()
+  try {
+    const a = await started(root)
+    truncateSync(join(root, PROFILE_REL), LIMITS.maxTestProfileBytes + 1)
+    const [changed, ...more] = a.gate.checkProfile(root, a.manifest, 'final check')
+    assert.deepEqual(more, [])
+    assert.ok(changed.startsWith('TEST PROFILE CHANGED:') && changed.includes('could not be read'), changed)
+    assert.ok(changed.includes('maxTestProfileBytes'), changed)
+
+    const atStart = manifestFor(root)
+    a.gate.recordProfile(root, atStart)
+    assert.equal(atStart.testGate.profile, null)
+    assert.match(atStart.testGate.unread, /maxTestProfileBytes/)
+    const opened = a.gate.openGuarded(ctxFor(root, []), atStart, 'fix-tests', 'final check')
+    assert.equal(opened.length, 1, JSON.stringify(opened))
+    assert.ok(opened[0].startsWith('TEST GATE NOT COMPARED:'), opened[0])
+    assert.ok(opened[0].includes('could not be read at run start') && opened[0].includes('maxTestProfileBytes'), opened[0])
+    assert.equal(existsSync(SNAP(root)), false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+
+  const other = fresh()
+  try {
+    const { gate, manifest } = await openWith(other, { 'test/a.test.mjs': 'A' })
+    put(other, 'test/a.test.mjs', 'changed')
+    truncateSync(SNAP(other), LIMITS.maxTestGateSnapshotBytes + 1)
+    const out = gate.closeGuarded({ root: other }, manifest)
+    assert.equal(out.length, 1, JSON.stringify(out))
+    assert.ok(out[0].startsWith('TEST GATE NOT COMPARED:') && out[0].includes('unreadable'), out[0])
+    assert.ok(out[0].includes('maxTestGateSnapshotBytes'), out[0])
+    assert.ok(!out[0].includes('test/a.test.mjs'))
+    assert.equal(manifest.testGate.pending, null)
+  } finally { rmSync(other, { recursive: true, force: true }) }
+})
+
+test('test gate: the profile is read through a link, as the run reads it, and a snapshot that is a link is not', { skip: posixOnly }, async () => {
+  const root = fresh()
+  try {
+    const gate = await load()
+    put(root, 'elsewhere/profile.json', JSON.stringify(PROFILE))
+    symlinkSync(join(root, 'elsewhere/profile.json'), join(root, PROFILE_REL))
+    const manifest = manifestFor(root)
+    gate.recordProfile(root, manifest)
+    assert.ok(manifest.testGate.profile, JSON.stringify(manifest.testGate))
+    assert.equal(manifest.testGate.profile.sha256, sha(JSON.stringify(PROFILE)))
+    assert.deepEqual(gate.checkProfile(root, manifest, 'final check'), [])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+
+  const other = fresh()
+  try {
+    const { gate, manifest } = await openWith(other, { 'test/a.test.mjs': 'A' })
+    const real = join(other, 'elsewhere.json')
+    writeFileSync(real, readFileSync(SNAP(other)))
+    rmSync(SNAP(other))
+    symlinkSync(real, SNAP(other))
+    put(other, 'test/a.test.mjs', 'changed')
+    const out = gate.closeGuarded({ root: other }, manifest)
+    assert.equal(out.length, 1, JSON.stringify(out))
+    assert.ok(out[0].startsWith('TEST GATE NOT COMPARED:') && out[0].includes('unreadable'), out[0])
+    assert.ok(!out[0].includes('test/a.test.mjs'))
+  } finally { rmSync(other, { recursive: true, force: true }) }
+})
+
+test('test gate: listed test paths that are not regular files are counted in one NOT COMPARED line, once per count', { skip: posixOnly }, async () => {
+  const root = fresh()
+  try {
+    const { gate, manifest } = await started(root)
+    put(root, 'test/a.test.mjs', 'A')
+    put(root, 'fixtures/real/b.txt', 'B')
+    symlinkSync(join(root, 'test/a.test.mjs'), join(root, 'test/link.test.mjs'))
+    symlinkSync(join(root, 'fixtures/real'), join(root, 'test/linked-dir'))
+    const listed = ['test/a.test.mjs', 'test/link.test.mjs', 'test/linked-dir']
+    const out = gate.openGuarded(ctxFor(root, listed), manifest, 'fix-tests', 'final check')
+    assert.equal(out.length, 1, JSON.stringify(out))
+    assert.ok(out[0].startsWith('TEST GATE NOT COMPARED:'), out[0])
+    for (const t of ['fix-tests', 'final check', '2 listed test path(s)', 'not regular files', 'not watched']) assert.ok(out[0].includes(t), t)
+    assert.deepEqual(JSON.parse(readFileSync(SNAP(root), 'utf8')).files.map(f => f.path), ['test/a.test.mjs'], 'the regular file is still watched')
+    assert.deepEqual(manifest.testGate.pending, { stage: 'fix-tests', label: 'final check', stageIndex: 3 })
+
+    // The next stage with the same count raises no second line; a new count does.
+    const again = gate.openGuarded(ctxFor(root, listed), manifest, 'remediation', 'round 1')
+    assert.ok(!again.some(b => b.includes('not regular files')), JSON.stringify(again))
+    const fewer = gate.openGuarded(ctxFor(root, listed.slice(0, 2)), manifest, 'remediation', 'round 2')
+    assert.equal(fewer.filter(b => b.includes('1 listed test path(s)')).length, 1, JSON.stringify(fewer))
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('test gate: a retry of a subcommand that threw before it persisted the manifest still compares the stage', async () => {
+  const root = fresh()
+  try {
+    const { gate, manifest } = await openWith(root, { 'test/a.test.mjs': 'A' })
+    put(root, 'test/a.test.mjs', 'changed')
+    const persisted = JSON.parse(JSON.stringify(manifest)) // what run.json still holds
+    const first = gate.closeGuarded({ root }, manifest) // the call that then threw
+    assert.equal(first.length, 1)
+    assert.ok(first[0].startsWith('TESTS CHANGED IN A GUARDED STAGE:') && first[0].includes('test/a.test.mjs'), first[0])
+    assert.equal(existsSync(SNAP(root)), false)
+
+    const retry = gate.closeGuarded({ root }, persisted)
+    assert.equal(retry.length, 1, JSON.stringify(retry))
+    assert.ok(retry[0].startsWith('TESTS CHANGED IN A GUARDED STAGE:') && retry[0].includes('test/a.test.mjs'), retry[0])
+    assert.ok(!retry[0].includes('absent'), retry[0])
+    assert.equal(persisted.testGate.pending, null)
+
+    // The next guarded stage starts from what is there now and drops the moved copy.
+    assert.deepEqual(gate.openGuarded(ctxFor(root, ['test/a.test.mjs']), persisted, 'remediation', 'round 2'), [])
+    assert.equal(existsSync(COMPARED(root)), false)
+    assert.equal(existsSync(SNAP(root)), true)
+    assert.deepEqual(gate.closeGuarded({ root }, persisted), [])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('test gate: a leftover snapshot path that is a directory is named at run start, and the profile is still recorded', async () => {
+  const root = fresh()
+  try {
+    mkdirSync(SNAP(root), { recursive: true })
+    writeFileSync(join(SNAP(root), 'inside'), 'x')
+    writeProfile(root, PROFILE)
+    const gate = await load()
+    const manifest = manifestFor(root)
+    const out = gate.recordProfile(root, manifest)
+    assert.equal(out.length, 1, JSON.stringify(out))
+    assert.ok(out[0].startsWith('TEST GATE NOT COMPARED:'), out[0])
+    for (const t of ['run start', 'could not be removed', 'EISDIR']) assert.ok(out[0].includes(t), `${t}: ${out[0]}`)
+    assert.ok(manifest.testGate.profile, 'the profile is recorded all the same')
+    assert.equal(manifest.testGate.profile.sha256, sha(readFileSync(join(root, PROFILE_REL))))
+    assert.deepEqual(gate.checkProfile(root, manifest, 'final check'), [], 'no check blames an earlier release')
+
+    put(root, 'test/a.test.mjs', 'A')
+    const opened = gate.openGuarded(ctxFor(root, ['test/a.test.mjs']), manifest, 'fix-tests', 'final check')
+    assert.equal(opened.length, 1, JSON.stringify(opened))
+    assert.ok(opened[0].startsWith('TEST GATE NOT COMPARED:') && opened[0].includes('could not be written'), opened[0])
+    assert.ok(!/earlier release/.test(opened[0]), opened[0])
+    assert.equal(manifest.testGate.pending, null)
+    assert.equal(existsSync(join(SNAP(root), 'inside')), true, 'the directory is left as it is')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('test gate: a profile that exists and cannot be read at run start is recorded as unread, and the guarded stage names the cause', { skip: posixOnly || (process.getuid && process.getuid() === 0 ? 'root reads a mode-000 file' : false) }, async () => {
+  const root = fresh()
+  const path = writeProfile(root, PROFILE)
+  try {
+    const gate = await load()
+    const missing = { runId: 'r', stageIndex: 1, testProfilePath: join(root, 'no-such-profile.json') }
+    gate.recordProfile(root, missing)
+    assert.equal(missing.testGate.profile, null)
+    assert.equal(Object.prototype.hasOwnProperty.call(missing.testGate, 'unread'), false, 'no file is not a read failure')
+
+    chmodSync(path, 0o000)
+    const manifest = manifestFor(root)
+    assert.deepEqual(gate.recordProfile(root, manifest), [])
+    assert.equal(manifest.testGate.profile, null)
+    assert.match(manifest.testGate.unread, /EACCES/)
+    const opened = gate.openGuarded(ctxFor(root, []), manifest, 'remediation', 'round 1')
+    assert.equal(opened.length, 1, JSON.stringify(opened))
+    for (const t of ['remediation', 'round 1', 'could not be read at run start', 'EACCES']) assert.ok(opened[0].includes(t), `${t}: ${opened[0]}`)
+    assert.doesNotMatch(opened[0], /has no test profile/)
+  } finally {
+    chmodSync(path, 0o644)
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('test gate: a run with no test file identified says so at its first guarded stage alone', async () => {
+  const gate = await load()
+  const noProfile = { runId: 'r', stageIndex: 1, testGate: { profile: null, spoken: [], pending: null } }
+  const first = gate.openGuarded(ctxFor('/nowhere', []), noProfile, 'remediation', 'round 1')
+  assert.equal(first.length, 1)
+  assert.ok(first[0].startsWith('TEST GATE NOT COMPARED:') && /no test profile/.test(first[0]), first[0])
+  assert.ok(first[0].includes('later guarded stage'), first[0])
+  assert.deepEqual(gate.openGuarded(ctxFor('/nowhere', []), noProfile, 'remediation', 'round 2'), [])
+  assert.deepEqual(gate.openGuarded(ctxFor('/nowhere', []), noProfile, 'fix-tests', 'final check'), [])
+
+  const earlier = { runId: 'r', stageIndex: 1 }
+  assert.equal(gate.checkProfile('/nowhere', earlier, 'final check').length, 1)
+  const once = gate.openGuarded(ctxFor('/nowhere', []), earlier, 'remediation', 'round 1')
+  assert.equal(once.length, 1)
+  assert.ok(once[0].includes('earlier release'), once[0])
+  assert.deepEqual(gate.openGuarded(ctxFor('/nowhere', []), earlier, 'remediation', 'round 2'), [])
 })

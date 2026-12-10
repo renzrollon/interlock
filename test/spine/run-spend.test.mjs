@@ -358,6 +358,27 @@ test('run-spend: formatSpendLine counts results without usage after the unpriced
   assert.ok(text.includes('; unpriced: some-model-nobody-priced (1); 1 without usage'), text)
 })
 
+test('run-spend: formatSpendLine says why a listed model was withheld, and never shows its floor', async () => {
+  const off = await line([
+    row({ agentId: 'a1', servedModels: ['claude-opus-5-5'], usage: { ...usage({ inputTokens: 1_000_000 }), otherRateRequests: 1 } })
+  ])
+  assert.ok(off.includes('; unpriced: claude-opus-5-5 (1, off-rate)'), off)
+  assert.ok(off.startsWith('spend: no list price'), 'the standard-rate floor is never the run\'s spend')
+  assert.ok(!off.includes('$'), off)
+
+  const mixed = await line([
+    row({ agentId: 'a1', servedModels: ['claude-opus-5-5'], usage: { ...usage({ inputTokens: 1 }), otherRateRequests: 2 } }),
+    row({ agentId: 'a2', servedModels: ['claude-opus-5-5'], usage: { ...usage({ inputTokens: 1 }), otherRateRequests: 1 } }),
+    row({ agentId: 'a3', servedModels: ['claude-opus-5-5'], usage: usage({ inputTokens: 1, cacheCreationInputTokens: { total: 5 } }) })
+  ])
+  assert.ok(mixed.includes('; unpriced: claude-opus-5-5 (3, 2 off-rate)'), mixed)
+
+  const long = await line([
+    row({ agentId: 'a1', servedModels: ['claude-haiku-5-5'], usage: usage({ inputTokens: 1_000_000 }) })
+  ])
+  assert.ok(long.includes('; unpriced: claude-haiku-5-5 (1, over the first rate card)'), long)
+})
+
 test('run-spend: formatSpendLine prints a model id that holds a line break on one line', async () => {
   const text = await line([row({ servedModels: ['evil\nmodel\r\n  id'], usage: usage({ inputTokens: 1 }) })])
   assert.ok(!/[\r\n]/.test(text), 'the line is one line')

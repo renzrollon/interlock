@@ -25,6 +25,7 @@ import {
   ceilingStop,
   checkFixtureSolvable,
   differenceFor,
+  formatSweep,
   measuresFor,
   modelUnderTest,
   preflight,
@@ -32,6 +33,7 @@ import {
   readPublishedLimits,
   removeScratchRoot,
   selectAgent,
+  sweepArms,
   versionUnderTest
 } from '../../evals/ship/run.mjs'
 
@@ -78,6 +80,87 @@ test('the ceiling stops the next arm and never a run in flight', () => {
   // An unavailable ceiling and unmeasured spend both mean the eval does not know
   // its own cost. That is a thing to say, not a reason to refuse to run.
   assert.equal(ceilingStop({ spentUsd: 99, ceilingUsd: null, fixture: 'f', arm: 'loop' }).stop, false)
+})
+
+test('a sweep with an off-rate arm stops at a ceiling below its standard-rate cost, and the floor is never its spend', async () => {
+  const usage = {
+    requests: 2,
+    inputTokens: 1_000_000,
+    outputTokens: 0,
+    cacheReadInputTokens: 0,
+    cacheCreationInputTokens: { ephemeral_5m: 0, ephemeral_1h: 0 },
+    otherRateRequests: 1,
+    reason: null
+  }
+  const priced = priceUsage(usage, 'claude-opus-5-5', MODEL_PRICES)
+  assert.equal(priced.usd, null, 'an off-rate usage stays unpriced')
+  assert.equal(priced.floorUsd, 4, 'its standard-rate floor is the same usage at the list rate')
+
+  const sweep = {
+    spentUsd: 0,
+    spendMeasured: true,
+    ceilingFloorUsd: 0,
+    ceilingFloorArms: 0,
+    partial: false,
+    partialReason: null,
+    results: []
+  }
+  const started = []
+  await sweepArms({
+    sweep,
+    fixtures: [{ id: 'f1' }, { id: 'f2' }],
+    arms: ['loop', 'control'],
+    ceilingUsd: 3,
+    runOne: async (fixture, arm) => {
+      started.push(`${fixture.id}/${arm}`)
+      return {
+        fixture: fixture.id,
+        arm,
+        signal: 'none',
+        reason: 'stub',
+        spendUsd: priced.usd,
+        ...(typeof priced.floorUsd === 'number' ? { spendFloorUsd: priced.floorUsd } : {})
+      }
+    }
+  })
+  assert.deepEqual(started, ['f1/loop'], 'the arm after the floor met the ceiling must not start')
+  assert.equal(sweep.partial, true)
+  assert.match(sweep.partialReason, /\$4 counted at the standard rate as a floor for 1 off-rate arm/)
+  assert.match(sweep.partialReason, /did not run and is not recorded as a failure/)
+  assert.equal(sweep.spentUsd, 0, 'the floor is never added to the measured spend')
+  assert.equal(sweep.spendMeasured, false)
+  assert.equal(sweep.ceilingFloorUsd, 4)
+  assert.equal(sweep.ceilingFloorArms, 1)
+  assert.equal(sweep.results[0].spendUsd, null, 'the arm keeps its own figure unpriced')
+  assert.equal('spendFloorUsd' in sweep.results[0], false, 'the floor is taken off the kept result')
+
+  const text = formatSweep({
+    version: 'v',
+    host: 'h',
+    model: 'claude-opus-5-5',
+    evalAgent: 'a',
+    ceilingUsd: 3,
+    priceTable: MODEL_PRICES.id,
+    differences: [],
+    recorded: 0,
+    historyPath: null,
+    ...sweep
+  })
+  assert.match(text, /ceiling counts 1 off-rate arm\(s\) at the standard rate, a floor/)
+  assert.doesNotMatch(text, /\$4\b(?! counted)/, 'the text never shows the floor as a spend')
+
+  // An unpriced arm with no floor (an unlisted model) still adds nothing, as before.
+  const plain = { ...sweep, spentUsd: 0, spendMeasured: true, ceilingFloorUsd: 0, ceilingFloorArms: 0, partial: false, results: [] }
+  await sweepArms({
+    sweep: plain,
+    fixtures: [{ id: 'f1' }],
+    arms: ['loop', 'control'],
+    ceilingUsd: 3,
+    runOne: async (fixture, arm) => ({ fixture: fixture.id, arm, signal: 'none', reason: 'stub', spendUsd: null })
+  })
+  assert.equal(plain.results.length, 2)
+  assert.equal(plain.partial, false)
+  assert.doesNotMatch(formatSweep({ ...plain, differences: [], recorded: 0 }), /ceiling counts/)
 })
 
 test('an unpriced model yields no spend figure rather than a zero or a guessed tier', () => {

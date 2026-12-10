@@ -160,6 +160,12 @@ Dollars print with four decimals, the pricer's precision, so a run that cost und
 
 `skills/report/SKILL.md` tells the model to present every indicator with its value, its denominator and what it licenses, so the spend indicator is read by a model whatever the code says. §3 gains one sentence: the spend dollars are list price at the table the report names, an estimate of what the tokens cost per token and never what a run was charged, and the host's own figure is another provenance that is never added to them. Its tokens are pinned in `test/skills.test.mjs`. It restates no number.
 
+### 5b. Answers to the PR #54 review (D20, D21)
+
+- **The ceiling counts an off-rate usage at a floor (D20).** `priceUsage` keeps `usd: null` for a usage withheld for a request at another rate or a prompt past a first rate card, and adds `cause` (`off-rate` or `over the first rate card`) and, when the four terms can be priced, `floorUsd`: the same usage at the standard list rate with both rules ignored. The outcome eval's arm loop moves into `sweepArms` in `evals/ship/run.mjs`, which adds a floor to `ceilingFloorUsd` and counts the arm in `ceilingFloorArms`; `ceilingStop` stops on `spentUsd + floorUsd`, and the floor is taken off the arm's result before it is kept, so the arm reads `spendUsd: null` and `spentUsd` stays measured spend. `formatSweep` prints `ceiling counts N off-rate arm(s) at the standard rate, a floor`. `evals/ship/matrix.mjs` keeps `ceilingFloorUsd` and `ceilingFloorCells` the same way and writes the row unpriced. `lib/run-spend.mjs` never reads `floorUsd`; it reads `cause`, and the close tail prints it after the count (`claude-opus-5-5 (1, off-rate)`).
+- **The per-run list is capped (D21).** `spend.perRun` in `--json` holds the newest `REPORT_CAPS.maxPerRunSpendListed` runs by recorded start time, then run id (the order of 602a82b), and `spend.perRunOmitted` counts the rest. Every total, split and the per-run mean still read every scanned run. The cap prints as the `report per-run spend list cap` row of `interlock limits`. Neither the text nor the HTML lists a run; both print the one note `perRunListNote` builds when runs were left off.
+- **Smaller answers.** `agentUsage` stores both optional counts normalised (`nullableCount`). A `{ total }` cache-write record is unpriced with a reason that names the missing lifetime split, not the table. The report skill pin gains `never what a run was charged`.
+
 ### 6. Test pins this change meets
 
 The pin rule is in `tasks.md`. Known pins that change meaning here:
@@ -187,7 +193,7 @@ Not pins: `test/spine/cost-per-task.test.mjs:139` and `test/spine/eval-history.t
 
 ## How it is undone
 
-Remove the `spendLine` argument at the close, the `spend` key from the indicators and its section on the three surfaces, and the report skill's sentence with its pin. The two new modules have no other caller except the evals re-export, which points back at a function with the same contract. Reverting the table restores the id `anthropic-list-2026-10`; eval rows written under the December id keep that id and stay readable. No file on disk has a new shape.
+Remove the `spendLine` argument at the close, the `spend` key from the indicators and its section on the three surfaces, and the report skill's sentence with its pin. The two new modules have no other caller except the evals re-export, which points back at a function with the same contract. Reverting the table restores the id `anthropic-list-2026-10`; eval rows written under the December id keep that id and stay readable. No existing key in a file on disk changes shape: the one addition is the two optional keys `largestPromptTokens` and `otherRateRequests` on an agent-result usage row and on an eval usage record (§3a), written only when the source carries them. Every reader picks usage fields by name, so a reverted release reads those rows and ignores the two keys.
 
 ## Open Questions
 

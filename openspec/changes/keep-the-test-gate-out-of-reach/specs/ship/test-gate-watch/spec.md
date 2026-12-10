@@ -227,3 +227,77 @@ Both comparisons SHALL be made by the `run` subcommands. No hook, hook registrat
 - **GIVEN** the published limits
 - **WHEN** `interlock limits` prints them
 - **THEN** it prints the bound on watched test files, the bound on their bytes and the cap on named paths
+
+### Requirement: The watch's logic SHALL be held in `lib/test-gate.mjs`
+
+The profile record, the snapshot, the comparison and the text of the three banners SHALL be held in `lib/test-gate.mjs`, which SHALL NOT import the run program. `lib/run.mjs` SHALL call its functions and SHALL hold none of that logic itself.
+
+#### Scenario: Happy path — the run program calls the module
+
+- **GIVEN** `lib/test-gate.mjs` and `lib/run.mjs`
+- **WHEN** their imports are read
+- **THEN** `lib/test-gate.mjs` exports the three banner prefixes, `recordProfile`, `checkProfile`, `openGuarded` and `closeGuarded`, and imports nothing from `lib/run.mjs`
+- **AND** `lib/run.mjs` imports those four functions from it
+
+### Requirement: The watch SHALL read each file without blocking and within a published size
+
+The watch SHALL read the test profile, the snapshot and each test file without blocking on a FIFO, and SHALL read none larger than its published read cap. The snapshot and the test files SHALL NOT be read through a symbolic link; the profile SHALL be read as the run reads it. A file the watch will not read SHALL be named in a banner with the cause.
+
+#### Scenario: Failure — a FIFO in place of the profile
+
+- **GIVEN** a run whose profile file an agent replaced with a FIFO
+- **WHEN** the next check compares the profile
+- **THEN** the comparison returns at once with `TEST PROFILE CHANGED` saying the file could not be read because it is not a regular file
+
+#### Scenario: Failure — a FIFO or an oversized file in place of the snapshot
+
+- **GIVEN** a guarded stage whose snapshot file was replaced with a FIFO, or grown past the published snapshot read cap
+- **WHEN** the stage returns
+- **THEN** the comparison returns at once with `TEST GATE NOT COMPARED` saying the snapshot is unreadable and why
+- **AND** no path is reported as changed from it
+
+#### Scenario: Edge case — a profile kept behind a link is read through it
+
+- **GIVEN** a test profile that is a symbolic link to a regular file
+- **WHEN** the run starts and a check compares the profile
+- **THEN** the digest of the linked file is recorded and the check raises nothing
+
+### Requirement: A reason that holds for the whole run SHALL be said once
+
+When no test file is identified for a run (it has no profile, its profile could not be read at run start, or an earlier release started it), the first guarded stage SHALL say so with the cause, and later stages SHALL NOT repeat it. Listed test paths that are not regular files SHALL be counted in one `TEST GATE NOT COMPARED` line, once per count in a run, and the regular files SHALL still be compared.
+
+#### Scenario: Happy path — a strict run with no profile is said once
+
+- **GIVEN** a strict run that started with no profile and reaches two remediation rounds
+- **WHEN** both rounds are emitted
+- **THEN** the first round carries `TEST GATE NOT COMPARED` naming the missing profile, and the second carries none
+
+#### Scenario: Failure — a profile that could not be read at run start is named
+
+- **GIVEN** a profile file that exists and that `run start` could not read
+- **WHEN** the first guarded stage opens
+- **THEN** it carries `TEST GATE NOT COMPARED` saying the profile could not be read at run start, with the cause, and not that the run has no profile
+
+#### Scenario: Edge case — a test file listed as a link is counted
+
+- **GIVEN** a listed test path that is a symbolic link and one that is a regular file
+- **WHEN** a guarded stage opens
+- **THEN** it carries one `TEST GATE NOT COMPARED` line counting one path that is not a regular file
+- **AND** the snapshot holds the regular file
+
+### Requirement: A comparison SHALL survive a subcommand that fails before it records the run
+
+When a `run` subcommand compares a pending snapshot and fails before it persists the run manifest, its retry SHALL compare the same stage and report the same paths. A snapshot left by an earlier run that `run start` cannot remove SHALL be named with its cause, and the profile SHALL still be recorded.
+
+#### Scenario: Failure — a retried subcommand reports the same paths
+
+- **GIVEN** a guarded stage during which `test/a.test.mjs` changed, and a subcommand that compared it and stopped before it wrote the manifest
+- **WHEN** the subcommand is run again
+- **THEN** it carries `TESTS CHANGED IN A GUARDED STAGE` naming `test/a.test.mjs`, not that the snapshot is absent
+
+#### Scenario: Edge case — a leftover snapshot path that is a directory
+
+- **GIVEN** a directory at the snapshot path when the run starts
+- **WHEN** `interlock run start` starts the run
+- **THEN** the run carries `TEST GATE NOT COMPARED` saying the leftover could not be removed, with the error
+- **AND** the profile is recorded, and no later check says an earlier release started the run

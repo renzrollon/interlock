@@ -576,3 +576,135 @@ test('the module’s source holds no import', () => {
   assert.doesNotMatch(source, /\bimport\s*\(/, 'no dynamic import')
   assert.doesNotMatch(source, /\brequire\s*\(/, 'no require')
 })
+
+// --- PR #54 review fixes (change declare-new-dependencies-in-the-design, tasks §4) ----------
+//
+// The time-bound tests feed the pull request's own text in the shape that took quadratic time
+// before: each measured several seconds at this size, and each scan is now linear. The bound
+// is far above the linear cost and far below the quadratic one.
+
+const TIME_BOUND_MS = 1000
+
+/** Run `fn`, assert it finished under the bound, and return its result. */
+function underBound(label, fn) {
+  const started = performance.now()
+  const out = fn()
+  const took = performance.now() - started
+  assert.ok(took < TIME_BOUND_MS, `${label} took ${Math.round(took)} ms, over ${TIME_BOUND_MS} ms`)
+  return out
+}
+
+test('parseManifest pip: an -e target that is a URL or a VCS reference is not local (M1)', () => {
+  const entries = entriesOf('pip', '-e git+https://host.example/x/pkg.git#egg=pkg\n--editable=https://host.example/p.zip\n')
+  assert.equal(entries.length, 2)
+  for (const e of entries) assert.deepEqual([!!e.local, !!e.exact], [false, false], e.name)
+  assert.equal(entries[0].name, 'git+https://host.example/x/pkg.git#egg=pkg')
+})
+
+test('parseManifest pip: an -e target that is a path, or the current directory, is still local (M1)', () => {
+  const entries = entriesOf('pip', '-e .\n-e ./libs/foo\n--editable ../bar\n-e file:///srv/pkg\n')
+  assert.equal(entries.length, 4)
+  for (const e of entries) assert.equal(e.local, true, e.name)
+})
+
+test('parseManifest pip: a line of prose is not a requirement, and names its line (M9)', () => {
+  const out = parse('pip', 'flask==3.0.0\nthe system shall log in.\n')
+  assert.equal(out.ok, false)
+  assert.equal(out.reason, 'line 2 is not a requirement')
+})
+
+test('parseManifest pip: each specifier opening is still a requirement (M9)', () => {
+  const text = [
+    'a==1.0', 'b===1.0', 'c!=1.0', 'd~=1.4', 'e<2', 'f<=2', 'g>1', 'h>=1', 'i (>=1.0)',
+    'j @ git+https://host.example/j.git','k', 'l[extra]', 'm ; python_version < "3.9"', 'n [x] == 1.0'
+  ].join('\n')
+  const entries = entriesOf('pip', `${text}\n`)
+  assert.deepEqual(entries.map(e => e.name), ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n'])
+  assert.equal(byName(entries, 'n').exact, true)
+})
+
+test('parseManifest go: a require-block line of 100k slashes and an inner CR reads under the time bound (M2)', () => {
+  const text = `module m\n\nrequire (\n\texample.com/a v1.0.0 ${'/'.repeat(100_000)}\rx\n)\n`
+  const entries = underBound('a 100k-slash go line', () => entriesOf('go', text))
+  assert.deepEqual(entries.map(e => [e.name, e.spec]), [['example.com/a', 'v1.0.0']])
+})
+
+test('parseManifest go: a single require with 100k spaces and an inner CR reads under the time bound (M2)', () => {
+  const text = `module m\n\nrequire${' '.repeat(100_000)}example.com/a v1.0.0 // x\ry\n`
+  const entries = underBound('a 100k-space require line', () => entriesOf('go', text))
+  assert.deepEqual(entries.map(e => e.name), ['example.com/a'])
+})
+
+test('parseManifest go: // indirect is still read after another comment, and not inside a longer word (M2)', () => {
+  const text = 'module m\n\nrequire (\n\ta.com/x v1.0.0 // pinned // indirect\n\ta.com/y v1.0.0 // indirectly\n)\n'
+  const entries = entriesOf('go', text)
+  assert.equal(byName(entries, 'a.com/x').indirect, true)
+  assert.equal(byName(entries, 'a.com/y').indirect, false)
+})
+
+test('declaredAt: a version token followed by 100k dots reads under the time bound (M3)', () => {
+  const got = underBound('a 100k-dot version', () => mod().declaredAt(`zod 1.2.3-a${'.'.repeat(100_000)}b\n`, 'npm', 'zod'))
+  assert.equal(got.length, 1)
+  assert.ok(got[0].startsWith('1.2.3-a'))
+  assert.ok(!got[0].endsWith('.'), 'the trailing dots are trimmed')
+})
+
+test('declaredAt: a run of 100k = signs reads under the time bound (F-745e134b)', () => {
+  const got = underBound('a 100k = run', () => mod().declaredAt(`zod ${'='.repeat(100_000)}\n`, 'npm', 'zod'))
+  assert.deepEqual(got, [])
+})
+
+test('declaredAt: the version scan keeps the v and = prefix, the boundary and the trailing trim', () => {
+  const cases = [
+    ['zod =1.2.3 v2.0.0', ['=1.2.3', 'v2.0.0']],
+    ['zod 1.2.3-', ['1.2.3']],
+    ['zod 1.2.3-beta.1.', ['1.2.3-beta.1']],
+    ['zod ==== 1.2', ['1.2']],
+    ['zod x1.2.3 1.2.3', ['1.2.3']],
+    ['zod@1.2.3+build.5', ['1.2.3+build.5']],
+    ['zod 1.2.3.-a', ['1.2.3']]
+  ]
+  for (const [line, want] of cases) assert.deepEqual(mod().declaredAt(`${line}\n`, 'npm', 'zod'), want, line)
+})
+
+test('indexDesign: 5,000 names against a 300 KB design read under the time bound, and agree with declaredAt (M4)', () => {
+  const rows = []
+  for (let i = 0, size = 0; size < 300_000; i++) {
+    const row = `| pkg-${i % 6000} | 1.${i}.0 | filler text for the design line ${i} |`
+    rows.push(row)
+    size += row.length + 1
+  }
+  const design = rows.join('\n')
+  const names = Array.from({ length: 5000 }, (_, i) => `pkg-${i}`)
+  for (const format of ['npm', 'pip']) {
+    const got = underBound(`5,000 ${format} names`, () => {
+      const index = mod().indexDesign(design, format)
+      return names.map(name => index.declaredAt(name))
+    })
+    for (const i of [0, 17, 4999]) assert.deepEqual(got[i], mod().declaredAt(design, format, names[i]), `${format} ${names[i]}`)
+    assert.ok(got[17].includes('1.17.0'), `pkg-17 is declared at 1.17.0: ${got[17]}`)
+  }
+})
+
+test('indexDesign: a name with a character outside the token set is matched as the line scan matched it', () => {
+  const index = mod().indexDesign('| example.com/~user/mod | v1.2.0 |\n| a@b | 2.0.0 |\n', 'go')
+  assert.deepEqual(index.declaredAt('example.com/~user/mod'), ['v1.2.0'])
+  assert.deepEqual(index.declaredAt('a@b'), ['2.0.0'])
+  assert.deepEqual(index.declaredAt('example.com/~user'), [])
+})
+
+test('declaredAt: a 100k-character name that overlaps itself reads under the time bound (M10)', () => {
+  const name = 'a'.repeat(100_000)
+  const got = underBound('a self-overlapping name', () => mod().declaredAt(`${'a'.repeat(400_000)}x 1.0.0\n`, 'npm', name))
+  assert.deepEqual(got, [])
+})
+
+test('pointsIntoVendored: a local target through node_modules or vendor, and no other (M11)', () => {
+  const into = mod().pointsIntoVendored
+  for (const spec of ['file:vendor/wrapper', 'link:../node_modules/x', 'portal:./vendor', './vendor/bar-1.0-py3-none-any.whl', 'file:///srv/vendor/pkg']) {
+    assert.equal(into(spec), true, spec)
+  }
+  for (const spec of ['workspace:*', 'file:../shared', 'link:./vendors/x', './libs/foo', '.', 'file:my_vendor']) {
+    assert.equal(into(spec), false, spec)
+  }
+})

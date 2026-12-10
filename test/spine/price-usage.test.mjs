@@ -224,6 +224,57 @@ test('price-usage: the check order is missing field, then another rate, then the
   assert.match(offAndBig.reason, /\b2\b/)
 })
 
+// --- the standard-rate floor --------------------------------------------------
+
+test('price-usage: a figure withheld for another rate or a long prompt carries a standard-rate floor, never a usd', async () => {
+  const off = await priceUsage(usage({ inputTokens: 1_000_000, otherRateRequests: 1 }), 'claude-opus-5-5', PRICES)
+  assert.equal(off.usd, null)
+  assert.equal(off.floorUsd, 4, 'the floor is the same usage at the standard list rate')
+  assert.equal(off.cause, 'off-rate')
+
+  const long = await priceUsage(usage({ inputTokens: 1_000_000 }), 'claude-haiku-5-5', PRICES)
+  assert.equal(long.usd, null)
+  assert.match(long.reason, /no request.s prompt size was recorded/)
+  assert.equal(long.floorUsd, 0.1, 'the floor ignores the first rate card limit')
+  assert.equal(long.cause, 'over the first rate card')
+
+  // A priced figure, and a figure withheld for any other reason, carry no floor.
+  const priced = await priceUsage(usage({ inputTokens: 1_000_000 }), 'claude-opus-5-5', PRICES)
+  assert.equal(priced.usd, 4)
+  assert.equal('floorUsd' in priced, false)
+  assert.equal('cause' in priced, false)
+  const missing = await priceUsage(usage({ inputTokens: null, otherRateRequests: 1 }), 'claude-opus-5-5', PRICES)
+  assert.equal('floorUsd' in missing, false)
+  const unlisted = await priceUsage(usage({ inputTokens: 1, otherRateRequests: 1 }), 'claude-opus-5', PRICES)
+  assert.equal('floorUsd' in unlisted, false)
+  // An off-rate usage whose write tier has no multiplier has no floor either.
+  const unknownTier = await priceUsage(
+    usage({ otherRateRequests: 1, cacheCreationInputTokens: { ephemeral_9h: 5 } }),
+    'claude-opus-5-5',
+    PRICES
+  )
+  assert.equal(unknownTier.usd, null)
+  assert.match(unknownTier.reason, /standard list rate/)
+  assert.equal('floorUsd' in unknownTier, false)
+})
+
+test('price-usage: a cache-write total with no tier split names the missing split, not the table', async () => {
+  const result = await priceUsage(
+    { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 1, cacheCreationInputTokens: { total: 5 } },
+    'claude-opus-5-5',
+    PRICES
+  )
+  assert.equal(result.usd, null)
+  assert.match(result.reason, /cache writes as a total/)
+  assert.match(result.reason, /no ephemeral_5m\/ephemeral_1h split/)
+  assert.match(result.reason, /write rate cannot be chosen/)
+  assert.doesNotMatch(result.reason, /publishes no cache write multiplier/)
+
+  // A tier the table truly lacks still names the table.
+  const unknown = await priceUsage(usage({ cacheCreationInputTokens: { ephemeral_9h: 5 } }), 'claude-opus-5-5', PRICES)
+  assert.match(unknown.reason, new RegExp(`${TABLE_ID} publishes no cache write multiplier for tier "ephemeral_9h"`))
+})
+
 // --- the module itself --------------------------------------------------------
 
 test('price-usage: the module source holds no import', () => {

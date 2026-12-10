@@ -1197,3 +1197,74 @@ test('dependency manifests: a lockfile, an unread format and a vendored path giv
   assert.deepEqual(notes, [])
   rmSync(root, { recursive: true, force: true })
 })
+
+// --- PR #54 review fixes to the dependency gather (change declare-new-dependencies-in-the-design, tasks §4) ---
+
+test('dependency manifests: the base side is read at the diff’s merge base, not the moved --base tip (M13)', () => {
+  const root = repo()
+  const MERGE_BASE = 'mb000000000000000000000000000000000000cc'
+  const { input, reads } = gatherDependencies(root, {
+    paths: ['package.json'],
+    shape: { mergeBase: MERGE_BASE },
+    read: ref => {
+      // The target dropped `old` after the fork; the merge base still holds it.
+      if (ref === BASE) return { text: npm({ left: '1.0.0' }) }
+      if (ref === MERGE_BASE) return { text: npm({ left: '1.0.0', old: '2.0.0' }) }
+      return { text: npm({ left: '1.0.1', old: '2.0.0' }) }
+    }
+  })
+  const dependencies = dependenciesOf(input)
+  assert.deepEqual(readsOf(reads), [`${HEAD}:package.json`, `${MERGE_BASE}:package.json`].sort())
+  assert.equal(dependencies.base, BASE, 'the fact still names the --base ref')
+  assert.deepEqual(dependencies.manifests[0].added, [], 'a name the target dropped after the fork is not added')
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: a renamed manifest reads its new path at the head against its old path at the base (M14)', () => {
+  const root = repo()
+  const { input, reads } = gatherDependencies(root, {
+    paths: ['svc/package.json', 'app/package.json'],
+    shape: { renamedFrom: ['svc/package.json'], renamedTo: ['app/package.json'] },
+    read: (ref, path) => {
+      if (ref === BASE && path === 'svc/package.json') return { text: npm({ left: '1.0.0' }) }
+      if (ref === HEAD && path === 'app/package.json') return { text: npm({ left: '1.0.0', zod: '3.23.8' }) }
+      return { absent: true }
+    }
+  })
+  const dependencies = dependenciesOf(input)
+  assert.deepEqual(readsOf(reads), [`${BASE}:svc/package.json`, `${HEAD}:app/package.json`].sort())
+  assert.equal(dependencies.manifests.length, 1)
+  const [manifest] = dependencies.manifests
+  assert.deepEqual([manifest.path, manifest.from, manifest.state], ['app/package.json', 'svc/package.json', 'read'])
+  assert.deepEqual(manifest.added.map(e => e.name), ['zod'], 'only the name the move also added')
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: a manifest under a test or fixture path is not read and not counted toward the bound (B4)', () => {
+  const root = repo()
+  const fixtures = Array.from({ length: LIMITS.maxManifestsRead + 1 }, (_, i) => `evals/ship/fixtures/f${i}/start/package.json`)
+  const { input, reads } = gatherDependencies(root, {
+    paths: [...fixtures, 'test/fixtures/app/go.mod', 'package.json'],
+    read: (ref, path) => ({ text: path === 'package.json' ? npm({}) : npm({ express: '^4.18.0' }) })
+  })
+  const dependencies = dependenciesOf(input)
+  assert.equal(dependencies.overBound, null, 'test-path manifests are not counted')
+  assert.deepEqual(dependencies.manifests.map(m => m.path), ['package.json'])
+  assert.deepEqual(readsOf(reads), [`${BASE}:package.json`, `${HEAD}:package.json`].sort())
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: a read that fails at the head names the head side in its note (B9)', () => {
+  const root = repo()
+  const { input, notes } = gatherDependencies(root, {
+    paths: ['package.json'],
+    read: ref => {
+      if (ref === HEAD) throw new Error('cannot resolve "head" to a commit')
+      return { text: npm({}) }
+    }
+  })
+  assert.equal(dependenciesOf(input), null)
+  oneNote(notes, /the dependency manifests at the head/)
+  assert.doesNotMatch(notes[0].what, /files at the base/)
+  rmSync(root, { recursive: true, force: true })
+})

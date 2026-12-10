@@ -1244,6 +1244,23 @@ test('watched test bounds: positive, printed, and read by lib/test-gate.mjs by n
   for (const key of keys) assert.ok(source.includes(`LIMITS.${key}`), `lib/test-gate.mjs must read LIMITS.${key}`)
 })
 
+test('test gate read caps: positive, printed, read by lib/test-gate.mjs by name, and a snapshot at the file bound fits', () => {
+  const keys = ['maxTestProfileBytes', 'maxTestGateSnapshotBytes']
+  const printed = formatLimits()
+  for (const key of keys) {
+    assert.ok(Number.isInteger(LIMITS[key]) && LIMITS[key] > 0, `${key} is a positive integer`)
+    assert.ok(printed.includes(String(LIMITS[key])), `formatLimits must print a row holding ${key}`)
+  }
+  const source = readFileSync(join(ROOT, 'lib', 'test-gate.mjs'), 'utf8')
+  for (const key of keys) assert.ok(source.includes(`LIMITS.${key}`), `lib/test-gate.mjs must read LIMITS.${key}`)
+  // An entry is a path, a 64-hex digest and about 30 bytes of JSON; at the file
+  // bound the snapshot cap must hold entries with paths of a few hundred characters.
+  assert.ok(
+    LIMITS.maxTestGateSnapshotBytes >= LIMITS.maxWatchedTestFiles * 512,
+    'LIMITS.maxTestGateSnapshotBytes must hold a snapshot of maxWatchedTestFiles entries'
+  )
+})
+
 test('manifest read bounds: positive, printed, read by lib/merge-evidence.mjs by name, and never below the size band', () => {
   const keys = ['maxManifestBytes', 'maxManifestsRead']
   const printed = formatLimits()
@@ -1259,4 +1276,17 @@ test('manifest read bounds: positive, printed, read by lib/merge-evidence.mjs by
     LIMITS.maxManifestsRead >= MERGE_BANDS.maxChangedFilesForMerge,
     'LIMITS.maxManifestsRead must stay at or above MERGE_BANDS.maxChangedFilesForMerge'
   )
+})
+
+test('dependency names judged: positive, printed, and read by lib/merge-confidence.mjs by name (PR #54 review, M4)', () => {
+  assert.ok(
+    Number.isInteger(LIMITS.maxDependencyNamesJudged) && LIMITS.maxDependencyNamesJudged > 0,
+    'maxDependencyNamesJudged is a positive integer'
+  )
+  assert.ok(
+    formatLimits().includes(`dependency names judged (max, per manifest)`),
+    'formatLimits must print the dependency names judged row'
+  )
+  const source = readFileSync(join(ROOT, 'lib', 'merge-confidence.mjs'), 'utf8')
+  assert.ok(source.includes('LIMITS.maxDependencyNamesJudged'), 'lib/merge-confidence.mjs must read LIMITS.maxDependencyNamesJudged')
 })

@@ -4662,7 +4662,7 @@ test('spend docs: the indicators, stop, evals docs and the report skill name the
   const indicators = need('docs/11-the-indicators.md', ['spend', 'list price', 'price table id', 'first rate card limit', 'unpriced'])
   const stops = need('docs/04-when-it-stops.md', ['spend:', 'not established', 'agent-result', 'agents unrecorded'])
   need('docs/14-evals.md', ['lib/price-usage.mjs'])
-  need('skills/report/SKILL.md', ['spend', 'list price', 'never added'])
+  need('skills/report/SKILL.md', ['spend', 'list price', 'never added', 'never what a run was charged'])
   // The id and the limit are read from `interlock limits`, never restated.
   assert.ok(!indicators.includes('anthropic-list-'), 'docs/11 must not carry the price table id')
   assert.ok(!stops.includes('anthropic-list-'), 'docs/04 must not carry the price table id')

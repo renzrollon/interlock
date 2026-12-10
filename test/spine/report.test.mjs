@@ -1969,6 +1969,57 @@ test('spend: a run with an unpriced result is left out of the per-run mean but k
   }
 })
 
+test('spend: the JSON per-run list holds the newest runs up to the cap, counts the rest, and every figure reads them all', () => {
+  const dir = root()
+  try {
+    const cap = REPORT_CAPS.maxPerRunSpendListed
+    assert.ok(Number.isInteger(cap) && cap > 0, 'interlock limits publishes the per-run list cap')
+    const total = cap + 3
+    const idOf = n => `cap-run-${String(total - n).padStart(4, '0')}`
+    for (let n = 0; n < total; n += 1) {
+      // Run ids run backwards against start time, so the list is chosen by start, never by id.
+      const ts = new Date(Date.UTC(2026, 7, 1, 0, 0, n)).toISOString()
+      trajectory(dir, idOf(n), [
+        { type: 'run-start', ts },
+        { ...agentResult(`a${n}`, 'claude-sonnet-5-5', { inputTokens: 1_000_000 }), ts },
+        { type: 'run-complete', leftoverTaskIds: [], ts }
+      ])
+    }
+    const report = buildReport(dir)
+    const s = report.indicators.spend
+    assert.equal(s.perRun.length, cap)
+    assert.equal(s.perRunOmitted, 3)
+    assert.deepEqual(
+      s.perRun.map(run => run.runId),
+      Array.from({ length: cap }, (_, i) => idOf(i + 3)),
+      'the newest runs by start time, listed oldest first'
+    )
+    assert.equal(s.usd.value, total * 2, 'the total still reads every scanned run')
+    assert.equal(s.usdPerRun.observedOf, total, 'the per-run mean still reads every scanned run')
+
+    const note = `newest ${cap} of ${total} runs, 3 left off`
+    const text = formatReport(report)
+    assert.ok(text.includes(note), 'the text says how many runs the JSON list left off')
+    assert.ok(!text.includes('cap-run-'), 'the text still prints no line per run')
+    const html = unescapeHtml(renderReportHtml(report))
+    assert.ok(html.includes(note), 'the HTML says the same')
+    assert.ok(!html.includes('cap-run-'), 'the HTML prints no line per run either')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+
+  const small = root()
+  try {
+    spendRun(small, 'run-only', [OPUS_MILLION_IN()])
+    const report = buildReport(small)
+    assert.equal(report.indicators.spend.perRunOmitted, 0)
+    assert.ok(!formatReport(report).includes('per-run list in --json'), 'nothing is said when nothing was left off')
+    assert.ok(!unescapeHtml(renderReportHtml(report)).includes('per-run list in --json'))
+  } finally {
+    rmSync(small, { recursive: true, force: true })
+  }
+})
+
 test('spend: a kind nobody recorded is absent, and a result with no kind has its own entry last', () => {
   const dir = root()
   try {

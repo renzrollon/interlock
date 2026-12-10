@@ -92,3 +92,26 @@ When the close's join found briefed agents with no recorded usage, on a host who
 - **GIVEN** a run whose trajectory holds two priced agent results and one line that does not parse
 - **WHEN** the close prints its summary
 - **THEN** the line counts the two results and ends with `1 trajectory lines not read`
+
+### Requirement: The spend line SHALL be summed by `lib/run-spend.mjs` and SHALL say why a listed model is unpriced
+
+`lib/run-spend.mjs` SHALL sum and format the spend line, pricing through `lib/price-usage.mjs` and reading only the run's own trajectory; the report SHALL total each run with it. A model the table does not list SHALL print its count alone after `unpriced:`. A listed model withheld for a request at another rate or a prompt past its first rate card SHALL print the cause after its count, and its standard-rate floor SHALL NOT be printed as spend.
+
+#### Scenario: Happy path — an off-rate result names its cause
+
+- **GIVEN** a run with one `claude-opus-5-5` result with complete usage that records one request at another rate
+- **WHEN** the spend line is formatted
+- **THEN** the line names `claude-opus-5-5 (1, off-rate)` after `unpriced:`
+- **AND** it reads `no list price` and holds no dollar figure
+
+#### Scenario: Edge case — causes are counted when only some results share one
+
+- **GIVEN** three `claude-opus-5-5` results, two with a request at another rate and one whose cache writes carry no lifetime split
+- **WHEN** the spend line is formatted
+- **THEN** the line names `claude-opus-5-5 (3, 2 off-rate)` after `unpriced:`
+
+#### Scenario: Failure — a model the table does not list prints its count alone
+
+- **GIVEN** a run with one result served by a model the table does not list
+- **WHEN** the spend line is formatted
+- **THEN** the line names that model followed by `(1)` and no cause

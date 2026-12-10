@@ -613,6 +613,30 @@ test('an unpriced row adds nothing to the total the ceiling is checked against',
   }
 })
 
+test('an off-rate row counts toward the ceiling at its standard-rate floor and stays unpriced on disk', async () => {
+  const root = scratch()
+  try {
+    const usage = measuredUsage({ otherRateRequests: 1 })
+    const floor = priceUsage(usage, 'claude-opus-5-5', MODEL_PRICES).floorUsd
+    assert.equal(typeof floor, 'number')
+    const { runCell, calls } = fakeCells(() => ({ status: 'ran', judge: 'pass', usage, durationMs: 1 }))
+    // A ceiling below one off-rate cell's standard-rate cost.
+    const sweep = await runMatrix({ ...offline(root), models: ['claude-opus-5-5'], ceilingUsd: floor / 2, runCell })
+    assert.equal(calls.length, 1, 'the cell after the floor met the ceiling must not start')
+    assert.equal(sweep.partial, true)
+    assert.match(sweep.partialReason, /standard rate as a floor for 1 off-rate cell/)
+    assert.equal(sweep.spentUsd, 0, 'the floor is never added to the priced spend')
+    assert.equal(sweep.ceilingFloorUsd, floor)
+    assert.equal(sweep.ceilingFloorCells, 1)
+    const [row] = readCostPerTask(root).records
+    assert.equal(row.usd, null, 'the row stays unpriced: the floor is never its spend')
+    assert.match(row.usdReason, /standard list rate/)
+    assert.equal(sweep.cells[0].usd, null)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('the ceiling check is a boundary decision with nothing to stop when no ceiling was published', () => {
   assert.equal(matrixCeilingStop({ spentUsd: 1e9, ceilingUsd: null }).stop, false)
   assert.equal(matrixCeilingStop({ spentUsd: 4, ceilingUsd: 5 }).stop, false)

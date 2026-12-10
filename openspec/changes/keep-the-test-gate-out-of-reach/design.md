@@ -46,10 +46,10 @@ See `proposal.md` for why. What shapes the approach:
 | `TEST_GATE_BANNER_PREFIXES` | frozen list | `TEST PROFILE CHANGED:`, `TESTS CHANGED IN A GUARDED STAGE:`, `TEST GATE NOT COMPARED:` |
 | `profileCommands(profile)` | pure | the `{ key, text }` list of §2, sorted by key |
 | `diffSnapshots(before, now)` | pure | `{ changed, removed }` path lists, sorted |
-| `recordProfile(root, manifest)` | reads | at run start: sets `manifest.testGate` (§2) and removes a snapshot file an earlier run left |
+| `recordProfile(root, manifest)` | reads | at run start: sets `manifest.testGate` (§2) and removes a snapshot file, or its compared copy, an earlier run left |
 | `checkProfile(root, manifest, label)` | reads | returns the banners of §2 |
 | `openGuarded(ctx, manifest, stage, label)` | reads, writes the snapshot | returns the banners of §3 |
-| `closeGuarded(ctx, manifest)` | reads, removes the snapshot | returns the banners of §4; an empty list when nothing is pending |
+| `closeGuarded(ctx, manifest)` | reads, moves the snapshot aside | returns the banners of §4; an empty list when nothing is pending |
 
 Each of the four functions returns banner strings and never throws: a failure inside it becomes a `TEST GATE NOT COMPARED:` banner. `lib/run.mjs` gains one import and these calls, each one line:
 
@@ -74,12 +74,14 @@ Alternative: put the logic in `lib/run.mjs`. Rejected: the size pin.
 manifest.testGate = {
   profile: { path, sha256, commands: [{ key, text }], roots: [string] } | null,
   spoken: [],
-  pending: null
+  pending: null,
+  unread: string   // only when a profile file exists and could not be read (D24)
 }
 ```
 
 - `sha256` is over the file's bytes as read. `commands` holds, for each of the six sections the planner reads, `<section>.command` and `<section>.cwd` where the profile carries a string there. `roots` is `testRootsFromProfile(profile).roots`.
-- No path, or a file that cannot be read: `profile: null`. A file that reads and does not parse gets its digest, with `commands` and `roots` empty.
+- No path, or no file: `profile: null`. A file that exists and cannot be read (a mode that refuses it, not a regular file, over `LIMITS.maxTestProfileBytes`): `profile: null` and `unread` holding the cause, on one line (D24). A file that reads and does not parse gets its digest, with `commands` and `roots` empty.
+- The profile is read through `readBounded` (§7): through a link, as the run's own reads follow one, without blocking on a FIFO, and at most `LIMITS.maxTestProfileBytes` bytes (D20). `checkProfile` reads it the same way, and an unreadable state names the cause.
 - The field is added to the manifest; the schema id stays `interlock.run/1`.
 
 `checkProfile(root, manifest, label)`:
@@ -102,12 +104,12 @@ Alternative: hold the run to the commands recorded at the start. Rejected for th
 `openGuarded(ctx, manifest, stage, label)`, in order:
 
 1. A snapshot still pending (a stage that never returned) is closed first, as §4.
-2. `manifest.testGate.profile` is null: `TEST GATE NOT COMPARED: <stage> (<label>): the run has no test profile, so no test file is identified`. No snapshot. This mirrors the hook, which allows without a profile. On a record defaulted for an earlier release (`spoken` holds `absent`; D18) the reason reads `no test file is identified for a run an earlier release started` instead, because that run may well have a profile.
+2. `manifest.testGate.profile` is null: `TEST GATE NOT COMPARED: <stage> (<label>): the run has no test profile, so no test file is identified in this or a later guarded stage`. No snapshot. This mirrors the hook, which allows without a profile. On a record defaulted for an earlier release (`spoken` holds `absent`; D18) the reason reads `no test file is identified for a run an earlier release started` instead, because that run may well have a profile; on a record with `unread` it reads `the test profile could not be read at run start (<cause>)` (D24). The reason holds for the whole run, so it is said at the first guarded stage alone: `spoken` takes `unidentified` (D22).
 3. List: `ctx.deps.gitText(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'])`. A missing function or a thrown error: `TEST GATE NOT COMPARED: <stage> (<label>): the test files could not be listed (<reason>)`.
-4. Keep each listed path that `isTestPath` accepts under the recorded `roots` and that is a regular file now. A link or a directory is left out.
+4. Keep each listed path that `isTestPath` accepts under the recorded `roots` and that is a regular file now. A link or a directory is left out and counted; after the snapshot is written, a count above zero raises `TEST GATE NOT COMPARED: <stage> (<label>): <n> listed test path(s) are not regular files (a link or a directory) and are not watched in this or a later guarded stage`, once per count in a run (`spoken` takes `not-regular:<n>`; D23). A listed path with no file behind it is not counted.
 5. Bounds: more paths than `LIMITS.maxWatchedTestFiles`, or a total size (from `statSync`) over `LIMITS.maxWatchedTestBytes`: `TEST GATE NOT COMPARED: <stage> (<label>): <n> test files, <bytes> bytes, is over the published bound (<which>)`. No file is read.
 6. Read and hash each file. A file that cannot be read is recorded with `sha256: null`.
-7. Write `.claude/ship/test-gate.json` through a temporary file and a rename: `{ schema: 'interlock.test-gate/1', runId, stage, label, stageIndex, takenAt, files: [{ path, sha256 }] }`, paths relative to the root with forward slashes, sorted. Set `manifest.testGate.pending = { stage, label, stageIndex }`. A failed write is a `TEST GATE NOT COMPARED` banner with the reason, and `pending` stays null.
+7. Write `.claude/ship/test-gate.json` through a temporary file and a rename: `{ schema: 'interlock.test-gate/1', runId, stage, label, stageIndex, takenAt, files: [{ path, sha256 }] }`, paths relative to the root with forward slashes, sorted. Set `manifest.testGate.pending = { stage, label, stageIndex }`. A failed write is a `TEST GATE NOT COMPARED` banner with the reason, and `pending` stays null. A snapshot over `LIMITS.maxTestGateSnapshotBytes` is not written and says so, so the read cap of §4 never refuses a snapshot the run wrote. The compared copy of an earlier stage (§4) is removed first (D21).
 
 - **The window (D4)** runs from the step's emission to the next subcommand, so it covers the agent's whole turn whether or not the stage marker was published.
 - **Why git lists the files (D3).** The profile's roots alone miss colocated tests, and a walk would descend into lane worktrees and ignored output. Tracked plus untracked-and-not-ignored is what the run could commit.
@@ -120,6 +122,8 @@ Alternative: hold the run to the commands recorded at the start. Rejected for th
 | `maxWatchedTestFiles` | 20000 | the largest public suites measured keep 4,611 (`microsoft/vscode`) and 4,050 (`kubernetes/kubernetes`) files under `isTestPath`'s rule, so about four times the larger; about 28 µs a file to read and hash here, so about 0.6 s a pass, and a snapshot near 2.2 MB, at the bound |
 | `maxWatchedTestBytes` | 268435456 | 256 MiB, about 2.5 times vscode's 101.8 MiB of test files and fixtures (64 MiB would leave that suite never compared); 256 MiB hashes in 81 ms in memory here |
 | `watchedTestPathsNamed` | 5 | the figure `LIMITS.haltFailingTests` gives the red-suite halt row, for the same reason: one line a person reads first (D12) |
+| `maxTestProfileBytes` | 1048576 | 1 MiB, the figure `maxManifestBytes` gives a hand-written JSON record; a profile is a few hundred bytes (D20) |
+| `maxTestGateSnapshotBytes` | 16777216 | 16 MiB: a snapshot at `maxWatchedTestFiles` is near 2.2 MB, and this holds that many entries with paths of about 800 characters (D20) |
 
 - **What the bounds count.** Both apply to the paths step 4 keeps, never to the listing. The listing (every tracked and untracked, not ignored path) is bounded by the git reader's own 256 MiB output buffer (`cli/interlock:2603`); an overflow there is the `could not be listed` reason of step 3, never a bound banner.
 
@@ -128,10 +132,10 @@ Alternative: hold the run to the commands recorded at the start. Rejected for th
 `closeGuarded(ctx, manifest)`:
 
 - `pending` null: an empty list.
-- Read `.claude/ship/test-gate.json`. Absent, unreadable, or with a `runId` other than `manifest.runId`, or a `stage`, `label` or `stageIndex` other than `pending`'s: `TEST GATE NOT COMPARED: <stage> (<label>): the snapshot is <absent | unreadable | not this step's>`, the stage and label read from `pending`. Nothing is reported from it. The `stage` and `label` are compared because an inter-wave fix attempt does not move `stageIndex` (§1).
+- Move `.claude/ship/test-gate.json` to `.claude/ship/test-gate.compared.json` and read it there; with no snapshot to move, read a compared copy left there (D21). Read it through `readBounded` without following a link and at most `LIMITS.maxTestGateSnapshotBytes` bytes (D20). Absent, unreadable, or with a `runId` other than `manifest.runId`, or a `stage`, `label` or `stageIndex` other than `pending`'s: `TEST GATE NOT COMPARED: <stage> (<label>): the snapshot is <absent | unreadable (<cause>) | not this step's>`, the stage and label read from `pending`. Nothing is reported from it. The `stage` and `label` are compared because an inter-wave fix attempt does not move `stageIndex` (§1).
 - For each path of the snapshot, read and hash the file now. No file: `removed`. A digest that differs, a null on one side alone included: `changed`. The second pass needs no listing, so it works on a host with no git.
 - Any `changed` or `removed`: `TESTS CHANGED IN A GUARDED STAGE: <stage> (<label>): changed <paths>; removed <paths>[; and <n> more] — nothing was restored`. At most `LIMITS.watchedTestPathsNamed` paths are named over the two lists, changed first.
-- Remove the snapshot file and set `pending` to null, whatever was found, so one stage is compared one time.
+- Set `pending` to null, whatever was found, so one stage is compared one time. The snapshot path is already free. The compared copy stays until the next guarded stage or the next `run start` removes it: the subcommand persists the manifest after `closeGuarded` returns, and a subcommand that throws first leaves `pending` set on disk, so its retry reads the copy and reports the same paths instead of `the snapshot is absent` (D21). Where the move fails, the snapshot is read in place and removed, as before.
 
 - **Added tests raise nothing:** only the snapshot's paths are read.
 - **A halted run (D13).** A run that stops between a guarded step and its continuation still has `pending` set. The close calls `closeGuarded`, so the comparison is made there and lands in the close's banners.
@@ -153,9 +157,19 @@ Alternative: hold the run to the commands recorded at the start. Rejected for th
 - The hook contract tests pass unedited.
 - **Fixtures.** A run in a test that has a profile and reaches a guarded stage now lists files. The shared harness (`test/helpers/ship-harness.mjs`) needs no edit: `makeRepo` builds a real git repository (`:436-456`) and the harness drives the real CLI, which supplies `gitText`, so a run that read clean still reads clean. A test that calls the run program in process with its own `ctx.deps` and no `gitText` (`test/spine/run.test.mjs:1021-1027`, a remediation loop) now carries `TEST GATE NOT COMPARED`; it asserts actions, not banners, so it is untouched. A test of that kind that does assert a banner list gains a `gitText`. Only a test about the absence admits `TEST GATE NOT COMPARED`.
 
+### 7. Answers to the PR #54 review (D20 to D27)
+
+The review of 2026-12-10 (`openspec/changes/total-what-a-run-spent/mr-review.md` M6, M18, M19 and its three "to investigate" rows; `mr-blast-radius.md` B2, B5, B11) changed the module and its docs alone. `lib/run.mjs` is not edited for it, and no step, verdict or exit code moves: every answer is a banner or a file the watch reads.
+
+- **One bounded reader (D20).** `readBounded(abs, maxBytes, { follow, bound })` is the reader `digestOf` used for test files, made general: open with `O_NONBLOCK` (and `O_NOFOLLOW` unless `follow`), `fstat` the descriptor, refuse anything not a regular file or over `maxBytes`, read at most the size it reports. Test files and the snapshot are read without following a link; the profile follows one, because `readProfile` in `lib/run.mjs` does and a profile kept behind a link is an ordinary setup.
+- **A compared copy (D21).** `closeGuarded` moves the snapshot rather than removing it (§4), `openGuarded` and `recordProfile` remove the copy.
+- **Run-wide reasons once (D22, D23).** No test file identified, and a count of listed paths that are not regular files, are said once a run through `spoken`.
+- **Run-start causes (D24, D25).** An unreadable profile is recorded as `unread`; a leftover that cannot be removed is named with its error, and the profile is still recorded, so no later check blames an earlier release.
+- **What is not changed (D26, D27).** `run start` still removes an unclosed earlier run's snapshot without a line, and a file the suite itself writes under a test root is still watched.
+
 ## Risks / Trade-offs
 
-- [A suite that writes tracked files into its test directory changes digests] → it starts as a banner; ignored output is not listed at all.
+- [A suite that writes tracked files into its test directory changes digests] → it starts as a banner; ignored output is not listed at all. Kept on purpose (D27): a rewritten jest snapshot is the edit the banner exists for.
 - [An agent edits the manifest or the snapshot] → out of scope, and said in the docs.
 - [`lib/run.mjs` headroom] → about 3,200 bytes today; this and `total-what-a-run-spent` take under 1,300 together. Later briefs that edit the run program put their logic in modules of their own.
 - [A profile created mid-run by a run that started with none] → the run still reads none; the hook reads it. Not changed here.
@@ -165,7 +179,7 @@ Alternative: hold the run to the commands recorded at the start. Rejected for th
 
 ## How it is undone
 
-Remove the import and the calls from `lib/run.mjs`, the module, the three limits keys and the docs. A manifest that carries `testGate` is read by the older code as it reads any unknown field: not at all. A `test-gate.json` left on disk is removed by hand or ignored; nothing else reads it.
+Remove the import and the calls from `lib/run.mjs`, the module, the five limits keys and the docs. A manifest that carries `testGate` is read by the older code as it reads any unknown field: not at all. A `test-gate.json` or `test-gate.compared.json` left on disk is removed by hand or ignored; nothing else reads it.
 
 ## Open Questions
 

@@ -187,13 +187,13 @@ When the diff changes a lockfile and no dependency manifest, read or not read, t
 
 ### Requirement: The dependency signal SHALL contact no registry
 
-The signal and the gather behind it SHALL read the repository alone: the manifests the diff touched, at the base and at the head, and the change's design. They SHALL NOT look a name up in a package registry, and whether a package exists SHALL be left to the person the amber band sends the change to.
+The signal and the gather behind it SHALL read the repository alone: the manifests the diff touched, at the merge base and at the head, and the change's design. They SHALL NOT look a name up in a package registry, and whether a package exists SHALL be left to the person the amber band sends the change to.
 
 #### Scenario: Happy path — the manifests are read from the repository at two commits
 
 - **GIVEN** a diff that touches `package.json`
 - **WHEN** the input is gathered
-- **THEN** the file is read at the base and at the head through version control, and nothing else is contacted
+- **THEN** the file is read at the merge base and at the head through version control, and nothing else is contacted
 
 #### Scenario: Edge case — a name that exists in no registry and is declared reads green
 
@@ -202,11 +202,63 @@ The signal and the gather behind it SHALL read the repository alone: the manifes
 - **THEN** `diff.dependencies` is green, because existence is not checked
 - **AND** the delivery documentation says that the signal checks the declaration and not the registry
 
+### Requirement: The manifest rules SHALL be held in one module that imports nothing
+
+The path rules that class a dependency file, the npm, pip and go readers, the added-names comparison and the rule for what a design counts as declaring SHALL be held in `lib/manifest-diff.mjs`, which imports nothing. The gather and the signal SHALL take those rules from it, so the two cannot disagree on which file is a manifest or which name is declared.
+
+#### Scenario: Happy path — the gather and the signal read one rule
+
+- **GIVEN** a diff that changes `package.json`
+- **WHEN** the input is gathered and the merge confidence is assessed
+- **THEN** the gather reads `package.json` as a manifest, and the signal does not name it as one the gather did not read
+
+#### Scenario: Edge case — the module holds no import
+
+- **GIVEN** the source of `lib/manifest-diff.mjs`
+- **WHEN** it is read
+- **THEN** it holds no static import, no dynamic import and no `require`
+
+### Requirement: A file the dependency signal does not judge SHALL be counted, and an entry it cannot settle SHALL read amber
+
+A manifest, an unread format or a lockfile under a test or fixture path, by the rule the size signal uses for a test file, SHALL be counted in the evidence, read at neither end, and SHALL NOT be amber on its own. A local entry whose target runs through a `node_modules` or `vendor` directory, a requirements line that is not a requirement, and a manifest adding more names than the published judging bound SHALL each read amber, needing a person.
+
+#### Scenario: Happy path — a fixture project's manifest is counted and not read
+
+- **GIVEN** a diff that changes `evals/ship/fixtures/docs-and-code/start/package.json`, which gains `express` at `^4.18.0`, and no other manifest
+- **WHEN** the input is gathered and the merge confidence is assessed
+- **THEN** the gather does not read that file, and `diff.dependencies` is green
+- **AND** its evidence says one dependency file under a test or fixture path was not read
+
+#### Scenario: Failure — a local entry that points into a vendored path reads amber
+
+- **GIVEN** a diff whose `package.json` gains `wrapper` at `file:vendor/wrapper`
+- **WHEN** the merge confidence is assessed
+- **THEN** `diff.dependencies` is amber, marked as needing a person
+- **AND** its evidence names `wrapper` and `file:vendor/wrapper` and says the manifest there is not read
+
+#### Scenario: Failure — a requirements line of prose does not parse
+
+- **GIVEN** a diff whose `docs/requirements-review.txt` holds a sentence of prose
+- **WHEN** the input is gathered and the merge confidence is assessed
+- **THEN** the file reads as not parsed, naming the line, and `diff.dependencies` is amber
+
+#### Scenario: Failure — more added names than the judging bound
+
+- **GIVEN** a read manifest that adds more names than the published bound on names judged in one manifest
+- **WHEN** the merge confidence is assessed
+- **THEN** `diff.dependencies` is amber, its evidence names the count and the bound by its published name, and no name in that manifest is judged
+
+#### Scenario: Edge case — an editable requirement fetched from a URL is not local
+
+- **GIVEN** a diff whose `requirements.txt` gains `-e git+https://host.example/x/pkg.git#egg=pkg`
+- **WHEN** the input is gathered and the merge confidence is assessed
+- **THEN** the entry is not local and not one exact version, and `diff.dependencies` is amber
+
 ## MODIFIED Requirements
 
 ### Requirement: The assessment's input SHALL be gathered the same way for the command and for a run's close
 
-The command and a ship run's close SHALL obtain the assessment's input from one gather, so that the same repository state and the same supplied inputs yield the same signal results from either. The gather SHALL read from the repository what the repository can say for itself: the change and its artifacts, the decision ledger, the delta checklist, the living list, drift, and, with a base, the diff shape, the review policy committed at the base, the spec-coverage facts and the contents of the dependency manifests the diff touched, at the base and at the head. A fact the gather could not read SHALL leave its signal unobserved or as the signal's own rule decides, never green by default, and SHALL be reported with its reason: by the command on standard error, and by a run's close in its degradation block. A missing means of reaching version control SHALL be such a fact and SHALL NOT end the caller.
+The command and a ship run's close SHALL obtain the assessment's input from one gather, so that the same repository state and the same supplied inputs yield the same signal results from either. The gather SHALL read from the repository what the repository can say for itself: the change and its artifacts, the decision ledger, the delta checklist, the living list, drift, and, with a base, the diff shape, the review policy committed at the base, the spec-coverage facts and the contents of the dependency manifests the diff touched, at the merge base and at the head. A fact the gather could not read SHALL leave its signal unobserved or as the signal's own rule decides, never green by default, and SHALL be reported with its reason: by the command on standard error, and by a run's close in its degradation block. A missing means of reaching version control SHALL be such a fact and SHALL NOT end the caller.
 
 Rationale: two assemblies of one input drift apart, and the drift would show as two verdicts for one change. The gather is `lib/merge-evidence.mjs`.
 
@@ -236,6 +288,19 @@ Rationale: two assemblies of one input drift apart, and the drift would show as 
 - **WHEN** the input is gathered with a base
 - **THEN** the file the diff changed is read at the base and at the head, and the other two are not read
 - **AND** a manifest that cannot be read at either end is reported with its reason and is not treated as adding nothing
+
+#### Scenario: Edge case — the base side is read at the merge base, not the moved target
+
+- **GIVEN** a branch whose `package.json` keeps `old`, and a target branch that dropped `old` after the branch point
+- **WHEN** the input is gathered with the target as the base
+- **THEN** the manifest's base side is read at the merge base, and `old` is not an added name
+
+#### Scenario: Edge case — a moved manifest is read against its old path
+
+- **GIVEN** a diff that renames `svc/package.json` to `app/package.json` and changes no dependency
+- **WHEN** the input is gathered with a base
+- **THEN** `app/package.json` at the head is compared with `svc/package.json` at the base, and no name is added
+- **AND** the evidence names the old path
 
 ### Requirement: Every registered signal SHALL appear in the output in a fixed order, and every gating signal SHALL have a producer
 

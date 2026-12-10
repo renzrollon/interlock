@@ -251,16 +251,26 @@ export async function runMatrixCell({
  *
  * An unavailable ceiling stops nothing; the sweep has already said it is
  * unbounded.
+ *
+ * `floorUsd` is the one exception to "an unpriced row adds nothing": a row left
+ * unpriced only because a request ran at another rate (or past a first rate
+ * card) carries a standard-rate floor (`priceUsage`'s `floorUsd`), and the sum
+ * of those floors over `floorCells` rows counts here beside the priced spend.
  */
-export function matrixCeilingStop({ spentUsd, ceilingUsd, cell }) {
+export function matrixCeilingStop({ spentUsd, ceilingUsd, cell, floorUsd = 0, floorCells = 0 }) {
   if (ceilingUsd === null || ceilingUsd === undefined) return { stop: false, reason: null }
-  if (!(spentUsd >= ceilingUsd)) return { stop: false, reason: null }
+  const floor = typeof floorUsd === 'number' && Number.isFinite(floorUsd) && floorUsd > 0 ? floorUsd : 0
+  if (!(spentUsd + floor >= ceilingUsd)) return { stop: false, reason: null }
   const name = cell ? `${cell.fixture}/${cell.model}/${cell.effort}` : 'the next cell'
   return {
     stop: true,
     reason:
       `the published ceiling (evals.matrixCostUsd = $${ceilingUsd}) was reached after $${spentUsd} of ` +
-      `priced spend; ${name} and every cell after it did not start and none is a grader failure`
+      `priced spend` +
+      (floor > 0
+        ? ` and $${Math.round(floor * 10000) / 10000} counted at the standard rate as a floor for ${floorCells} off-rate cell(s)`
+        : '') +
+      `; ${name} and every cell after it did not start and none is a grader failure`
   }
 }
 
@@ -308,6 +318,10 @@ export async function runMatrix({
     partial: false,
     partialReason: null,
     spentUsd: 0,
+    // Standard-rate floors of recorded off-rate rows, counted by the ceiling
+    // only: never added to `spentUsd`, never written as a row's `usd`.
+    ceilingFloorUsd: 0,
+    ceilingFloorCells: 0,
     cells: [],
     recorded: 0,
     historyPath: null,
@@ -344,7 +358,13 @@ export async function runMatrix({
     // not run for that reason and the invocation is partial — not a completed
     // grid, and not a failing one.
     if (!ceilingReached) {
-      const stop = matrixCeilingStop({ spentUsd: sweep.spentUsd, ceilingUsd, cell })
+      const stop = matrixCeilingStop({
+        spentUsd: sweep.spentUsd,
+        floorUsd: sweep.ceilingFloorUsd,
+        floorCells: sweep.ceilingFloorCells,
+        ceilingUsd,
+        cell
+      })
       if (stop.stop) {
         ceilingReached = stop.reason
         sweep.partial = true
@@ -402,8 +422,14 @@ export async function runMatrix({
     if (recorded) {
       sweep.recorded++
       sweep.historyPath = written.path
-      // Only a priced, recorded row counts toward the ceiling.
+      // Only a recorded row counts toward the ceiling: a priced one at its
+      // dollars, and an off-rate one at its standard-rate floor, kept apart so
+      // the floor is never read as the row's spend.
       if (typeof row.usd === 'number') sweep.spentUsd = Math.round((sweep.spentUsd + row.usd) * 10000) / 10000
+      else if (typeof priced.floorUsd === 'number') {
+        sweep.ceilingFloorUsd = Math.round((sweep.ceilingFloorUsd + priced.floorUsd) * 10000) / 10000
+        sweep.ceilingFloorCells++
+      }
     } else {
       // The only durable product of a metered cell could not be kept. Stop
       // spending: every cell after this one would be lost the same way.
@@ -497,6 +523,9 @@ function formatSweep(sweep) {
       ` (interlock limits), price table ${sweep.priceTable}, priced spend $${sweep.spentUsd}` +
       (sweep.partial ? `  — PARTIAL: ${sweep.partialReason}` : '')
   )
+  if (sweep.ceilingFloorCells > 0) {
+    lines.push(`  ceiling counts ${sweep.ceilingFloorCells} off-rate cell(s) at the standard rate, a floor`)
+  }
   lines.push('')
   for (const cell of sweep.cells) {
     const name = `${cell.fixture} / ${cell.model} / ${cell.effort}`

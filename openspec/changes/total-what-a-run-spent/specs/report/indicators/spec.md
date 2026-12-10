@@ -91,7 +91,7 @@ The report SHALL attribute an agent result to a model only when the result names
 
 ### Requirement: Spend SHALL be split by agent kind and by served model, and each run SHALL carry its own figures
 
-The report SHALL give the token counts and the dollars per agent kind and per served model, each with its own denominators, and the machine-readable output SHALL carry one entry per run with that run's figures. The report SHALL give the mean dollars per run over the runs whose every counted result was priced, with the number of such runs and the number left out. The parts of each split SHALL add up to the total.
+The report SHALL give the token counts and the dollars per agent kind and per served model, each with its own denominators, and the machine-readable output SHALL carry one entry per listed run, up to the per-run list cap, with that run's figures. The report SHALL give the mean dollars per run over the runs whose every counted result was priced, with the number of such runs and the number left out. The parts of each split SHALL add up to the total.
 
 #### Scenario: Happy path — kinds and models are split and add up
 
@@ -127,6 +127,25 @@ The report SHALL give the token counts and the dollars per agent kind and per se
 - **WHEN** the report is printed as text and as JSON
 - **THEN** the JSON holds 12 run entries
 - **AND** the text prints the totals, the per-run mean and the two splits, and no line per run
+
+### Requirement: The machine-readable per-run spend list SHALL hold the newest runs up to a published cap and SHALL count the rest
+
+The JSON SHALL list run entries only for the newest runs by recorded start time, then run id, up to the cap `interlock limits` publishes, and SHALL give the number of runs it left off. Every spend total, split and the per-run mean SHALL still read every scanned run. The text and HTML outputs SHALL list no run, and SHALL each say how many runs the JSON list left off when it left any.
+
+#### Scenario: Happy path — three runs past the cap are counted, not listed
+
+- **GIVEN** three more recorded runs than the per-run list cap, each with one priced agent result and its own start time
+- **WHEN** the report is built
+- **THEN** the JSON lists as many run entries as the cap, the newest by start time, and says 3 runs were left off
+- **AND** the spend dollars and the per-run mean read every run
+- **AND** the text and the HTML each say how many of the runs the JSON list holds and that 3 were left off
+
+#### Scenario: Edge case — a corpus under the cap is listed whole and says nothing
+
+- **GIVEN** one recorded run with a priced agent result
+- **WHEN** the report is built
+- **THEN** the JSON lists that run and says 0 runs were left off
+- **AND** neither the text nor the HTML prints a note about the per-run list
 
 ### Requirement: A run whose recorded agent results are known to be incomplete SHALL be named and left out of the per-run mean
 
