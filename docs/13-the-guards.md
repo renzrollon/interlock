@@ -120,6 +120,25 @@ No driver carries the marker's path or JSON shape. `lib/prompts/stage.mjs` rende
 
 A marker write that fails is a **non-fatal warning** on the run's trajectory, surfaced through the same banner channel every other run warning uses. The run continues: the marker is a guard input, not a gate the run itself depends on.
 
+## What `guard-tests` does not see
+
+`guard-tests` sees `Edit` and `Write` calls and nothing else. Several things get past it, and some of them reach the tests that judge the run:
+
+- **A shell write.** The `Bash` matcher runs `guard-commit` alone, so `sed -i`, `cat >` or a script can rewrite a test file in any stage.
+- **A window with no marker.** The guard reads the stage from the marker the agent publishes. If the marker was never written, was overwritten by a sibling, or reads as stale, the guard allows under the fail-open rule below.
+- **An inter-wave fix attempt.** After a red check between waves, the run spawns the check again with a briefing to repair the failures. No stage is published for it, so the hook allows test edits there.
+- **The test profile.** The profile names the commands that judge the run, and nothing stops an agent from rewriting it.
+
+The hook is not changed for any of these. The run now watches for them itself, from the `run` subcommands (`lib/test-gate.mjs`):
+
+- **A snapshot when a guarded stage opens.** When the run emits the final check (`fix-tests`), a remediation round (`remediation`) or an inter-wave fix attempt (`inter-wave fix`), it records a digest of each existing test file, tied to the run and to that step. In the inter-wave fix attempt the hook allows a test edit, and this banner is the only signal. The files are those `git ls-files` lists in the working tree, tracked or untracked and not ignored, that the guard's own rule calls a test file under the roots the profile gave at `run start`.
+- **The comparison at the next `run` subcommand.** Whatever arrives next (`run judge`, `run remediated`, `run next` from a resumed driver, or the close of a halted run) reads those files again. A file that changed or was removed raises `TESTS CHANGED IN A GUARDED STAGE`, naming the stage, its check or round and the paths, whichever tool wrote them and whether or not the marker was published. A test added in the stage raises nothing.
+- **The profile at every check.** `run start` records a digest of the profile and each check command it holds. Every check compares the file with that record when it is planned and when it is judged, and a difference raises `TEST PROFILE CHANGED` with the commands that changed.
+- **Banners only.** Neither comparison halts the run, restores a file, changes a step or moves an exit code. A comparison that could not be made raises `TEST GATE NOT COMPARED` with the reason, so silence means "compared, nothing changed".
+- **Published bounds.** The number of watched test files, their total bytes, and how many paths one banner names are rows of `interlock limits`. Over a bound, the stage is reported as not compared and no file is read.
+
+The run's own state files are not protected. An agent that rewrites the run manifest or the snapshot at `.claude/ship/test-gate.json` can hide a change from this watch. An edit made and undone inside one stage is also not seen, because the digests are equal. See [When it stops](04-when-it-stops.md#test-profile-changed) for each banner.
+
 ## The fail-open rule
 
 When a guard cannot determine the stage — marker absent, unreadable, malformed, stale, or the process gone — the edit guards **allow** the tool call.

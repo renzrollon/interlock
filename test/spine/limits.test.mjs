@@ -1232,3 +1232,14 @@ test('the price table is anthropic-list-2026-12 with five models, per-model read
   assert.ok(source.includes('cacheMultipliers.read[model]'), 'price-usage must read cacheMultipliers.read[model]')
   assert.ok(source.includes('cacheMultipliers.write[tier]'), 'price-usage must read cacheMultipliers.write[tier]')
 })
+
+test('watched test bounds: positive, printed, and read by lib/test-gate.mjs by name', () => {
+  const keys = ['maxWatchedTestFiles', 'maxWatchedTestBytes', 'watchedTestPathsNamed']
+  const printed = formatLimits()
+  for (const key of keys) {
+    assert.ok(Number.isInteger(LIMITS[key]) && LIMITS[key] > 0, `${key} is a positive integer`)
+    assert.ok(printed.includes(String(LIMITS[key])), `formatLimits must print a row holding ${key}`)
+  }
+  const source = readFileSync(join(ROOT, 'lib', 'test-gate.mjs'), 'utf8')
+  for (const key of keys) assert.ok(source.includes(`LIMITS.${key}`), `lib/test-gate.mjs must read LIMITS.${key}`)
+})

@@ -802,6 +802,26 @@ A later check is red and at least one failing test name was not among the failin
 
 A comparison with an earlier check could not be made, so the run says so instead of staying silent. Either the unit ran with no total or skipped count against a baseline, or the unit is red and the earlier failing names are incomplete or could not be read. The banner names what was not compared, why, and the earlier check when there is one.
 
+### `TEST PROFILE CHANGED`
+
+The test profile no longer matches what the run recorded about it at `run start`. Each check compares the file with that record when the check is planned and again when it is judged. The banner names the check, the profile file, and each recorded command or working directory whose text changed, with its text at the start and now. If the commands are unchanged it says `no recorded command changed; other fields did`. If the file is gone it says the file was removed, and if it no longer parses it says so. Command texts and paths are printed on one line, and a long command is cut. Each state of the file is raised once per run, and a later change is raised again. The run goes on and uses the profile as it reads now: nothing is halted and no plan is held to the old commands. Someone rewrote the commands that judge the run while it ran. If an agent did it, read its diff before you trust the green result. See [The guards](13-the-guards.md#what-guard-tests-does-not-see).
+
+### `TESTS CHANGED IN A GUARDED STAGE`
+
+An existing test file was changed or removed while an agent worked in a guarded stage, whichever tool wrote it. The guarded stages are `fix-tests` (the final check), `remediation` (a strict run's fixing round) and `inter-wave fix` (a fix attempt after a red check between waves, where the hook allows test edits). The run snapshots the test files when it emits that step and compares them at the next `run` subcommand. The banner names the stage, its check or round, and the changed paths first, then the removed ones, up to the published cap on named paths (`interlock limits`), and counts the rest. A test added in the stage raises nothing. Nothing was restored and the run goes on. A green final check with this banner still commits, and the close lists the banner. Read the named files' diffs. If a test was weakened to make the suite pass, stop and fix it outside the repair. A run that halts inside the stage is compared at its close.
+
+### `TEST GATE NOT COMPARED`
+
+The test gate watch could not make one of its comparisons, so the run says so instead of reading as "nothing changed". The banner names the stage, or `test profile`, the check or round, and one of these reasons:
+
+- the run has no test profile, so no test file is identified (said where a guarded stage opens; a lean run with no profile opens none and stays silent);
+- the test files could not be listed, because the git listing failed or no git reader was given;
+- the number of test files or their total bytes is over a published bound (the `watched test` rows of `interlock limits`), so no file was read;
+- the snapshot is absent, unreadable or not this step's when the stage returns, so nothing is reported from it;
+- the run was started by a release that recorded no profile digest. This is said once, and a guarded stage of that run then says no test file is identified for a run an earlier release started.
+
+The run goes on. If a bound is the reason, the banner names the count, the bytes and the bound. A different bound is an edit to `lib/limits.mjs`.
+
 ### `HANDOFF REJECTED`
 
 A task reported success, but the handoff packet that came with it failed the schema check: not an object, a wrong or missing `status`, a missing field, evidence in the wrong shape, or a packet over the character cap that `interlock limits` publishes. The packet is rejected and never trimmed. The task is **not** failed for it. It is recorded as done, its box is ticked, and the batch's banner names each task and the reason:

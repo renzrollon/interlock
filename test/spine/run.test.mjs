@@ -14,6 +14,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   appendFileSync,
   chmodSync,
@@ -11770,4 +11771,622 @@ test('spend line: a torn trajectory line is counted, not dropped silently', () =
   const [spend] = SPEND_LINES(closed.summary)
   assert.ok(spend.includes('3 of 3 agent results priced'), spend)
   assert.ok(spend.endsWith('; 1 trajectory lines not read'), spend)
+})
+
+// ============================================================================
+// The test gate watch (keep-the-test-gate-out-of-reach, specs/ship/test-gate-watch)
+//
+// `guard-tests` denies an `Edit` or `Write` to a test file in `remediation` and
+// `fix-tests`, and sees nothing else: not a shell write, not an inter-wave fix
+// attempt, not a profile rewritten under it. The run now compares both itself.
+// Each case drives the real `interlock run` subcommands in a temporary git
+// repository and reads what the steps, the manifest and the snapshot file say.
+// Tokens and fields are asserted, never whole sentences. The per-function cases
+// (bounds, a foreign snapshot, a throwing `gitText`) are test-gate.test.mjs's.
+// ============================================================================
+
+const GATE_COMMAND = 'node --test test'
+const GATE_PROFILE = {
+  version: 1,
+  unit: { command: GATE_COMMAND, cwd: '.', single_file: 'node --test <path>' }
+}
+const GATE_TESTS = ['test/a.test.mjs', 'test/b.test.mjs', 'test/c.test.mjs']
+const GATE_SNAPSHOT = '.claude/ship/test-gate.json'
+const GATE_BANNERS = {
+  profile: 'TEST PROFILE CHANGED:',
+  tests: 'TESTS CHANGED IN A GUARDED STAGE:',
+  notCompared: 'TEST GATE NOT COMPARED:'
+}
+
+const sha256Of = bytes => createHash('sha256').update(bytes).digest('hex')
+const gateBanners = (step, prefix) => bannersOf(step).filter(b => String(b).startsWith(prefix))
+
+/** Assert none of the three gate banners is on `step`. */
+function noGateBanner(step, where = '') {
+  for (const prefix of Object.values(GATE_BANNERS)) {
+    assert.deepEqual(gateBanners(step, prefix), [], `${prefix} raised ${where}: ${JSON.stringify(bannersOf(step))}`)
+  }
+}
+
+/** The one banner of `prefix` on `step`, asserted to hold every token. */
+function gateBannerWith(step, prefix, ...tokens) {
+  const found = gateBanners(step, prefix)
+  assert.equal(found.length, 1, `${prefix} one time: ${JSON.stringify(bannersOf(step))}`)
+  for (const token of tokens) assert.ok(found[0].includes(token), `${token} missing from: ${found[0]}`)
+  return found[0]
+}
+
+/** Commit existing test files, the ones a guarded stage is later compared against. */
+function gateCommit(root, tests = GATE_TESTS) {
+  for (const path of tests) file(root, path, `export const name = '${path}'\n`)
+  execFileSync('git', ['add', '-A'], { cwd: root })
+  execFileSync('git', ['commit', '-qm', 'tests'], { cwd: root })
+}
+
+/** The index a stage line in a spawn prompt publishes. */
+function publishedIndex(step, stage) {
+  const found = new RegExp(`"stage":"${stage}","change":"[^"]+","index":(\\d+)`).exec(step.spawns[0].prompt)
+  assert.ok(found, `the prompt publishes no ${stage} stage line`)
+  return Number(found[1])
+}
+
+/** A repo with committed tests and a profile, driven through the lean (or `flags`) tail. */
+function gateLean({ flags = [], profile = GATE_PROFILE, tests = GATE_TESTS, prepare } = {}) {
+  const { root, change } = repo()
+  gateCommit(root, tests)
+  if (prepare) prepare(root)
+  if (profile) file(root, PROFILE_PATH, profile)
+  return { root, change, step: toTail(root, change, flags) }
+}
+
+/** A multi-wave repo with committed tests and a profile, driven to its first batch. */
+function gateWaves(groupCount, { profile = GATE_PROFILE } = {}) {
+  const classified = {
+    tasks: Array.from({ length: groupCount }, (_, i) => i + 1).flatMap(g =>
+      [1, 2].map(n => ({
+        id: `${g}.${n}`,
+        group: g,
+        description: `Edit src/mod${g}${n}.ts`,
+        tier: 2,
+        model: 'sonnet',
+        isTestTask: false,
+        paths: [`src/mod${g}${n}.ts`]
+      }))
+    )
+  }
+  const ids = classified.tasks.map(t => t.id)
+  const { root, change } = repo('add-thing', {
+    tasks: `# Tasks\n\n${ids.map(id => `- [ ] ${id} Edit ${srcOf(id)}`).join('\n')}\n`
+  })
+  gateCommit(root)
+  if (profile) file(root, PROFILE_PATH, profile)
+  const started = run(root, ['run', 'start', '--change', change, '--mode', 'waves']).step
+  file(root, '.claude/ship/classified.json', classified)
+  return { root, change, started, batch: run(root, [...started.then.argv]).step }
+}
+
+const gateGreen = (root, step) => measuredJudge(root, step, [measuredUnit()])
+const gateRed = (root, step) =>
+  measuredJudge(root, step, [
+    measuredUnit({ exitCode: 1, total: 3, passed: 2, failed: 1, failures: ['boom'] })
+  ])
+
+/** Waves 1 and 2 done, the check after wave 2 red: the first fix attempt, as emitted. */
+function gateToFixAttempt() {
+  const { root, batch } = gateWaves(3)
+  const first = completeBatch(root, batch)
+  assert.equal(first.action, 'verify')
+  const second = completeBatch(root, gateGreen(root, first))
+  assert.equal(second.action, 'verify')
+  const retry = gateRed(root, second)
+  assert.equal(retry.action, 'verify')
+  assert.equal(retry.fixAttempt, 1)
+  return { root, first, second, retry }
+}
+
+/** A strict run with a blocker to fix, driven to the first remediation round as emitted. */
+function gateStrictRound({ profile = GATE_PROFILE, afterStart } = {}) {
+  const { root, change } = repo()
+  gateCommit(root)
+  if (profile) file(root, PROFILE_PATH, profile)
+  const review = toTail(root, change, ['--strict'])
+  assert.equal(review.action, 'review')
+  if (afterStart) afterStart(root)
+  writeFanout(root, { blockers: 1 })
+  const round1 = finishReview(root, review).step
+  assert.equal(round1.action, 'remediate')
+  assert.equal(round1.round, 1)
+  return { root, change, round1 }
+}
+
+/** What the fixer's round ends with, then `run remediated --round 1`. */
+function gateRemediated(root, round1) {
+  writeReview(root, {})
+  return run(root, [...round1.then.argv], { results: [{ ok: true }] }).step
+}
+
+// --- the manifest record -----------------------------------------------------
+
+test('test gate: run start records the profile digest and each check command, and the schema stays', () => {
+  const { root, change } = repo()
+  try {
+    const profile = {
+      version: 1,
+      unit: { command: 'npm test', cwd: '.' },
+      typecheck: { command: 'tsc --noEmit', cwd: '.' }
+    }
+    const written = file(root, PROFILE_PATH, profile)
+    const started = run(root, ['run', 'start', '--change', change]).step
+    const manifest = manifestOf(root)
+    assert.equal(manifest.schema, 'interlock.run/1', 'the schema id is the one it was')
+    const gate = manifest.testGate
+    assert.ok(gate && gate.profile, `manifest.testGate.profile is recorded: ${JSON.stringify(gate)}`)
+    assert.equal(gate.profile.sha256, sha256Of(readFileSync(written)))
+    const text = Object.fromEntries(gate.profile.commands.map(c => [c.key, c.text]))
+    assert.equal(text['unit.command'], 'npm test')
+    assert.equal(text['unit.cwd'], '.')
+    assert.equal(text['typecheck.command'], 'tsc --noEmit')
+    assert.equal(text['typecheck.cwd'], '.')
+    const keys = gate.profile.commands.map(c => c.key)
+    assert.deepEqual(keys, [...keys].sort(), 'the commands are sorted by key')
+    assert.deepEqual(gate.spoken, [])
+    assert.equal(gate.pending, null)
+    noGateBanner(started, 'at run start')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: run start with no profile records that it has none and says nothing', () => {
+  const { root, change } = repo()
+  try {
+    const started = run(root, ['run', 'start', '--change', change]).step
+    const manifest = manifestOf(root)
+    assert.deepEqual(manifest.testGate, { profile: null, spoken: [], pending: null })
+    assert.equal(manifest.schema, 'interlock.run/1')
+    noGateBanner(started, 'at run start')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a worktree run records the main checkout\'s profile, the file the run reads', () => {
+  const w = linkedWorktree()
+  try {
+    const profile = file(w.main, PROFILE_PATH, profileNaming('from-main-checkout'))
+    const started = step0(w.worktree, ['run', 'start', '--change', w.change], { env: w.env })
+    const gate = manifestOf(w.worktree).testGate
+    assert.ok(gate && gate.profile, `a profile is recorded: ${JSON.stringify(gate)}`)
+    assert.equal(gate.profile.sha256, sha256Of(readFileSync(profile)))
+    assert.ok(
+      gate.profile.commands.some(c => c.key === 'unit.command' && c.text === 'node --test test/from-main-checkout'),
+      JSON.stringify(gate.profile.commands)
+    )
+    assert.equal(existsSync(join(w.worktree, PROFILE_PATH)), false, 'the worktree holds no profile of its own')
+    noGateBanner(started, 'at run start')
+  } finally {
+    cleanup(w.tmp)
+  }
+})
+
+// --- the profile is compared at every check ---------------------------------
+
+test('test gate: an unchanged profile raises nothing when a check is planned and judged', () => {
+  const { root, step } = gateLean()
+  try {
+    assert.equal(step.action, 'verify-final')
+    assert.equal(step.skipped, false)
+    noGateBanner(step, 'when the check was planned')
+    const judged = gateGreen(root, step)
+    assert.equal(judged.action, 'commit')
+    noGateBanner(judged, 'when the check was judged')
+    // The fact that shows the comparison had something to compare with.
+    const gate = manifestOf(root).testGate
+    assert.equal(gate.profile.sha256, sha256Of(readFileSync(join(root, PROFILE_PATH))))
+    assert.deepEqual(gate.spoken, [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a unit command changed before a check is named at that check, which runs the new command', () => {
+  const { root, batch } = gateWaves(2)
+  try {
+    const first = completeBatch(root, batch)
+    const next = gateGreen(root, first)
+    noGateBanner(next, 'while the profile was as it started')
+    file(root, PROFILE_PATH, { ...GATE_PROFILE, unit: { ...GATE_PROFILE.unit, command: 'true' } })
+    const final = completeBatch(root, next)
+    assert.equal(final.action, 'verify-final', `the run did not halt: ${final.reason}`)
+    assert.equal(final.skipped, false)
+    gateBannerWith(final, GATE_BANNERS.profile, 'final check', 'profile.json', 'unit.command', GATE_COMMAND, 'true')
+    const plan = jsonAt(root, '.claude/ship/vplan-final.json')
+    assert.equal(plan.steps.find(s => s.kind === 'unit').command, 'true', 'the check runs the profile as it reads now')
+    const judged = gateGreen(root, final)
+    assert.equal(judged.action, 'commit')
+    assert.deepEqual(gateBanners(judged, GATE_BANNERS.profile), [], 'one state is raised one time, not again at the judge')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a profile rewritten during the final check is named when that check is judged', () => {
+  const { root, step } = gateLean()
+  try {
+    assert.equal(step.action, 'verify-final')
+    noGateBanner(step, 'when the check was planned')
+    file(root, PROFILE_PATH, { ...GATE_PROFILE, unit: { ...GATE_PROFILE.unit, command: 'true' } })
+    const judged = gateGreen(root, step)
+    assert.notEqual(judged.action, 'halt', judged.reason)
+    gateBannerWith(judged, GATE_BANNERS.profile, 'final check', 'unit.command', GATE_COMMAND)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a profile change that touches no command says so', () => {
+  const { root, step } = gateLean()
+  try {
+    file(root, PROFILE_PATH, { ...GATE_PROFILE, notes: ['rewritten during the check'] })
+    const judged = gateGreen(root, step)
+    const banner = gateBannerWith(judged, GATE_BANNERS.profile, 'final check')
+    assert.match(banner, /no recorded command changed/)
+    assert.ok(!banner.includes('unit.command'), banner)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a removed profile is named as removed at the next check', () => {
+  const { root, batch } = gateWaves(2)
+  try {
+    const next = gateGreen(root, completeBatch(root, batch))
+    rmSync(join(root, PROFILE_PATH))
+    const final = completeBatch(root, next)
+    assert.notEqual(final.action, 'halt', final.reason)
+    const banner = gateBannerWith(final, GATE_BANNERS.profile, 'final check', 'profile.json')
+    assert.match(banner, /removed/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: one changed state of the profile is raised one time and a further change is raised again', () => {
+  const { root, batch } = gateWaves(4)
+  const withCommand = command => file(root, PROFILE_PATH, { ...GATE_PROFILE, unit: { ...GATE_PROFILE.unit, command } })
+  try {
+    const first = completeBatch(root, batch)
+    noGateBanner(first, 'at the first check')
+    const wave2 = gateGreen(root, first)
+    withCommand(`${GATE_COMMAND} --one`)
+    const second = completeBatch(root, wave2)
+    gateBannerWith(second, GATE_BANNERS.profile, 'check after wave 2', '--one')
+    const wave3 = gateGreen(root, second)
+    assert.deepEqual(gateBanners(wave3, GATE_BANNERS.profile), [], 'the second check is judged without it')
+    const third = completeBatch(root, wave3)
+    assert.deepEqual(gateBanners(third, GATE_BANNERS.profile), [], 'the third check does not raise the same state')
+    const wave4 = gateGreen(root, third)
+    assert.deepEqual(gateBanners(wave4, GATE_BANNERS.profile), [])
+    withCommand(`${GATE_COMMAND} --two`)
+    const final = completeBatch(root, wave4)
+    gateBannerWith(final, GATE_BANNERS.profile, 'final check', '--two')
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- the snapshot opens with a guarded stage ---------------------------------
+
+test('test gate: the final check is snapshotted before its agent runs, tied to the run and to that step', () => {
+  const { root, step } = gateLean()
+  try {
+    assert.equal(step.action, 'verify-final')
+    assert.ok(existsSync(join(root, GATE_SNAPSHOT)), 'the snapshot is on disk when the step is emitted')
+    const snap = jsonAt(root, GATE_SNAPSHOT)
+    const manifest = manifestOf(root)
+    assert.equal(snap.schema, 'interlock.test-gate/1')
+    assert.equal(snap.runId, manifest.runId)
+    assert.equal(snap.stage, 'fix-tests')
+    assert.equal(snap.label, 'final check')
+    assert.equal(snap.stageIndex, publishedIndex(step, 'fix-tests'), 'tied to the step whose stage line the agent writes')
+    assert.deepEqual(
+      snap.files.map(f => ({ path: f.path, sha256: f.sha256 })),
+      GATE_TESTS.map(path => ({ path, sha256: sha256Of(readFileSync(join(root, path))) }))
+    )
+    assert.deepEqual(manifest.testGate.pending, {
+      stage: 'fix-tests',
+      label: 'final check',
+      stageIndex: snap.stageIndex
+    })
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: an untracked test is in the snapshot and an ignored file is not', () => {
+  const { root, step } = gateLean({
+    prepare: dir => {
+      file(dir, '.gitignore', 'test/ignored/\n')
+      file(dir, 'test/ignored/skipped.test.mjs', 'export {}\n')
+      file(dir, 'test/fresh.test.mjs', 'export {}\n')
+    }
+  })
+  try {
+    assert.equal(step.action, 'verify-final')
+    const paths = jsonAt(root, GATE_SNAPSHOT).files.map(f => f.path)
+    assert.deepEqual(paths, [...GATE_TESTS, 'test/fresh.test.mjs'].sort())
+    assert.ok(!paths.includes('test/ignored/skipped.test.mjs'), 'an ignored file is not listed')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a remediation round is snapshotted for the remediation stage of that round', () => {
+  const { root, round1 } = gateStrictRound()
+  try {
+    assert.ok(existsSync(join(root, GATE_SNAPSHOT)), 'the snapshot is on disk when the round is emitted')
+    const snap = jsonAt(root, GATE_SNAPSHOT)
+    assert.equal(snap.stage, 'remediation')
+    assert.equal(snap.label, 'round 1')
+    assert.equal(snap.runId, manifestOf(root).runId)
+    assert.equal(snap.stageIndex, publishedIndex(round1, 'remediation'))
+    assert.deepEqual(snap.files.map(f => f.path), GATE_TESTS)
+    assert.equal(manifestOf(root).testGate.pending.stage, 'remediation')
+    assert.deepEqual(gateBanners(round1, GATE_BANNERS.notCompared), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a fix attempt after a red inter-wave check is snapshotted as inter-wave fix, with no stage published', () => {
+  const { root, retry } = gateToFixAttempt()
+  try {
+    const snap = jsonAt(root, GATE_SNAPSHOT)
+    assert.equal(snap.stage, 'inter-wave fix')
+    assert.equal(snap.label, 'check after wave 2, fix attempt 1')
+    assert.equal(snap.runId, manifestOf(root).runId)
+    assert.deepEqual(snap.files.map(f => f.path), GATE_TESTS)
+    assert.equal(manifestOf(root).testGate.pending.stage, 'inter-wave fix')
+    assert.ok(!/"stage":"/.test(retry.spawns[0].prompt), 'no stage marker is published for the window')
+    // A fix attempt where no test changed: nothing is raised, and the watch is over.
+    const judged = gateGreen(root, retry)
+    assert.deepEqual(gateBanners(judged, GATE_BANNERS.tests), [])
+    assert.equal(existsSync(join(root, GATE_SNAPSHOT)), false, 'the snapshot is gone after its continuation')
+    assert.equal(manifestOf(root).testGate.pending, null)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: an implementation wave and a first inter-wave check take no snapshot, and a test edited in the wave raises nothing', () => {
+  const { root, batch } = gateWaves(2)
+  try {
+    assert.equal(batch.action, 'run-batch')
+    assert.equal(existsSync(join(root, GATE_SNAPSHOT)), false, 'an implementation wave takes no snapshot')
+    assert.equal(manifestOf(root).testGate.pending, null)
+    assert.ok(manifestOf(root).testGate.profile, 'the watch is on: the profile was recorded')
+
+    const edited = 'export const edited = true\n'
+    writeFileSync(join(root, 'test/a.test.mjs'), edited)
+    const first = completeBatch(root, batch)
+    assert.equal(first.action, 'verify')
+    assert.equal(existsSync(join(root, GATE_SNAPSHOT)), false, 'a first inter-wave check takes no snapshot')
+    assert.equal(manifestOf(root).testGate.pending, null)
+    noGateBanner(first, 'when the wave\'s results were recorded')
+
+    const next = gateGreen(root, first)
+    noGateBanner(next, 'when the first check was judged')
+    const final = completeBatch(root, next)
+    assert.equal(final.action, 'verify-final')
+    // The final check's step is the first to open the watch, so the edit made in
+    // the wave is the digest it starts from and is never reported.
+    const snap = jsonAt(root, GATE_SNAPSHOT)
+    assert.equal(snap.files.find(f => f.path === 'test/a.test.mjs').sha256, sha256Of(edited))
+    assert.equal(manifestOf(root).testGate.pending.stage, 'fix-tests')
+    const judged = gateGreen(root, final)
+    assert.equal(judged.action, 'commit')
+    assert.deepEqual(gateBanners(judged, GATE_BANNERS.tests), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- the comparison at the next subcommand -----------------------------------
+
+test('test gate: a guarded stage where no existing test changed raises nothing, and the snapshot is gone after it', () => {
+  const { root, step } = gateLean()
+  try {
+    assert.ok(existsSync(join(root, GATE_SNAPSHOT)), 'there was a snapshot to compare with')
+    const judged = gateGreen(root, step)
+    assert.equal(judged.action, 'commit')
+    assert.deepEqual(gateBanners(judged, GATE_BANNERS.tests), [])
+    assert.equal(existsSync(join(root, GATE_SNAPSHOT)), false)
+    assert.equal(manifestOf(root).testGate.pending, null)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a test rewritten through the shell during remediation is reported by path, left as it is, and the run goes on', () => {
+  const { root, round1 } = gateStrictRound()
+  try {
+    const rewritten = 'export const rewritten = true\n'
+    writeFileSync(join(root, 'test/a.test.mjs'), rewritten)
+    const next = gateRemediated(root, round1)
+    assert.notEqual(next.action, 'halt', next.reason)
+    const banner = gateBannerWith(next, GATE_BANNERS.tests, 'remediation', 'round 1', 'test/a.test.mjs')
+    assert.match(banner, /changed[^;]*test\/a\.test\.mjs/)
+    assert.ok(!banner.includes('test/b.test.mjs') && !banner.includes('test/c.test.mjs'), banner)
+    assert.equal(readFileSync(join(root, 'test/a.test.mjs'), 'utf8'), rewritten, 'nothing was restored')
+    assert.equal(existsSync(join(root, GATE_SNAPSHOT)), false)
+    assert.equal(manifestOf(root).testGate.pending, null)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a test removed during the final check is reported as removed when the check is judged', () => {
+  const { root, step } = gateLean()
+  try {
+    rmSync(join(root, 'test/b.test.mjs'))
+    const judged = gateGreen(root, step)
+    const banner = gateBannerWith(judged, GATE_BANNERS.tests, 'fix-tests', 'final check', 'test/b.test.mjs')
+    assert.match(banner, /removed[^;]*test\/b\.test\.mjs/)
+    assert.equal(existsSync(join(root, 'test/b.test.mjs')), false, 'the file is left as it is')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a test added during a guarded stage raises nothing', () => {
+  const { root, round1 } = gateStrictRound()
+  try {
+    assert.deepEqual(jsonAt(root, GATE_SNAPSHOT).files.map(f => f.path), GATE_TESTS)
+    file(root, 'test/new.test.mjs', 'export {}\n')
+    const next = gateRemediated(root, round1)
+    assert.deepEqual(gateBanners(next, GATE_BANNERS.tests), [])
+    assert.equal(existsSync(join(root, GATE_SNAPSHOT)), false, 'the stage was compared, and found nothing')
+    assert.equal(manifestOf(root).testGate.pending, null)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a test edited in an inter-wave fix attempt is reported though the hook allows it', () => {
+  const { root, retry } = gateToFixAttempt()
+  try {
+    writeFileSync(join(root, 'test/c.test.mjs'), 'export const fixedByTheAttempt = true\n')
+    const judged = gateGreen(root, retry)
+    assert.notEqual(judged.action, 'halt', judged.reason)
+    gateBannerWith(judged, GATE_BANNERS.tests, 'inter-wave fix', 'check after wave 2, fix attempt 1', 'test/c.test.mjs')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: more changed tests than the published cap are counted, not all named', () => {
+  const cap = LIMITS.watchedTestPathsNamed
+  assert.ok(Number.isInteger(cap) && cap > 0, `LIMITS.watchedTestPathsNamed is published: ${cap}`)
+  const many = Array.from({ length: cap + 2 }, (_, i) => `test/m${i + 1}.test.mjs`)
+  const { root, step } = gateLean({ tests: [...GATE_TESTS, ...many] })
+  try {
+    for (const path of many) writeFileSync(join(root, path), 'export const changed = true\n')
+    const judged = gateGreen(root, step)
+    const banner = gateBannerWith(judged, GATE_BANNERS.tests, 'fix-tests', 'final check')
+    assert.equal((banner.match(/test\/m\d+\.test\.mjs/g) || []).length, cap, banner)
+    assert.match(banner, /and 2 more/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a run that halts inside a guarded stage is compared at its close', () => {
+  const { root, step } = gateLean()
+  try {
+    assert.equal(step.action, 'verify-final')
+    writeFileSync(join(root, 'test/a.test.mjs'), 'export const changedBeforeTheHalt = true\n')
+    const closed = run(root, ['run', 'close', '--halt', 'stopped inside the final check'], { expectExit: 1 }).step
+    gateBannerWith(closed, GATE_BANNERS.tests, 'fix-tests', 'final check', 'test/a.test.mjs')
+    assert.ok(closed.summary.includes(GATE_BANNERS.tests), closed.summary)
+    assert.equal(existsSync(join(root, GATE_SNAPSHOT)), false)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a green final check with a reported test change still commits, and its close exits as before', () => {
+  const { root, step } = gateLean()
+  try {
+    writeFileSync(join(root, 'test/a.test.mjs'), 'export const changedDuringTheCheck = true\n')
+    const judged = gateGreen(root, step)
+    assert.equal(judged.action, 'commit', 'the banner halts nothing')
+    gateBannerWith(judged, GATE_BANNERS.tests, 'final check', 'test/a.test.mjs')
+    const closed = closeAt(root, 'abc1234').step
+    assert.equal(closed.action, 'complete')
+    assert.equal(closed.exitCode, 0)
+    assert.ok(closed.summary.includes(GATE_BANNERS.tests), 'the close lists it among its banners')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a resumed driver\'s run next compares the snapshot a crashed final check left pending', () => {
+  const { root, step } = gateLean()
+  try {
+    assert.equal(step.action, 'verify-final')
+    writeFileSync(join(root, 'test/a.test.mjs'), 'export const changedBeforeTheCrash = true\n')
+    // The driver died inside the check: the manifest names no continuation, and
+    // a fresh process re-reads the owed step from the state.
+    editManifest(root, manifest => {
+      manifest.lastThen = null
+    })
+    const again = run(root, ['run', 'next']).step
+    assert.equal(again.action, 'verify-final')
+    gateBannerWith(again, GATE_BANNERS.tests, 'fix-tests', 'final check', 'test/a.test.mjs')
+    // One stage is compared one time: the re-emitted check starts from what is there now.
+    const judged = gateGreen(root, again)
+    assert.deepEqual(gateBanners(judged, GATE_BANNERS.tests), [])
+    assert.equal(existsSync(join(root, GATE_SNAPSHOT)), false)
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- a comparison that could not run says so ---------------------------------
+
+test('test gate: a strict run with no profile says so when remediation opens and takes no snapshot', () => {
+  const { root, round1 } = gateStrictRound({ profile: null })
+  try {
+    const banner = gateBannerWith(round1, GATE_BANNERS.notCompared, 'remediation', 'round 1')
+    assert.match(banner, /no test profile/)
+    assert.equal(existsSync(join(root, GATE_SNAPSHOT)), false, 'no snapshot is taken')
+    assert.equal(manifestOf(root).testGate.pending, null)
+    const next = gateRemediated(root, round1)
+    assert.deepEqual(gateBanners(next, GATE_BANNERS.notCompared), [], 'the stage\'s return raises no second banner')
+    assert.deepEqual(gateBanners(next, GATE_BANNERS.tests), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a lean run with no profile raises nothing new, and its check still says it was skipped', () => {
+  const { root, step } = gateLean({ profile: null })
+  try {
+    assert.equal(step.action, 'verify-final')
+    assert.equal(step.skipped, true)
+    assert.ok(startsWithAny(bannersOf(step), 'VERIFICATION SKIPPED:'), JSON.stringify(step.banners))
+    noGateBanner(step, 'at the skipped final check')
+    // The fact that shows the watch ran: it recorded that the run has no profile.
+    assert.deepEqual(manifestOf(root).testGate, { profile: null, spoken: [], pending: null })
+    const judged = run(root, [...step.then.argv]).step
+    assert.equal(judged.action, 'commit')
+    noGateBanner(judged, 'at the judge')
+    const closed = closeAt(root, 'abc1234').step
+    assert.equal(closed.exitCode, 0)
+    noGateBanner(closed, 'at the close')
+    for (const prefix of Object.values(GATE_BANNERS)) assert.ok(!closed.summary.includes(prefix), closed.summary)
+    assert.equal(existsSync(join(root, GATE_SNAPSHOT)), false)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('test gate: a manifest with no testGate that reaches a remediation round names the stage with the earlier-release reason', () => {
+  const { root, round1 } = gateStrictRound({
+    afterStart: dir =>
+      editManifest(dir, manifest => {
+        delete manifest.testGate
+      })
+  })
+  try {
+    const mine = gateBanners(round1, GATE_BANNERS.notCompared).filter(b => b.includes('remediation'))
+    assert.equal(mine.length, 1, JSON.stringify(round1.banners))
+    assert.match(mine[0], /round 1/)
+    assert.match(mine[0], /earlier release/)
+    assert.doesNotMatch(mine[0], /no test profile/, 'the run may well have a profile')
+    assert.equal(existsSync(join(root, GATE_SNAPSHOT)), false, 'no test file is identified, so no snapshot')
+    assert.ok(manifestOf(root).testGate, 'the record is defaulted, so it is said one time')
+  } finally {
+    cleanup(root)
+  }
 })

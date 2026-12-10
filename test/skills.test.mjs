@@ -4668,3 +4668,27 @@ test('spend docs: the indicators, stop, evals docs and the report skill name the
   assert.ok(!stops.includes('anthropic-list-'), 'docs/04 must not carry the price table id')
   assert.ok(!indicators.includes('100,000') && !indicators.includes('100000'), 'docs/11 must not restate the rate card limit')
 })
+
+test('test gate docs: docs/13 names the banners and the file list, and no doc spells the watched-test bounds', async () => {
+  const { LIMITS } = await import('../lib/limits.mjs')
+  const { TEST_GATE_BANNER_PREFIXES } = await import('../lib/test-gate.mjs')
+  const guards = readFileSync(join(ROOT, 'docs', '13-the-guards.md'), 'utf8')
+  for (const t of ['TESTS CHANGED IN A GUARDED STAGE', 'TEST PROFILE CHANGED', 'ls-files', 'interlock limits']) {
+    assert.ok(guards.includes(t), `docs/13-the-guards.md must hold ${JSON.stringify(t)}`)
+  }
+  const stops = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  const sections = TEST_GATE_BANNER_PREFIXES.map(prefix => {
+    const name = prefix.replace(/:$/, '')
+    const m = new RegExp(`^### .*${name}.*$`, 'm').exec(stops)
+    assert.ok(m, `docs/04-when-it-stops.md has no ### heading for ${name}`)
+    const rest = stops.slice(m.index + m[0].length)
+    const next = rest.search(/^#{1,3} /m)
+    return m[0] + (next === -1 ? rest : rest.slice(0, next))
+  })
+  for (const [label, text] of [['docs/13-the-guards.md', guards], ...sections.map((s, i) => [`docs/04 section ${i + 1}`, s])]) {
+    for (const key of ['maxWatchedTestFiles', 'maxWatchedTestBytes']) {
+      const digits = String(LIMITS[key])
+      assert.ok(!text.includes(digits), `${label} must not spell the value of ${key}`)
+    }
+  }
+})
