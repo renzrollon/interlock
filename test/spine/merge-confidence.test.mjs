@@ -69,7 +69,10 @@ const SPEC_ORDER = [
   'conformance.delta',
   'conformance.living',
   'spec.coverage',
+  // Pins "Every registered signal SHALL appear in the output in a fixed order, and every gating
+  // signal SHALL have a producer": the dependency signal sits directly after diff.shape.
   'diff.shape',
+  'diff.dependencies',
   'decisions.open',
   'run.integrity',
   'drift.stale',
@@ -303,7 +306,10 @@ test('FLAGS is the frozen published vocabulary of design D2', () => {
       'legacy-unspecced',
       'no-graph',
       'requirements-omitted',
-      'unmeasured-source'
+      'unmeasured-source',
+      // Pins "A lockfile changed with no manifest SHALL be a flag on the dependency signal, not a band":
+      // the flag is in the published list, last.
+      'lockfile-only'
     ]
   )
 })
@@ -437,7 +443,8 @@ const EXPECT = {
   'policy-listed-path-touched': { 'policy.humanPaths': A('person') },
   'policy-edited': { 'policy.humanPaths': A('person') },
   'policy-unreadable': { 'policy.humanPaths': A('person') },
-  'no-base': { 'diff.shape': U(), 'policy.humanPaths': U(), 'spec.coverage': U() },
+  // Pins "The dependency signal SHALL be unobserved when it has nothing to compare": no base, no diff.
+  'no-base': { 'diff.shape': U(), 'diff.dependencies': U(), 'policy.humanPaths': U(), 'spec.coverage': U() },
   // The living-conformance states (design D6): one state changed per fixture.
   'living-confirmed': {},
   'living-unconfirmed': { 'conformance.living': A('evidence') },
@@ -464,7 +471,23 @@ const EXPECT = {
   'run-counts-unobserved': { 'run.integrity': U() },
   'run-counts-unobserved-unticked': { 'run.integrity': A('person') },
   // Neither new input carried: both signals unobserved, for want of the fact.
-  'new-inputs-not-gathered': { 'conformance.living': U(), 'spec.coverage': U() }
+  'new-inputs-not-gathered': { 'conformance.living': U(), 'spec.coverage': U() },
+  // The dependency signal (requirement: The dependency signal SHALL compare the names a diff
+  // adds to its dependency manifests with what the design declares, and the four beside it).
+  // Each fixture is the all-green input with a manifest or lockfile among its changed paths, a
+  // `dependencies` fact and a design.md set for one state. `diff.dependencies` is registered
+  // (SPEC_ORDER, GATING_IDS), so each row names the one signal the fixture moves; the dedicated
+  // test further down also asserts the entry's kind, flags and evidence.
+  'dependencies-declared-exact': {},
+  'dependencies-undeclared': { 'diff.dependencies': A('person') },
+  'dependencies-range': { 'diff.dependencies': A('person') },
+  'dependencies-other-version': { 'diff.dependencies': A('person') },
+  'dependencies-unread-format': { 'diff.dependencies': A('person') },
+  'dependencies-unparsed': { 'diff.dependencies': A('person') },
+  'dependencies-lockfile-only': { 'diff.dependencies': G(['lockfile-only']) },
+  'dependencies-no-design': { 'diff.dependencies': U() },
+  'dependencies-not-gathered': { 'diff.dependencies': U() },
+  'dependencies-local-and-indirect': {}
 }
 
 test('the fixture directory holds exactly one input per state the table names', () => {
@@ -1522,6 +1545,207 @@ test('a base with nothing to diff is unobserved with its reason, never an empty 
   assert.match(entry.reason, /descendant/)
 })
 
+// --- the dependency signal (spec: review/merge-confidence, the five dependency requirements) ---
+
+const depEntry = (name, spec, over = {}) => ({ name, spec, exact: true, local: false, indirect: false, ...over })
+const depFacts = (manifests, overBound = null) => ({ base: 'origin/main', manifests, overBound })
+const depRead = (path, format, added) => ({ path, format, state: 'read', added })
+
+/** The all-green input with the given paths added to its changed paths, and its dependency fact and design set. */
+function dependencyInput({ paths = [], dependencies, design } = {}) {
+  const input = fixture('all-observable-green')
+  input.changedPaths.push(...paths)
+  if (dependencies === undefined) delete input.dependencies
+  else input.dependencies = dependencies
+  if (design === null) delete input.artifacts['design.md']
+  else if (design !== undefined) input.artifacts['design.md'] = design
+  return input
+}
+
+/** One expectation: the input, the band, the kind, the flags, the text the reading must hold and the text it must not. */
+const DEPENDENCY_CASES = [
+  // The ten fixtures.
+  {
+    name: 'fixture: an added name declared at its exact version',
+    input: () => fixture('dependencies-declared-exact'),
+    band: 'green', kind: null, flags: [],
+    holds: [/package\.json/, /zod/, /3\.23\.8/]
+  },
+  {
+    name: 'fixture: an added name the design does not declare',
+    input: () => fixture('dependencies-undeclared'),
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/package\.json/, /zod/]
+  },
+  {
+    name: 'fixture: a version range is not one exact version, even when the design names the package',
+    input: () => fixture('dependencies-range'),
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/left-pad/, /\^1\.3\.0/, /exact/]
+  },
+  {
+    name: 'fixture: a name declared at another version names both versions',
+    input: () => fixture('dependencies-other-version'),
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/example\.com\/lib/, /1\.4\.0/, /1\.2\.0/]
+  },
+  {
+    name: 'fixture: a format named and not read is amber and does not say nothing was added',
+    input: () => fixture('dependencies-unread-format'),
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/Cargo\.toml/, /not read/i],
+    absent: [/no name was added/i]
+  },
+  {
+    name: 'fixture: a manifest that did not parse is named',
+    input: () => fixture('dependencies-unparsed'),
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/package\.json/, /pars/i]
+  },
+  {
+    name: 'fixture: a lockfile alone is green with the lockfile-only flag and names the lockfile',
+    input: () => fixture('dependencies-lockfile-only'),
+    band: 'green', kind: null, flags: ['lockfile-only'],
+    holds: [/package-lock\.json/]
+  },
+  {
+    name: 'fixture: names added and no design.md to compare is unobserved, naming the file and the name',
+    input: () => fixture('dependencies-no-design'),
+    band: 'unobserved', kind: 'evidence', flags: [],
+    holds: [/design\.md/, /zod/]
+  },
+  {
+    name: 'fixture: a manifest changed and its contents were not gathered is unobserved',
+    input: () => fixture('dependencies-not-gathered'),
+    band: 'unobserved', kind: 'evidence', flags: [],
+    holds: [/not gathered/i]
+  },
+  {
+    name: 'fixture: a local and an indirect name need no declaration and are listed as such',
+    input: () => fixture('dependencies-local-and-indirect'),
+    band: 'green', kind: null, flags: [],
+    holds: [/no added name needs a declaration/i, /@app\/shared[^\n]*local|local[^\n]*@app\/shared/i, /example\.com\/transitive[^\n]*indirect|indirect[^\n]*example\.com\/transitive/i]
+  },
+  // The cases with no fixture, each built here.
+  {
+    name: 'a manifest over the read bound is amber, naming the file and the bound by its published name',
+    input: () =>
+      dependencyInput({
+        paths: ['package.json'],
+        dependencies: depFacts([{ path: 'package.json', format: 'npm', state: 'too-large', added: [] }])
+      }),
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/package\.json/, /maxManifestBytes/]
+  },
+  {
+    name: 'more manifests than the bound is amber, naming how many were touched and the bound by its published name',
+    input: () =>
+      dependencyInput({
+        paths: Array.from({ length: 61 }, (_, i) => `pkg${i}/package.json`),
+        dependencies: depFacts([], 61)
+      }),
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/61/, /maxManifestsRead/]
+  },
+  {
+    name: 'a vendored manifest is green, is not read and is counted in the evidence',
+    input: () => dependencyInput({ paths: ['vendor/github.com/x/y/go.mod'], dependencies: depFacts([]) }),
+    band: 'green', kind: null, flags: [],
+    holds: [/vendored/i, /\b(1|one)\b/i]
+  },
+  {
+    name: 'a changed version of a name the base already holds is green and says no name was added',
+    input: () => dependencyInput({ paths: ['package.json'], dependencies: depFacts([depRead('package.json', 'npm', [])]) }),
+    band: 'green', kind: null, flags: [],
+    holds: [/no name was added/i]
+  },
+  {
+    name: 'a lockfile beside its manifest carries no flag when the added name is declared',
+    input: () =>
+      dependencyInput({
+        paths: ['package.json', 'package-lock.json'],
+        dependencies: depFacts([depRead('package.json', 'npm', [depEntry('zod', '3.23.8')])]),
+        design: '## Decisions\n\n| zod | 3.23.8 | validation |\n'
+      }),
+    band: 'green', kind: null, flags: [],
+    holds: [/zod/]
+  },
+  {
+    name: 'an input with a diff, no dependency fact and no manifest path is green and does not say a fact was not gathered',
+    input: () => dependencyInput({ dependencies: undefined }),
+    band: 'green', kind: null, flags: [],
+    holds: [/none of the dependency manifests or lockfiles/i],
+    absent: [/not gathered/i]
+  },
+  {
+    name: 'a range with no design to compare is amber, because no design can declare a range exact',
+    input: () =>
+      dependencyInput({
+        paths: ['package.json'],
+        dependencies: depFacts([depRead('package.json', 'npm', [depEntry('left-pad', '^1.3.0', { exact: false })])]),
+        design: null
+      }),
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/left-pad/, /\^1\.3\.0/]
+  },
+  {
+    name: 'a manifest among the changed paths that the dependency facts do not list is unobserved, naming it',
+    input: () =>
+      dependencyInput({
+        paths: ['package.json', 'api/package.json'],
+        dependencies: depFacts([depRead('package.json', 'npm', [])])
+      }),
+    band: 'unobserved', kind: 'evidence', flags: [],
+    holds: [/api\/package\.json/]
+  },
+  {
+    name: 'an unread format beside an undeclared name is amber and the evidence names both',
+    input: () =>
+      dependencyInput({
+        paths: ['Cargo.toml', 'package.json'],
+        dependencies: depFacts([depRead('package.json', 'npm', [depEntry('zod', '3.23.8')])])
+      }),
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/Cargo\.toml/, /zod/]
+  },
+  {
+    name: 'no base is unobserved, and the reason names the --base input as not given',
+    input: () => fixture('no-base'),
+    band: 'unobserved', kind: 'evidence', flags: [],
+    holds: [/--base/, /not given/]
+  }
+]
+
+test('diff.dependencies: each state the ten fixtures hold, and each case built here, reads its band, kind, flags and evidence', () => {
+  for (const c of DEPENDENCY_CASES) {
+    const result = assessMergeConfidence(c.input())
+    const entry = signalOf(result, 'diff.dependencies')
+    assert.equal(entry.gating, true, `${c.name}: the signal gates`)
+    assert.equal(entry.band, c.band, `${c.name}: band (${entry.reason})`)
+    assert.equal(entry.kind, c.kind, `${c.name}: kind`)
+    assert.deepEqual(entry.flags, c.flags, `${c.name}: flags`)
+    const text = said(entry)
+    for (const token of c.holds) assert.match(text, token, `${c.name}: the reading does not hold ${token}`)
+    for (const token of c.absent || []) assert.doesNotMatch(text, token, `${c.name}: the reading holds ${token}`)
+    if (c.band === 'amber') assert.notEqual(result.verdict, 'MERGE', `${c.name}: an amber signal leaves MERGE`)
+  }
+})
+
+test('diff.dependencies: the signal sits directly after diff.shape and a fixture changes no other signal', () => {
+  const ids = assessMergeConfidence(fixture('dependencies-undeclared')).signals.map(s => s.id)
+  assert.equal(ids[ids.indexOf('diff.shape') + 1], 'diff.dependencies')
+  for (const name of Object.keys(EXPECT).filter(n => n.startsWith('dependencies-'))) {
+    const result = assessMergeConfidence(fixture(name))
+    for (const id of GATING_IDS.filter(g => g !== 'diff.dependencies')) {
+      assert.deepEqual(
+        { band: signalOf(result, id).band, flags: signalOf(result, id).flags },
+        { band: 'green', flags: [] },
+        `${name}: ${id} moved off the baseline`
+      )
+    }
+  }
+})
+
 test('a needs-human row is amber needing a person, carrying the row’s id and question', () => {
   const input = fixture('ledger-needs-human')
   const row = input.ledger.rows.find(r => r.class === 'needs_human')
@@ -2414,6 +2638,19 @@ test('docs/15 has its row for the blast-radius-skipped flag', () => {
   // The row above covers it once FLAGS publishes it; this names the one row
   // the eighth review dimension added, so its absence reads as itself.
   assert.ok(firstCells(sectionOf(page(), '## The flags')).includes('blast-radius-skipped'), 'no blast-radius-skipped row')
+})
+
+test('dependency signal docs: docs/15 names the signal, the flag, the design, the registry and the limits command, and no bound as a digit string', () => {
+  const text = page()
+  for (const token of ['diff.dependencies', 'lockfile-only', 'design.md', 'registry', 'interlock limits']) {
+    assert.ok(text.includes(token), `docs/15 does not name ${token}`)
+  }
+  // The two read bounds are rows of `interlock limits`; the page names that command and
+  // never restates either value (1 MiB as bytes, fifty manifests).
+  for (const digits of [/\b1048576\b/, /\b1,048,576\b/, /\b50\b/]) {
+    assert.doesNotMatch(text, digits, `docs/15 restates a dependency read bound as ${digits}`)
+  }
+  assert.ok(readFileSync(join(ROOT, 'docs', '07-cli-and-configuration.md'), 'utf8').includes('lockfile-only'), 'docs/07 does not name lockfile-only')
 })
 
 test('the table check itself names a signal registered without a row', () => {

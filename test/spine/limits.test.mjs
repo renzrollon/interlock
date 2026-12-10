@@ -1243,3 +1243,20 @@ test('watched test bounds: positive, printed, and read by lib/test-gate.mjs by n
   const source = readFileSync(join(ROOT, 'lib', 'test-gate.mjs'), 'utf8')
   for (const key of keys) assert.ok(source.includes(`LIMITS.${key}`), `lib/test-gate.mjs must read LIMITS.${key}`)
 })
+
+test('manifest read bounds: positive, printed, read by lib/merge-evidence.mjs by name, and never below the size band', () => {
+  const keys = ['maxManifestBytes', 'maxManifestsRead']
+  const printed = formatLimits()
+  for (const key of keys) {
+    assert.ok(Number.isInteger(LIMITS[key]) && LIMITS[key] > 0, `${key} is a positive integer`)
+    assert.ok(printed.includes(String(LIMITS[key])), `formatLimits must print a row holding ${key}`)
+  }
+  const source = readFileSync(join(ROOT, 'lib', 'merge-evidence.mjs'), 'utf8')
+  for (const key of keys) assert.ok(source.includes(`LIMITS.${key}`), `lib/merge-evidence.mjs must read LIMITS.${key}`)
+  // A manifest is a source path, so more than this many already read amber on `diff.shape`;
+  // the bound is never the sole reason a diff leaves MERGE (D12).
+  assert.ok(
+    LIMITS.maxManifestsRead >= MERGE_BANDS.maxChangedFilesForMerge,
+    'LIMITS.maxManifestsRead must stay at or above MERGE_BANDS.maxChangedFilesForMerge'
+  )
+})

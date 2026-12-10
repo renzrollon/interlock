@@ -45,6 +45,7 @@ import {
   readRunEvidence,
   RUN_EVIDENCE_SCHEMA
 } from '../../lib/merge-evidence.mjs'
+import { LIMITS } from '../../lib/limits.mjs'
 
 const CHANGE = 'add-widget'
 const BASE = 'base0000000000000000000000000000000000aa'
@@ -232,7 +233,9 @@ test('gatherMergeEvidence returns { input, notes } with today’s keys plus livi
   assert.ok(Array.isArray(notes))
   for (const key of [
     'change', 'changedPaths', 'headSha', 'artifacts', 'review', 'verify', 'checklist', 'handoff',
-    'pipeline', 'coverage', 'diff', 'ledger', 'drift', 'reviewPolicy', 'run', 'living', 'specCoverage'
+    'pipeline', 'coverage', 'diff', 'ledger', 'drift', 'reviewPolicy', 'run', 'living', 'specCoverage',
+    // Requirement "The gather reads the dependency manifests the diff touched": the key is always present.
+    'dependencies'
   ]) {
     assert.ok(key in input, `input.${key} is missing`)
   }
@@ -945,5 +948,252 @@ test('counts as source: a files list on the diffShape result reaches input.diff 
   ]
   const { input } = gather(root, {}, { diffShape: () => ({ ...structuredClone(SHAPE), files: structuredClone(files) }) })
   assert.deepEqual(input.diff.files, files)
+  rmSync(root, { recursive: true, force: true })
+})
+
+// --- the dependency manifests the diff touched ------------------------------------------------
+//
+// Change `declare-new-dependencies-in-the-design`, design §2. The gather adds one key,
+// `dependencies`: null, or { base, manifests: [{ path, format, state, added, reason? }], overBound }.
+// Each test asserts the key is present first, so none passes against a gather that has no such key.
+
+const DEP_PATH = /(^|\/)(package\.json|go\.mod|requirements[^/]*\.txt)$|(^|\/)requirements\/[^/]+\.txt$/
+
+const npm = deps => JSON.stringify({ dependencies: deps })
+
+/** What a dependency test sees: the gathered input, the notes and every dependency read made. */
+function gatherDependencies(root, { paths, changed = [], read, base = BASE, shape = {} }) {
+  const { deps, calls } = makeDeps()
+  const original = deps.readAtRef
+  const reads = []
+  deps.diffShape = () => ({ ...structuredClone(SHAPE), paths, ...shape })
+  deps.readAtRef = (r, ref, path, opts) => {
+    if (!DEP_PATH.test(path)) return original(r, ref, path, opts)
+    reads.push({ ref, path, opts })
+    return read(ref, path, opts)
+  }
+  const out = gatherMergeEvidence(root, {
+    change: CHANGE, changedPaths: changed, base, headSha: HEAD, supplied: {}, deps
+  })
+  return { ...out, calls, reads }
+}
+
+/** The key is present, and then its value. */
+function dependenciesOf(input) {
+  assert.ok('dependencies' in input, 'input.dependencies is missing')
+  return input.dependencies
+}
+
+const readsOf = reads => reads.map(r => `${r.ref}:${r.path}`).sort()
+
+test('dependency manifests: only the diff’s own package.json is read, at the base and at the head', () => {
+  const root = repo()
+  const { input, reads } = gatherDependencies(root, {
+    paths: ['a/package.json', 'lib/new.mjs'],
+    changed: ['b/package.json'],
+    read: (ref, path) => {
+      if (path !== 'a/package.json') return { text: npm({ other: '9.9.9' }) }
+      return { text: ref === BASE ? npm({ left: '1.0.0' }) : npm({ left: '1.0.0', zod: '3.23.8' }) }
+    }
+  })
+  const dependencies = dependenciesOf(input)
+  assert.deepEqual(readsOf(reads), [`${BASE}:a/package.json`, `${HEAD}:a/package.json`].sort())
+  assert.deepEqual(dependencies.manifests.map(m => m.path), ['a/package.json'])
+  assert.deepEqual(dependencies.manifests[0].added.map(e => e.name), ['zod'])
+  assert.ok(input.changedPaths.includes('b/package.json'), 'the caller’s path is still a changed path')
+  for (const r of reads) assert.equal(r.opts && r.opts.maxBytes, LIMITS.maxManifestBytes, 'each read is bounded by LIMITS.maxManifestBytes')
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: the gathered value holds every field of the shape', () => {
+  const root = repo()
+  const { input, notes } = gatherDependencies(root, {
+    paths: ['package.json'],
+    read: ref => ({ text: ref === BASE ? npm({ a: '1.0.0' }) : npm({ a: '1.0.0', zod: '3.23.8' }) })
+  })
+  const dependencies = dependenciesOf(input)
+  assert.deepEqual(notes, [])
+  assert.deepEqual(Object.keys(dependencies).sort(), ['base', 'manifests', 'overBound'])
+  assert.equal(dependencies.base, BASE)
+  assert.equal(dependencies.overBound, null)
+  assert.equal(dependencies.manifests.length, 1)
+  const [manifest] = dependencies.manifests
+  assert.equal(manifest.path, 'package.json')
+  assert.equal(manifest.format, 'npm')
+  assert.equal(manifest.state, 'read')
+  assert.equal(manifest.added.length, 1)
+  const [entry] = manifest.added
+  assert.equal(entry.name, 'zod')
+  assert.equal(entry.spec, '3.23.8')
+  assert.equal(entry.exact, true)
+  assert.ok(!entry.local && !entry.indirect)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: a requirements file and a go.mod are read with their own formats', () => {
+  const root = repo()
+  const { input } = gatherDependencies(root, {
+    paths: ['requirements.txt', 'go.mod'],
+    read: (ref, path) => {
+      if (path === 'requirements.txt') return { text: ref === BASE ? 'flask==3.0.0\n' : 'flask==3.0.0\nrequests==2.31.0\n' }
+      return { text: ref === BASE ? 'module m\n' : 'module m\n\nrequire example.com/lib v1.4.0\n' }
+    }
+  })
+  const dependencies = dependenciesOf(input)
+  assert.deepEqual(dependencies.manifests.map(m => [m.path, m.format, m.state]), [
+    ['requirements.txt', 'pip', 'read'],
+    ['go.mod', 'go', 'read']
+  ])
+  assert.deepEqual(dependencies.manifests[0].added.map(e => e.name), ['requests'])
+  assert.deepEqual(dependencies.manifests[1].added.map(e => e.name), ['example.com/lib'])
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: a manifest absent at the base is new, and every name in it is added', () => {
+  const root = repo()
+  const { input } = gatherDependencies(root, {
+    paths: ['svc/package.json'],
+    read: ref => (ref === BASE ? { absent: true } : { text: npm({ a: '1.0.0', b: '^2.0.0' }) })
+  })
+  const dependencies = dependenciesOf(input)
+  assert.equal(dependencies.manifests.length, 1)
+  assert.equal(dependencies.manifests[0].state, 'read')
+  assert.deepEqual(dependencies.manifests[0].added.map(e => e.name).sort(), ['a', 'b'])
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: a manifest absent at the head is deleted and adds nothing', () => {
+  const root = repo()
+  const { input } = gatherDependencies(root, {
+    paths: ['package.json'],
+    read: ref => (ref === BASE ? { text: npm({ a: '1.0.0' }) } : { absent: true })
+  })
+  const dependencies = dependenciesOf(input)
+  assert.equal(dependencies.manifests.length, 1)
+  assert.equal(dependencies.manifests[0].state, 'deleted')
+  assert.deepEqual(dependencies.manifests[0].added, [])
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: a manifest too large at the base or at the head is too-large', () => {
+  for (const largeAt of [BASE, HEAD]) {
+    const root = repo()
+    const { input } = gatherDependencies(root, {
+      paths: ['package.json'],
+      read: ref => (ref === largeAt ? { tooLarge: true, size: 5000000 } : { text: npm({ a: '1.0.0' }) })
+    })
+    const dependencies = dependenciesOf(input)
+    assert.equal(dependencies.manifests.length, 1, `too large at ${largeAt}`)
+    assert.equal(dependencies.manifests[0].state, 'too-large', `too large at ${largeAt}`)
+    assert.deepEqual(dependencies.manifests[0].added, [], `too large at ${largeAt}`)
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('dependency manifests: a side that does not parse is unparsed, with the side and a reason', () => {
+  for (const bad of ['base', 'head']) {
+    const root = repo()
+    const { input } = gatherDependencies(root, {
+      paths: ['package.json'],
+      read: ref => ({ text: (ref === BASE ? 'base' : 'head') === bad ? '{ not json' : npm({ a: '1.0.0' }) })
+    })
+    const dependencies = dependenciesOf(input)
+    assert.equal(dependencies.manifests.length, 1, `${bad} does not parse`)
+    const [manifest] = dependencies.manifests
+    assert.equal(manifest.state, 'unparsed', `${bad} does not parse`)
+    assert.ok(Object.values(manifest).includes(bad), `${bad} is named as the side: ${JSON.stringify(manifest)}`)
+    assert.equal(typeof manifest.reason, 'string')
+    assert.ok(manifest.reason.length > 0)
+    assert.deepEqual(manifest.added, [])
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('dependency manifests: more manifests than LIMITS.maxManifestsRead reads none and records the count', () => {
+  const root = repo()
+  assert.ok(Number.isInteger(LIMITS.maxManifestsRead) && LIMITS.maxManifestsRead > 0, 'LIMITS.maxManifestsRead is published')
+  const count = LIMITS.maxManifestsRead + 1
+  const paths = Array.from({ length: count }, (_, i) => `pkgs/p${i}/package.json`)
+  const { input, reads } = gatherDependencies(root, { paths, read: () => ({ text: npm({}) }) })
+  const dependencies = dependenciesOf(input)
+  assert.deepEqual(reads, [])
+  assert.deepEqual(dependencies, { base: BASE, manifests: [], overBound: count })
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: exactly LIMITS.maxManifestsRead manifests are all read', () => {
+  const root = repo()
+  assert.ok(Number.isInteger(LIMITS.maxManifestsRead) && LIMITS.maxManifestsRead > 0, 'LIMITS.maxManifestsRead is published')
+  const count = LIMITS.maxManifestsRead
+  const paths = Array.from({ length: count }, (_, i) => `pkgs/p${i}/package.json`)
+  const { input, reads } = gatherDependencies(root, { paths, read: () => ({ text: npm({}) }) })
+  const dependencies = dependenciesOf(input)
+  assert.equal(reads.length, count * 2)
+  assert.equal(dependencies.overBound, null)
+  assert.equal(dependencies.manifests.length, count)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: a throwing readAtRef leaves dependencies null and adds one note', () => {
+  const root = repo()
+  const { input, notes } = gatherDependencies(root, {
+    paths: ['package.json'],
+    read: () => {
+      throw new Error('cannot resolve "base" to a commit')
+    }
+  })
+  assert.equal(dependenciesOf(input), null)
+  oneNote(notes, /cannot resolve/)
+  assert.match(JSON.stringify(notes[0]), /the dependency manifests/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: with no base the key is null and nothing is read', () => {
+  const root = repo()
+  const { input, reads } = gatherDependencies(root, {
+    paths: ['package.json'],
+    changed: ['package.json'],
+    base: null,
+    read: () => ({ text: npm({}) })
+  })
+  assert.equal(dependenciesOf(input), null)
+  assert.deepEqual(reads, [])
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: a diff with nothingToDiff is null and nothing is read', () => {
+  const root = repo()
+  const { input, reads } = gatherDependencies(root, {
+    paths: ['package.json'],
+    shape: { nothingToDiff: true },
+    read: () => ({ text: npm({}) })
+  })
+  assert.equal(dependenciesOf(input), null)
+  assert.deepEqual(reads, [])
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: a diff that carries no paths list is null and nothing is read', () => {
+  const root = repo()
+  const { input, reads } = gatherDependencies(root, {
+    paths: undefined,
+    changed: ['package.json'],
+    read: () => ({ text: npm({}) })
+  })
+  assert.equal(dependenciesOf(input), null)
+  assert.deepEqual(reads, [])
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('dependency manifests: a lockfile, an unread format and a vendored path give no manifest and no read', () => {
+  const root = repo()
+  const { input, reads, notes } = gatherDependencies(root, {
+    paths: ['package-lock.json', 'Cargo.toml', 'vendor/github.com/x/y/go.mod', 'node_modules/a/package.json'],
+    read: () => ({ text: npm({}) })
+  })
+  const dependencies = dependenciesOf(input)
+  assert.deepEqual(dependencies, { base: BASE, manifests: [], overBound: null })
+  assert.deepEqual(reads, [])
+  assert.deepEqual(notes, [])
   rmSync(root, { recursive: true, force: true })
 })
