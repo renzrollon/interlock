@@ -11,6 +11,8 @@
 // message. Splitting tool results across messages teaches the model to stop
 // making parallel calls.
 
+import { billedAtOtherRate } from '../../../lib/agent-usage.mjs'
+
 /** The Messages API endpoint, overridable for a stub. */
 export const DEFAULT_BASE_URL = 'https://api.anthropic.com'
 
@@ -161,14 +163,7 @@ export function addUsage(tally, usage) {
   const prompt = promptOf(usage, write)
   if (prompt === null) tally.largestPromptTokens = null
   else if (tally.largestPromptTokens !== null && prompt > tally.largestPromptTokens) tally.largestPromptTokens = prompt
-  const other = value => typeof value === 'string'
-  if (
-    (other(usage.speed) && usage.speed !== 'standard') ||
-    (other(usage.inference_geo) && usage.inference_geo !== 'global') ||
-    (other(usage.service_tier) && usage.service_tier !== 'standard')
-  ) {
-    tally.otherRateRequests += 1
-  }
+  if (billedAtOtherRate(usage)) tally.otherRateRequests += 1
   const total = tally.cacheCreationInputTokens
   if (write === null || total === null || typeof total !== 'object') {
     tally.cacheCreationInputTokens = null
