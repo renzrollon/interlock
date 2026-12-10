@@ -38,6 +38,13 @@ Every test builds its repository in a temporary directory outside this one. Ever
 - [x] 4.4 Name a leftover that cannot be removed at run start and record the profile all the same (review "to investigate" 2; D25). Verify: both `a leftover snapshot path that is a directory…` tests pass.
 - [x] 4.5 Document it (M6, B2, M19; D26, D27). In `docs/04-when-it-stops.md`, list every `TEST GATE NOT COMPARED` reason the module emits, and the unreadable form of `TEST PROFILE CHANGED`; in `docs/13-the-guards.md`, say that each regular test file is digested, that what the suite writes under a test root is watched too and why, and that the banner is advisory. Add the ledger rows D20 to D27, design §7 and the four requirements above to the delta spec. Verify: `node --test test/workflows.test.mjs` and `node --test --test-name-pattern "test gate docs" test/skills.test.mjs` pass; `openspec validate keep-the-test-gate-out-of-reach --strict` and `node cli/interlock validate keep-the-test-gate-out-of-reach --json` exit 0.
 
+## 5. Answers to the since-1.24.0 review (D28 to D31)
+
+- [x] 5.1 Name a test file the stage could not read (M1; D28). In `testFilesListed`, keep an `lstat` failure other than `ENOENT` as unread with its code; in `openGuarded`, keep each unread path and each null digest in the snapshot and name them with the cause in one `TEST GATE NOT COMPARED` line, up to `LIMITS.watchedTestPathsNamed`. Leave `diffSnapshots` as it is. Verify: the three since-1.24.0 M1 tests in `test/spine/test-gate.test.mjs` pass.
+- [x] 5.2 Keep reads inside the root (M2, M4; D29, D31). Digest a test file only when its directory resolves inside the root, at the open and at the return; in `closeGuarded`, refuse and count a snapshot path that resolves outside the root. Verify: the `…linked out of the root…` and `…outside the run root…` tests pass.
+- [x] 5.3 Make the temporary snapshot file new (M3; D30): remove a leftover, open with `O_CREAT | O_EXCL | O_NOFOLLOW`. Verify: the `a link planted at the temporary snapshot path…` test passes.
+- [x] 5.4 Document it. `docs/04-when-it-stops.md` lists the two new `TEST GATE NOT COMPARED` reasons, `docs/13-the-guards.md` says which files the watch will not read, design §8 and the ledger rows D28 to D31, and three scenarios in the delta spec. Verify: `node --test test/workflows.test.mjs` passes; `openspec validate keep-the-test-gate-out-of-reach --strict` and `node cli/interlock validate keep-the-test-gate-out-of-reach --json` exit 0.
+
 ## Workflow follow-up
 
 - Archive the change after its pull request merges: `openspec archive keep-the-test-gate-out-of-reach`.

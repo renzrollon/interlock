@@ -723,3 +723,170 @@ test('test gate: a run with no test file identified says so at its first guarded
   assert.ok(once[0].includes('earlier release'), once[0])
   assert.deepEqual(gate.openGuarded(ctxFor('/nowhere', []), earlier, 'remediation', 'round 2'), [])
 })
+
+// --- since-1.24.0 review: M1 unread test files, M2 parent links, M3 the
+// temporary write, M4 snapshot paths outside the root ---------------------
+
+const notRoot = posixOnly || (process.getuid && process.getuid() === 0 ? 'root reads a mode-000 file' : false)
+
+test('test gate: a listed test file whose directory refuses a look is named with its cause, kept in the snapshot, and its removal still reported', { skip: notRoot }, async () => {
+  const root = fresh()
+  const locked = join(root, 'test', 'locked')
+  try {
+    const { gate, manifest } = await started(root)
+    put(root, 'test/a.test.mjs', 'A')
+    put(root, 'test/locked/b.test.mjs', 'B')
+    chmodSync(locked, 0o000)
+    const listed = ['test/a.test.mjs', 'test/locked/b.test.mjs']
+    const out = gate.openGuarded(ctxFor(root, listed), manifest, 'fix-tests', 'final check')
+    assert.equal(out.length, 1, JSON.stringify(out))
+    assert.ok(out[0].startsWith('TEST GATE NOT COMPARED:'), out[0])
+    for (const t of ['fix-tests', 'final check', '1 listed test file(s)', 'could not be read', 'test/locked/b.test.mjs', 'EACCES']) assert.ok(out[0].includes(t), `${t}: ${out[0]}`)
+    assert.ok(!out[0].includes('test/a.test.mjs'), out[0])
+    const files = JSON.parse(readFileSync(SNAP(root), 'utf8')).files
+    assert.deepEqual(files, [
+      { path: 'test/a.test.mjs', sha256: sha('A') },
+      { path: 'test/locked/b.test.mjs', sha256: null }
+    ])
+    // Still locked at the return: named at the open, so it raises nothing new.
+    assert.deepEqual(gate.closeGuarded({ root }, manifest), [])
+
+    // Removed while locked out of a look: reported as removed at the return.
+    assert.equal(gate.openGuarded(ctxFor(root, listed), manifest, 'remediation', 'round 1').length, 1)
+    chmodSync(locked, 0o755)
+    rmSync(join(locked, 'b.test.mjs'))
+    const back = gate.closeGuarded({ root }, manifest)
+    assert.equal(back.length, 1, JSON.stringify(back))
+    assert.ok(back[0].startsWith('TESTS CHANGED IN A GUARDED STAGE:') && back[0].includes('removed test/locked/b.test.mjs'), back[0])
+  } finally {
+    chmodSync(locked, 0o755)
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('test gate: a regular test file that cannot be opened is named when the stage opens, and a later readable change is reported', { skip: notRoot }, async () => {
+  const root = fresh()
+  try {
+    const { gate, manifest } = await started(root)
+    put(root, 'test/a.test.mjs', 'A')
+    put(root, 'test/b.test.mjs', 'B')
+    chmodSync(join(root, 'test/b.test.mjs'), 0o000)
+    const listed = ['test/a.test.mjs', 'test/b.test.mjs']
+    const out = gate.openGuarded(ctxFor(root, listed), manifest, 'remediation', 'round 1')
+    assert.equal(out.length, 1, JSON.stringify(out))
+    for (const t of ['TEST GATE NOT COMPARED:', 'remediation', 'round 1', 'test/b.test.mjs', 'EACCES', 'not compared in this stage']) assert.ok(out[0].includes(t), `${t}: ${out[0]}`)
+    assert.deepEqual(JSON.parse(readFileSync(SNAP(root), 'utf8')).files.find(f => f.path === 'test/b.test.mjs'), { path: 'test/b.test.mjs', sha256: null })
+    assert.deepEqual(gate.closeGuarded({ root }, manifest), [], 'unreadable at both ends, and named at the open')
+
+    // The next stage says it again, since it holds again.
+    const again = gate.openGuarded(ctxFor(root, listed), manifest, 'remediation', 'round 2')
+    assert.equal(again.filter(b => b.includes('test/b.test.mjs')).length, 1, JSON.stringify(again))
+    chmodSync(join(root, 'test/b.test.mjs'), 0o644)
+    put(root, 'test/b.test.mjs', 'B rewritten')
+    const back = gate.closeGuarded({ root }, manifest)
+    assert.equal(back.length, 1, JSON.stringify(back))
+    assert.ok(back[0].startsWith('TESTS CHANGED IN A GUARDED STAGE:') && back[0].includes('changed test/b.test.mjs'), back[0])
+  } finally {
+    try { chmodSync(join(root, 'test/b.test.mjs'), 0o644) } catch {}
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('test gate: the not-read line names at most the published cap of paths and counts the rest', { skip: notRoot }, async () => {
+  const root = fresh()
+  try {
+    const { gate, manifest } = await started(root)
+    const n = LIMITS.watchedTestPathsNamed + 2
+    const listed = []
+    for (let i = 0; i < n; i++) {
+      const p = `test/u${i}.test.mjs`
+      put(root, p, String(i))
+      chmodSync(join(root, p), 0o000)
+      listed.push(p)
+    }
+    const [line, ...more] = gate.openGuarded(ctxFor(root, listed), manifest, 'fix-tests', 'final check')
+    assert.deepEqual(more, [])
+    assert.ok(line.includes(`${n} listed test file(s)`), line)
+    assert.equal((line.match(/EACCES/g) || []).length, LIMITS.watchedTestPathsNamed, line)
+    assert.ok(line.includes('and 2 more'), line)
+    for (const p of listed) chmodSync(join(root, p), 0o644)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('test gate: a test file reached through a directory linked out of the root is not read, at the open or at the return', { skip: posixOnly }, async () => {
+  const root = fresh()
+  const away = mkdtempSync(join(tmpdir(), 'test-gate-away-'))
+  try {
+    writeFileSync(join(away, 'a.test.mjs'), 'A')
+    const { gate, manifest } = await started(root)
+    put(root, 'test/keep.test.mjs', 'K')
+    put(root, 'test/sub/a.test.mjs', 'A')
+    const listed = ['test/keep.test.mjs', 'test/sub/a.test.mjs']
+
+    // At the open: test/sub is a link out of the root, so its file is counted and not digested.
+    rmSync(join(root, 'test/sub'), { recursive: true })
+    symlinkSync(away, join(root, 'test/sub'))
+    const out = gate.openGuarded(ctxFor(root, listed), manifest, 'fix-tests', 'final check')
+    assert.equal(out.length, 1, JSON.stringify(out))
+    for (const t of ['TEST GATE NOT COMPARED:', '1 listed test path(s)', 'not regular files', 'not watched']) assert.ok(out[0].includes(t), `${t}: ${out[0]}`)
+    assert.deepEqual(JSON.parse(readFileSync(SNAP(root), 'utf8')).files.map(f => f.path), ['test/keep.test.mjs'])
+    assert.deepEqual(gate.closeGuarded({ root }, manifest), [])
+
+    // At the return: a directory swapped for a link out of the root after the
+    // snapshot reads as changed, though the linked file holds the same bytes.
+    rmSync(join(root, 'test/sub'))
+    put(root, 'test/sub/a.test.mjs', 'A')
+    assert.deepEqual(gate.openGuarded(ctxFor(root, listed), manifest, 'remediation', 'round 1'), [])
+    rmSync(join(root, 'test/sub'), { recursive: true })
+    symlinkSync(away, join(root, 'test/sub'))
+    const back = gate.closeGuarded({ root }, manifest)
+    assert.equal(back.length, 1, JSON.stringify(back))
+    assert.ok(back[0].startsWith('TESTS CHANGED IN A GUARDED STAGE:') && back[0].includes('changed test/sub/a.test.mjs'), back[0])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(away, { recursive: true, force: true })
+  }
+})
+
+test('test gate: a link planted at the temporary snapshot path is not followed, and the file it names is left as it was', { skip: posixOnly }, async () => {
+  const root = fresh()
+  try {
+    const { gate, manifest } = await started(root)
+    put(root, 'test/a.test.mjs', 'A')
+    put(root, 'victim.txt', 'keep me')
+    symlinkSync(join(root, 'victim.txt'), `${SNAP(root)}.${process.pid}.tmp`)
+    assert.deepEqual(gate.openGuarded(ctxFor(root, ['test/a.test.mjs']), manifest, 'fix-tests', 'final check'), [])
+    assert.equal(readFileSync(join(root, 'victim.txt'), 'utf8'), 'keep me')
+    assert.equal(JSON.parse(readFileSync(SNAP(root), 'utf8')).files[0].path, 'test/a.test.mjs')
+    assert.equal(existsSync(`${SNAP(root)}.${process.pid}.tmp`), false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('test gate: a snapshot path outside the run root is not read, not reported as removed, and is counted', async () => {
+  const root = fresh()
+  const away = mkdtempSync(join(tmpdir(), 'test-gate-away-'))
+  try {
+    writeFileSync(join(away, 'secret.txt'), 'not a test')
+    const { gate, manifest } = await openWith(root, { 'test/a.test.mjs': 'A' })
+    const snap = JSON.parse(readFileSync(SNAP(root), 'utf8'))
+    const climb = Array(away.split(/[\\/]/).length + 2).fill('..')
+    snap.files.push(
+      { path: join(...climb, away, 'secret.txt'), sha256: 'x' }, // `..` up to `/`, then down to the file
+      { path: join(away, 'secret.txt'), sha256: 'x' }, // absolute
+      { path: '../outside.test.mjs', sha256: 'x' },
+      { path: '.', sha256: 'x' } // the root itself
+    )
+    writeFileSync(SNAP(root), JSON.stringify(snap))
+    put(root, 'test/a.test.mjs', 'A changed')
+    const out = gate.closeGuarded({ root }, manifest)
+    assert.equal(out.length, 2, JSON.stringify(out))
+    const refused = out.find(b => b.startsWith('TEST GATE NOT COMPARED:'))
+    assert.ok(refused && refused.includes('4 snapshot path(s) outside the run root'), JSON.stringify(out))
+    const changed = out.find(b => b.startsWith('TESTS CHANGED IN A GUARDED STAGE:'))
+    assert.ok(changed && changed.includes('changed test/a.test.mjs'), JSON.stringify(out))
+    assert.ok(!changed.includes('secret') && !changed.includes('removed'), changed)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(away, { recursive: true, force: true })
+  }
+})

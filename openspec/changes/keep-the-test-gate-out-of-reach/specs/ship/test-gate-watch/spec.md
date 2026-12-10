@@ -241,7 +241,7 @@ The profile record, the snapshot, the comparison and the text of the three banne
 
 ### Requirement: The watch SHALL read each file without blocking and within a published size
 
-The watch SHALL read the test profile, the snapshot and each test file without blocking on a FIFO, and SHALL read none larger than its published read cap. The snapshot and the test files SHALL NOT be read through a symbolic link; the profile SHALL be read as the run reads it. A file the watch will not read SHALL be named in a banner with the cause.
+The watch SHALL read the test profile, the snapshot and each test file without blocking on a FIFO, and SHALL read none larger than its published read cap. The snapshot and the test files SHALL NOT be read through a symbolic link; the profile SHALL be read as the run reads it. A file the watch will not read SHALL be named in a banner with the cause. No file SHALL be read through a directory that resolves outside the repository, nor at a snapshot path that does.
 
 #### Scenario: Failure — a FIFO in place of the profile
 
@@ -261,6 +261,27 @@ The watch SHALL read the test profile, the snapshot and each test file without b
 - **GIVEN** a test profile that is a symbolic link to a regular file
 - **WHEN** the run starts and a check compares the profile
 - **THEN** the digest of the linked file is recorded and the check raises nothing
+
+#### Scenario: Failure — a test file the stage cannot read is named when the stage opens
+
+- **GIVEN** a listed test file whose mode, or whose directory's mode, refuses a read
+- **WHEN** a guarded stage opens
+- **THEN** it carries `TEST GATE NOT COMPARED` naming that path and the cause
+- **AND** a return at which the file is still unreadable raises nothing new, and a return at which it was removed names it as removed
+
+#### Scenario: Edge case — a test file reached through a directory linked out of the repository is not read
+
+- **GIVEN** a listed test path whose directory was replaced by a symbolic link to a directory outside the repository
+- **WHEN** a guarded stage opens, or returns after the swap
+- **THEN** the file outside is not read
+- **AND** the open counts the path as not watched, and the return names it as changed
+
+#### Scenario: Edge case — a snapshot path outside the repository is not read
+
+- **GIVEN** a snapshot rewritten to hold a path that resolves outside the repository
+- **WHEN** the guarded stage returns
+- **THEN** that path is not read and not named as removed or changed
+- **AND** the step carries `TEST GATE NOT COMPARED` counting it, and the other paths are still compared
 
 ### Requirement: A reason that holds for the whole run SHALL be said once
 

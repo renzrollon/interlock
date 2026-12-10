@@ -991,3 +991,22 @@ test('clearMeasured: removes the file and never throws', () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// --- since-1.24.0 review M5: a record whose every line fails to parse ------
+
+test('readMeasured: a file whose every non-blank line fails to parse is unreadable, not absent, and the join says so', () => {
+  const dir = scratch()
+  try {
+    const path = join(dir, 'verify-timings.jsonl')
+    writeFileSync(path, 'not json\n\n{ half\n')
+    const out = readMeasured(path)
+    assert.deepEqual(out.lines, [])
+    assert.match(out.reason, /^unreadable: /)
+    assert.match(out.reason, /\b2\b/)
+    const [entry] = unmeasuredOf(planSteps('unit'), [report('unit', 0)], out)
+    assert.match(entry.reason, /could not be read/)
+    assert.doesNotMatch(entry.reason, /absent/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
