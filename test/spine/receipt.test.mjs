@@ -924,3 +924,45 @@ test('the NEXT line leaves the LEAN SHIP line as it was', () => {
   const strict = formatRunSummary(closed({ flags: { review: true, handoff: true, conformance: true } }))
   assert.doesNotMatch(strict, /LEAN SHIP/)
 })
+
+// --- the spend line ----------------------------------------------------------
+
+test('spend line: formatRunSummary prints it indented two spaces after the notes and advisor line, before the run: row', () => {
+  const SPEND = 'spend: $14.0000 at list price (anthropic-list-2026-12), 2 of 2 agent results priced — tokens: 1 in, 2 out, 0 cache read, 0 cache write'
+  const ADVISOR = 'advisor: 3 consults'
+  for (const halted of [false, true]) {
+    const base = {
+      change: 'add-thing',
+      runId: 'run-9',
+      summary: { halted, notes: ['a note the close printed'] },
+      advisorConsultsLine: ADVISOR
+    }
+    const without = formatRunSummary(base)
+    const withLine = formatRunSummary({ ...base, spendLine: SPEND })
+    const lines = withLine.split('\n')
+    const at = lines.indexOf(`  ${SPEND}`)
+    assert.notEqual(at, -1, `the line is printed indented by two spaces (halted: ${halted})`)
+    assert.equal(lines.indexOf('  a note the close printed') < lines.indexOf(`  ${ADVISOR}`), true)
+    assert.ok(lines.indexOf(`  ${ADVISOR}`) < at, 'after the advisor line')
+    assert.ok(at < lines.indexOf('  run: run-9'), 'before the run: row')
+    assert.equal(lines[at + 1], '  run: run-9', 'directly before the run: row')
+
+    // Taking the line back out leaves exactly the summary as it was.
+    assert.equal(lines.filter((_, i) => i !== at).join('\n'), without)
+    // Called without it, or with nothing usable, the summary is the same string.
+    assert.equal(formatRunSummary({ ...base, spendLine: null }), without)
+    assert.equal(formatRunSummary({ ...base, spendLine: '' }), without)
+    assert.equal(formatRunSummary({ ...base, spendLine: undefined }), without)
+  }
+})
+
+test('spend line: it sits after the notes when there is no advisor line, and leaves the lean and banner lines alone', () => {
+  const SPEND = 'spend: not established (the run recorded no agent result)'
+  const text = formatRunSummary({ change: 'add-thing', runId: 'run-9', summary: { notes: ['n1'] }, spendLine: SPEND, flags: {} })
+  const lines = text.split('\n')
+  assert.ok(lines.indexOf('  n1') < lines.indexOf(`  ${SPEND}`))
+  assert.ok(lines.indexOf(`  ${SPEND}`) < lines.indexOf('  run: run-9'))
+  assert.match(text, /^SHIP COMPLETE — add-thing/)
+  assert.match(text, /^LEAN SHIP: skipped review/m)
+  assert.match(text, /^No degradation banners —/m)
+})

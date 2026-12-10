@@ -344,7 +344,9 @@ test('the model loop executes tool calls and returns them in one user message', 
     inputTokens: 400,
     outputTokens: 60,
     cacheReadInputTokens: 0,
-    cacheCreationInputTokens: null
+    cacheCreationInputTokens: null,
+    largestPromptTokens: null,
+    otherRateRequests: 0
   })
 
   // The wire shape the API requires.
@@ -567,10 +569,67 @@ test('an unmeasured usage tally is never fabricated from a response that carried
     cacheReadInputTokens: 0,
     // No creation field on a billed response: the write record is absent, and
     // stays absent — a later response cannot turn a skipped one into a total.
-    cacheCreationInputTokens: null
+    cacheCreationInputTokens: null,
+    largestPromptTokens: null,
+    otherRateRequests: 0
   })
   addUsage(tally, { input_tokens: 1, cache_creation_input_tokens: 40 })
   assert.equal(tally.cacheCreationInputTokens, null)
+})
+
+test('largest prompt: emptyUsage holds both keys at zero', () => {
+  const u = emptyUsage()
+  assert.equal(u.largestPromptTokens, 0)
+  assert.equal(u.otherRateRequests, 0)
+})
+
+test('largest prompt: addUsage keeps the largest, goes null for good on a missing count, counts a fast response', () => {
+  const full = (input, read, write, extra = {}) => ({
+    input_tokens: input,
+    output_tokens: 1,
+    cache_read_input_tokens: read,
+    cache_creation_input_tokens: write,
+    ...extra
+  })
+  const tally = emptyUsage()
+  addUsage(tally, full(10000, 15000, 5000))
+  addUsage(tally, full(20000, 20000, 5000))
+  assert.equal(tally.largestPromptTokens, 45000)
+  addUsage(tally, full(1, 1, 1))
+  assert.equal(tally.largestPromptTokens, 45000)
+  assert.equal(tally.otherRateRequests, 0)
+  addUsage(tally, full(1, 1, 1, { speed: 'fast' }))
+  assert.equal(tally.otherRateRequests, 1)
+  addUsage(tally, { input_tokens: 5, cache_creation_input_tokens: 1 })
+  assert.equal(tally.largestPromptTokens, null)
+  addUsage(tally, full(900000, 1, 1))
+  assert.equal(tally.largestPromptTokens, null, 'null stays null once a count was missing')
+})
+
+test('largest prompt: the usage record the agent writes carries both figures', () => {
+  const dir = scratchDir('usage-largest')
+  try {
+    const path = join(dir, 'usage.jsonl')
+    reportUsage({
+      sessionId: 's',
+      model: DEFAULT_MODEL,
+      usage: {
+        requests: 2,
+        inputTokens: 10,
+        outputTokens: 2,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: { ephemeral_5m: 1, ephemeral_1h: 0 },
+        largestPromptTokens: 45000,
+        otherRateRequests: 1
+      },
+      env: { INTERLOCK_EVAL_USAGE_FILE: path }
+    })
+    const record = JSON.parse(readFileSync(path, 'utf8').trim())
+    assert.equal(record.largestPromptTokens, 45000)
+    assert.equal(record.otherRateRequests, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('addUsage keeps a cache write by lifetime tier, from either response shape', () => {

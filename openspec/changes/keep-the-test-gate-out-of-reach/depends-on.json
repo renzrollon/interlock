@@ -1,0 +1,20 @@
+{
+  "schema": "interlock.depends-on/1",
+  "dependsOn": [
+    {
+      "change": "judge-checks-from-the-measured-result",
+      "why": "landing order: both edit runJudge in lib/run.mjs; no requirement of this change needs that one",
+      "recordedAt": "2026-12-09T14:58:04.705Z",
+      "specs": [
+        {
+          "path": "specs/verify/spec.md",
+          "sha256": "8b1c96633e7ed78291b936d0f1a9797cb42547ba15963146c17119b4261b775f"
+        },
+        {
+          "path": "specs/waves/spec.md",
+          "sha256": "e3ca24fd0cfd910617e211dc3092f6e166e40826ba0cfab3bb883e48a24e7864"
+        }
+      ]
+    }
+  ]
+}

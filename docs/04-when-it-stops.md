@@ -180,6 +180,8 @@ Both are ordinary settings keys, valid in any of the four scopes Claude Code mer
 
 What a run records: cache-read and cache-creation tokens, per wave and for the run, split by lifetime tier. A runner host reads them off the vendor CLI's own usage envelope. The Workflow runtime exposes one cumulative spend scalar and no breakdown, so on `/interlock:ship` they come from somewhere else: the plugin's `SubagentStop` hook sums each agent's own transcript into a small file, and `run close` joins those files to the spawns it dispatched. A **complete** join — every briefed spawn matched a file with usage — records the figures, and the receipt's host block records the run's cache accounting as `hook`, observed rather than declared. A **partial** join records the waves it completed, leaves every other wave and the run total unknown, and says how many agents went unrecorded: [`CACHE ACCOUNTING PARTIAL`](#cache-accounting-partial-agent-usage-unjoined-and-agent-usage-unreadable). A run where no agent was recorded with usage at all — hooks disabled, or a host that never fired them — records the figures as **absent, never zero**, and says so in the summary as `CACHE ACCOUNTING NOT REPORTED`.
 
+The close summary also carries one `spend:` line: the dollars at list price, how many agent results were priced, and the four token counts. It is computed from the run's `agent-result` records in the trajectory, not from the receipt's per-wave spend. When it cannot be established it reads `spend: not established` with the reason. A result whose tokens were counted but whose dollars could not be is named in the tail `unpriced:`, one model at a time with its count of results. A model the price table does not list prints its count alone (`some-model (1)`); a listed model the pricer withheld says why after the count, `off-rate` for a request billed at another rate than the standard list rate and `over the first rate card` for a prompt past the model's first rate card (`claude-opus-5-5 (1, off-rate)`, or `(3, 2 off-rate)` when only some results share the cause). The tail `N without usage` counts agent results that carried no complete usage, so their tokens are counted nowhere. A partial join adds the tail `agents unrecorded` (for example `1 of 3 agents unrecorded`), and a torn trajectory adds `trajectory lines not read`. The line moves no exit code and raises no banner; it is the spoken degradation.
+
 **You stopped the run, and resuming re-ran more than you expected.** Resume from `/workflows` keeps completed agents' results, but two rules decide which ones survive, and the second one surprises people:
 
 - An agent still running when you stopped is not saved, so it starts over.
@@ -800,6 +802,30 @@ A later check is red and at least one failing test name was not among the failin
 
 A comparison with an earlier check could not be made, so the run says so instead of staying silent. Either the unit ran with no total or skipped count against a baseline, or the unit is red and the earlier failing names are incomplete or could not be read. The banner names what was not compared, why, and the earlier check when there is one.
 
+### `TEST PROFILE CHANGED`
+
+The test profile no longer matches what the run recorded about it at `run start`. Each check compares the file with that record when the check is planned and again when it is judged. The banner names the check, the profile file, and each recorded command or working directory whose text changed, with its text at the start and now. If the commands are unchanged it says `no recorded command changed; other fields did`. If the file is gone it says the file was removed, and if it no longer parses it says so. If it cannot be read, it says so with the cause: a FIFO or a device in its place, or a file over the `test profile read cap` row of `interlock limits`, is not read at all. Command texts and paths are printed on one line, and a long command is cut. Each state of the file is raised once per run, and a later change is raised again. The run goes on and uses the profile as it reads now: nothing is halted and no plan is held to the old commands. Someone rewrote the commands that judge the run while it ran. If an agent did it, read its diff before you trust the green result. See [The guards](13-the-guards.md#what-guard-tests-does-not-see).
+
+### `TESTS CHANGED IN A GUARDED STAGE`
+
+An existing test file was changed or removed while an agent worked in a guarded stage, whichever tool wrote it. The guarded stages are `fix-tests` (the final check), `remediation` (a strict run's fixing round) and `inter-wave fix` (a fix attempt after a red check between waves, where the hook allows test edits). The run snapshots the test files when it emits that step and compares them at the next `run` subcommand. The banner names the stage, its check or round, and the changed paths first, then the removed ones, up to the published cap on named paths (`interlock limits`), and counts the rest. A test added in the stage raises nothing. Nothing was restored and the run goes on. A green final check with this banner still commits, and the close lists the banner. Read the named files' diffs. If a test was weakened to make the suite pass, stop and fix it outside the repair. A run that halts inside the stage is compared at its close.
+
+### `TEST GATE NOT COMPARED`
+
+The test gate watch could not make one of its comparisons, so the run says so instead of reading as "nothing changed". The banner names the stage, or `test profile` or `test files`, the check or round (`run start` for the two run-start reasons), and one of these reasons:
+
+- the run has no test profile, or its profile could not be read at run start (the banner gives the cause, such as `EACCES`, not a regular file, or over the `test profile read cap` row of `interlock limits`), so no test file is identified. This is said once, at the first guarded stage, for that stage and every later one. A lean run with no profile opens none and stays silent;
+- the test files could not be listed, because the git listing failed or no git reader was given;
+- the number of test files or their total bytes is over a published bound (the `watched test` rows of `interlock limits`), so no file was read;
+- some listed test paths are not regular files (a symbolic link, a linked directory, a submodule), so they are not watched. The banner gives the count. It is said once per count in a run, and the regular files are still compared;
+- the snapshot could not be written, with the error, or would be over the `test gate snapshot read cap` row of `interlock limits`, so the stage is not watched;
+- the snapshot is absent, unreadable (not a regular file, over its read cap, or not a snapshot) or not this step's when the stage returns, so nothing is reported from it;
+- a snapshot file an earlier run left could not be removed at `run start`, with the error. The profile is still recorded, and a guarded stage whose snapshot then cannot be written says so;
+- the run was started by a release that recorded no profile digest. This is said once, and the first guarded stage of that run then says no test file is identified for a run an earlier release started;
+- the profile could not be recorded or compared, or the test files could not be snapshotted or compared, because of an error the watch did not expect. The banner carries the error.
+
+The run goes on. If a bound is the reason, the banner names the count, the bytes and the bound. A different bound is an edit to `lib/limits.mjs`.
+
 ### `HANDOFF REJECTED`
 
 A task reported success, but the handoff packet that came with it failed the schema check: not an object, a wrong or missing `status`, a missing field, evidence in the wrong shape, or a packet over the character cap that `interlock limits` publishes. The packet is rejected and never trimmed. The task is **not** failed for it. It is recorded as done, its box is ticked, and the batch's banner names each task and the reason:
@@ -956,7 +982,7 @@ Each prints once per run, and neither changes the exit code. A graph that was bu
 
 ### `MERGE EVIDENCE UNAVAILABLE`
 
-The close assesses merge confidence from facts it gathers from the repository: the change and its artifacts, the decision ledger, the diff shape, the review policy at the base, and the living and spec-coverage facts. When one of those cannot be read, the signal that needed it reads unobserved and the close names why, once for each fact:
+The close assesses merge confidence from facts it gathers from the repository: the change and its artifacts, the decision ledger, the diff shape, the review policy at the base, the living and spec-coverage facts, and the dependency manifests the diff touched, each read at the merge base and at the head. When one of those cannot be read, the signal that needed it reads unobserved and the close names why, once for each fact:
 
 ```
 MERGE EVIDENCE UNAVAILABLE: <what> — <reason>
@@ -982,7 +1008,7 @@ Neither changes the exit code, which stays what the close already makes it: non-
 A run that completed prints one block between the identity rows and the archive reminder. It is the run's verdict, stated once, from facts the run observed:
 
 ```
-MERGE CONFIDENCE HUMAN — score 72 (amber range 40–79; 14 of 17 gating signals clean)
+MERGE CONFIDENCE HUMAN — score 73 (amber range 40–79; 15 of 18 gating signals clean)
   needs a fix: review.warnings
   needs a person: risk.class
   needs more evidence: ci.pipeline, conformance.delta

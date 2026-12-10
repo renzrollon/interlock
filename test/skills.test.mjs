@@ -4651,3 +4651,44 @@ test('journeys: the reference worked example reads through parseJourneys', async
 test('journeys: the reference names file path', () => {
   assert.ok(journeysReferenceText().includes('file path'), 'the reference must say a journey names no file path')
 })
+
+test('spend docs: the indicators, stop, evals docs and the report skill name the spend figure', () => {
+  const doc = rel => readFileSync(join(ROOT, rel), 'utf8')
+  const need = (rel, tokens) => {
+    const text = doc(rel)
+    for (const t of tokens) assert.ok(text.includes(t), `${rel} must hold ${JSON.stringify(t)}`)
+    return text
+  }
+  const indicators = need('docs/11-the-indicators.md', ['spend', 'list price', 'price table id', 'first rate card limit', 'unpriced'])
+  const stops = need('docs/04-when-it-stops.md', ['spend:', 'not established', 'agent-result', 'agents unrecorded'])
+  need('docs/14-evals.md', ['lib/price-usage.mjs'])
+  need('skills/report/SKILL.md', ['spend', 'list price', 'never added', 'never what a run was charged'])
+  // The id and the limit are read from `interlock limits`, never restated.
+  assert.ok(!indicators.includes('anthropic-list-'), 'docs/11 must not carry the price table id')
+  assert.ok(!stops.includes('anthropic-list-'), 'docs/04 must not carry the price table id')
+  assert.ok(!indicators.includes('100,000') && !indicators.includes('100000'), 'docs/11 must not restate the rate card limit')
+})
+
+test('test gate docs: docs/13 names the banners and the file list, and no doc spells the watched-test bounds', async () => {
+  const { LIMITS } = await import('../lib/limits.mjs')
+  const { TEST_GATE_BANNER_PREFIXES } = await import('../lib/test-gate.mjs')
+  const guards = readFileSync(join(ROOT, 'docs', '13-the-guards.md'), 'utf8')
+  for (const t of ['TESTS CHANGED IN A GUARDED STAGE', 'TEST PROFILE CHANGED', 'ls-files', 'interlock limits']) {
+    assert.ok(guards.includes(t), `docs/13-the-guards.md must hold ${JSON.stringify(t)}`)
+  }
+  const stops = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  const sections = TEST_GATE_BANNER_PREFIXES.map(prefix => {
+    const name = prefix.replace(/:$/, '')
+    const m = new RegExp(`^### .*${name}.*$`, 'm').exec(stops)
+    assert.ok(m, `docs/04-when-it-stops.md has no ### heading for ${name}`)
+    const rest = stops.slice(m.index + m[0].length)
+    const next = rest.search(/^#{1,3} /m)
+    return m[0] + (next === -1 ? rest : rest.slice(0, next))
+  })
+  for (const [label, text] of [['docs/13-the-guards.md', guards], ...sections.map((s, i) => [`docs/04 section ${i + 1}`, s])]) {
+    for (const key of ['maxWatchedTestFiles', 'maxWatchedTestBytes']) {
+      const digits = String(LIMITS[key])
+      assert.ok(!text.includes(digits), `${label} must not spell the value of ${key}`)
+    }
+  }
+})

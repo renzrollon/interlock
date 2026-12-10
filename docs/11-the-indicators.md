@@ -354,9 +354,46 @@ answers which gate actually stops runs. A command with no recorded exits is
 absent from the group rather than reported as zero — an unexercised command and a
 command that never failed are different facts.
 
-This indicator and *plan revised mid-run* are the two derived from event types
-that exist on runs with no receipt, which is why the report says something useful
-before the receipt path has ever fired.
+This indicator, *plan revised mid-run* and *spend* are the three derived from
+event types that exist on runs with no receipt, which is why the report says
+something useful before the receipt path has ever fired.
+
+### spend — source: trajectory
+
+What the recorded agents' tokens cost at list price. The report counts each
+run's `agent-result` records, one time per agent: a repeated agent is counted
+one time and the repeat is left out and reported. It prints two dollar figures,
+each with its denominator: the total over the agents priced, and a per-run mean
+over complete runs only, with at least one counted result and every counted
+result priced (`fullyPriced` in `--json`). A run with agents unrecorded, or with
+no terminal record, is not complete and stays out of the per-run mean. It also
+prints the four token counts, and two splits, by agent kind and by model, whose
+parts add up to the totals.
+
+Three words carry the caveats. **unpriced** means no list price could be
+applied: its tokens are counted and its dollars are not. It has three causes,
+and the reason beside the model names which: a model the price table does not
+list; a request billed at another rate than the standard list rate (fast mode,
+US-only inference or another service tier), which the table does not hold; and a
+`claude-haiku-5-5` prompt over its first rate card, priced only at or under the
+`first rate card limit:` row of `interlock limits` (read the figure there, not
+here). `model not attributable` is an agent whose result served no single model,
+or two. `kind not recorded` is an agent row with no kind.
+
+A usage row recorded before the off-rate count existed carries none, and is
+read at the standard list rate.
+
+The dollars are an estimate at list price, from the table named on the `price table id`
+row of `interlock limits`, applied when the report runs. They are
+never what a run was charged. A host's own cost figure is another provenance and
+is never added to them. The figure gates nothing.
+
+`--json` carries one entry per run under `spend.perRun`, capped at the newest
+runs by recorded start time; the cap is the `report per-run spend list cap` row
+of `interlock limits`, and `spend.perRunOmitted` counts the runs left off it.
+Every total, split and the per-run mean are still computed over every scanned
+run. The text and HTML reports print no line per run, and both say how many
+runs the JSON list left off when it left any.
 
 ## Why it gates nothing
 

@@ -28,7 +28,7 @@ import {
 // session pins by name instead of failing the whole file at link time.
 import * as limitsModule from '../../lib/limits.mjs'
 import { DEFAULT_MODEL } from '../../evals/ship/agent/model.mjs'
-import { priceUsage } from '../../evals/ship/arms.mjs'
+import { priceUsage } from '../../lib/price-usage.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -390,11 +390,12 @@ test('the outcome-eval ceiling and price table are published, and the price tabl
  * assertions can be run against an older table and seen to fail there.
  */
 function assertCurrentPriceTable(prices) {
-  // The October 2026 list is a new id: a later list, not a revision of a
-  // September one, and reusing either September id would let rows recorded
-  // under it be read as priced by these rates.
-  assert.equal(prices.id, 'anthropic-list-2026-10', 'the price table must be anthropic-list-2026-10')
-  for (const previous of ['anthropic-list-2026-09', 'anthropic-list-2026-09b']) {
+  // Pins "A dollar figure is the published price table applied to measured
+  // tokens" (evals/outcome-run): the December 2026 list is a new id, a later
+  // list and not a revision of an earlier one, and reusing an earlier id would
+  // let rows recorded under it be read as priced by these rates.
+  assert.equal(prices.id, 'anthropic-list-2026-12', 'the price table must be anthropic-list-2026-12')
+  for (const previous of ['anthropic-list-2026-09', 'anthropic-list-2026-09b', 'anthropic-list-2026-10']) {
     assert.notEqual(prices.id, previous, `a revised table must not reuse ${previous}`)
   }
   // The models the new list replaced are gone, not kept beside their successors
@@ -407,7 +408,7 @@ function assertCurrentPriceTable(prices) {
   }
 }
 
-test('the price table is anthropic-list-2026-10, and the models it replaced are gone', () => {
+test('the price table is anthropic-list-2026-12, and the models it replaced are gone', () => {
   assertCurrentPriceTable(MODEL_PRICES)
 })
 
@@ -415,11 +416,14 @@ test('the price table is anthropic-list-2026-10, and the models it replaced are 
 // on the terms every printed cap does. Their reader lives under evals/, which
 // the cap-authority sweep cannot see, so it is asserted here by name AND by
 // behaviour: a multiplier the pricer only mentioned would pass the first check
-// and fail the second.
-test('every printed cache multiplier is read by name by the outcome-eval pricer', () => {
-  const arms = readFileSync(join(ROOT, 'evals', 'ship', 'arms.mjs'), 'utf8')
-  const pricer = arms.slice(arms.indexOf('export function priceUsage'))
-  assert.ok(pricer.length < arms.length, 'priceUsage is missing from evals/ship/arms.mjs')
+// and fail the second. Pins "A dollar figure is the published price table
+// applied to measured tokens" (evals/outcome-run): the pricer is the shipped
+// lib/price-usage.mjs, and a model with a first rate card limit is priced here
+// with counts at or under that limit.
+test('every printed cache multiplier is read by name by the shipped pricer', () => {
+  const shipped = readFileSync(join(ROOT, 'lib', 'price-usage.mjs'), 'utf8')
+  const pricer = shipped.slice(shipped.indexOf('export function priceUsage'))
+  assert.ok(pricer.length < shipped.length, 'priceUsage is missing from lib/price-usage.mjs')
   assert.match(pricer, /cacheMultipliers\.read\[model\]/, 'priceUsage must read the per-model read multiplier by name')
   assert.match(pricer, /cacheMultipliers\.write\[tier\]/, 'priceUsage must read each write tier by name')
 
@@ -433,18 +437,22 @@ test('every printed cache multiplier is read by name by the outcome-eval pricer'
   })
   for (const model of Object.keys(MODEL_PRICES.perMillionTokens)) {
     const input = MODEL_PRICES.perMillionTokens[model].input
-    // One million cache-read tokens cost exactly this model's printed read
+    // A model with a first rate card limit is priced at its limit, the most the
+    // table lets one request carry; every other model at one million tokens.
+    const tokens = MODEL_PRICES.firstRateCardMaxPromptTokens[model] ?? 1_000_000
+    const scaled = rate => Math.round(((input * rate * tokens) / 1e6) * 10000) / 10000
+    // `tokens` cache-read tokens cost exactly this model's printed read
     // multiplier times its input rate — the pricer reads THAT entry, not a
     // shared figure and not the base input rate.
-    const read = priceUsage(usage({ cacheReadInputTokens: 1_000_000 }), model, MODEL_PRICES)
-    assert.equal(read.usd, Math.round(input * MODEL_PRICES.cacheMultipliers.read[model] * 10000) / 10000, `${model} read`)
+    const read = priceUsage(usage({ cacheReadInputTokens: tokens }), model, MODEL_PRICES)
+    assert.equal(read.usd, scaled(MODEL_PRICES.cacheMultipliers.read[model]), `${model} read`)
     for (const tier of Object.keys(MODEL_PRICES.cacheMultipliers.write)) {
       const write = priceUsage(
-        usage({ cacheCreationInputTokens: { ephemeral_5m: 0, ephemeral_1h: 0, [tier]: 1_000_000 } }),
+        usage({ cacheCreationInputTokens: { ephemeral_5m: 0, ephemeral_1h: 0, [tier]: tokens } }),
         model,
         MODEL_PRICES
       )
-      assert.equal(write.usd, Math.round(input * MODEL_PRICES.cacheMultipliers.write[tier] * 10000) / 10000, `${model} ${tier}`)
+      assert.equal(write.usd, scaled(MODEL_PRICES.cacheMultipliers.write[tier]), `${model} ${tier}`)
     }
   }
 })
@@ -1168,4 +1176,117 @@ test('the carried failing-name cap is a positive integer, printed by interlock l
   assert.equal(run.status, 0, `interlock limits --json exited ${run.status}: ${run.stderr}`)
   const payload = JSON.parse(run.stdout)
   assert.equal(payload.limits.carriedFailingNames, LIMITS.carriedFailingNames)
+})
+
+// The December 2026 list (spec: evals/outcome-run, "A dollar figure is the
+// published price table applied to measured tokens"; design §3). A new id, two
+// models added, Sonnet 5.5's read multiplier corrected, and the first-rate-card
+// limit of claude-haiku-5-5 published beside the table.
+test('the price table is anthropic-list-2026-12 with five models, per-model read multipliers and a first rate card limit', () => {
+  assert.equal(MODEL_PRICES.id, 'anthropic-list-2026-12')
+  assert.notEqual(MODEL_PRICES.id, 'anthropic-list-2026-10', 'a revised table must not reuse the October id')
+
+  assert.deepEqual(MODEL_PRICES.perMillionTokens, {
+    'claude-fable-5-2': { input: 8, output: 40 },
+    'claude-opus-5-5': { input: 4, output: 20 },
+    'claude-sonnet-5-5': { input: 2, output: 10 },
+    'claude-haiku-5-5': { input: 0.1, output: 0.5 },
+    'claude-haiku-4-5': { input: 1, output: 5 }
+  })
+  assert.deepEqual(MODEL_PRICES.cacheMultipliers.read, {
+    'claude-fable-5-2': 0.025,
+    'claude-opus-5-5': 0.05,
+    'claude-sonnet-5-5': 0.05,
+    'claude-haiku-5-5': 0.1,
+    'claude-haiku-4-5': 0.1
+  })
+  assert.deepEqual(MODEL_PRICES.cacheMultipliers.write, { ephemeral_5m: 1.25, ephemeral_1h: 2 })
+
+  const limits = MODEL_PRICES.firstRateCardMaxPromptTokens
+  assert.equal(limits['claude-haiku-5-5'], 100000)
+  for (const model of Object.keys(limits)) {
+    assert.ok(
+      Object.prototype.hasOwnProperty.call(MODEL_PRICES.perMillionTokens, model),
+      `firstRateCardMaxPromptTokens names ${model}, which the table does not price`
+    )
+    assert.ok(Number.isInteger(limits[model]) && limits[model] > 0, `${model} limit is a positive integer`)
+  }
+
+  // One printed row per entry, so the limit has a reader on the terms every
+  // printed figure does; the limit itself is read from the table, not restated.
+  const printed = formatLimits()
+  const rows = printed.split('\n').filter(l => l.includes('first rate card limit:'))
+  assert.equal(rows.length, Object.keys(limits).length)
+  for (const [model, limit] of Object.entries(limits)) {
+    const escaped = model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    assert.match(
+      printed,
+      new RegExp(`first rate card limit: ${escaped} \\(prompt tokens\\)\\s+${limit}\\s*$`, 'm'),
+      `formatLimits must print the first rate card limit of ${model}`
+    )
+  }
+
+  // The reader is the shipped pricer, and it reads each table field by name.
+  const source = readFileSync(join(ROOT, 'lib', 'price-usage.mjs'), 'utf8')
+  assert.ok(source.includes('firstRateCardMaxPromptTokens[model]'), 'price-usage must read firstRateCardMaxPromptTokens[model]')
+  assert.ok(source.includes('cacheMultipliers.read[model]'), 'price-usage must read cacheMultipliers.read[model]')
+  assert.ok(source.includes('cacheMultipliers.write[tier]'), 'price-usage must read cacheMultipliers.write[tier]')
+})
+
+test('watched test bounds: positive, printed, and read by lib/test-gate.mjs by name', () => {
+  const keys = ['maxWatchedTestFiles', 'maxWatchedTestBytes', 'watchedTestPathsNamed']
+  const printed = formatLimits()
+  for (const key of keys) {
+    assert.ok(Number.isInteger(LIMITS[key]) && LIMITS[key] > 0, `${key} is a positive integer`)
+    assert.ok(printed.includes(String(LIMITS[key])), `formatLimits must print a row holding ${key}`)
+  }
+  const source = readFileSync(join(ROOT, 'lib', 'test-gate.mjs'), 'utf8')
+  for (const key of keys) assert.ok(source.includes(`LIMITS.${key}`), `lib/test-gate.mjs must read LIMITS.${key}`)
+})
+
+test('test gate read caps: positive, printed, read by lib/test-gate.mjs by name, and a snapshot at the file bound fits', () => {
+  const keys = ['maxTestProfileBytes', 'maxTestGateSnapshotBytes']
+  const printed = formatLimits()
+  for (const key of keys) {
+    assert.ok(Number.isInteger(LIMITS[key]) && LIMITS[key] > 0, `${key} is a positive integer`)
+    assert.ok(printed.includes(String(LIMITS[key])), `formatLimits must print a row holding ${key}`)
+  }
+  const source = readFileSync(join(ROOT, 'lib', 'test-gate.mjs'), 'utf8')
+  for (const key of keys) assert.ok(source.includes(`LIMITS.${key}`), `lib/test-gate.mjs must read LIMITS.${key}`)
+  // An entry is a path, a 64-hex digest and about 30 bytes of JSON; at the file
+  // bound the snapshot cap must hold entries with paths of a few hundred characters.
+  assert.ok(
+    LIMITS.maxTestGateSnapshotBytes >= LIMITS.maxWatchedTestFiles * 512,
+    'LIMITS.maxTestGateSnapshotBytes must hold a snapshot of maxWatchedTestFiles entries'
+  )
+})
+
+test('manifest read bounds: positive, printed, read by lib/merge-evidence.mjs by name, and never below the size band', () => {
+  const keys = ['maxManifestBytes', 'maxManifestsRead']
+  const printed = formatLimits()
+  for (const key of keys) {
+    assert.ok(Number.isInteger(LIMITS[key]) && LIMITS[key] > 0, `${key} is a positive integer`)
+    assert.ok(printed.includes(String(LIMITS[key])), `formatLimits must print a row holding ${key}`)
+  }
+  const source = readFileSync(join(ROOT, 'lib', 'merge-evidence.mjs'), 'utf8')
+  for (const key of keys) assert.ok(source.includes(`LIMITS.${key}`), `lib/merge-evidence.mjs must read LIMITS.${key}`)
+  // A manifest is a source path, so more than this many already read amber on `diff.shape`;
+  // the bound is never the sole reason a diff leaves MERGE (D12).
+  assert.ok(
+    LIMITS.maxManifestsRead >= MERGE_BANDS.maxChangedFilesForMerge,
+    'LIMITS.maxManifestsRead must stay at or above MERGE_BANDS.maxChangedFilesForMerge'
+  )
+})
+
+test('dependency names judged: positive, printed, and read by lib/merge-confidence.mjs by name (PR #54 review, M4)', () => {
+  assert.ok(
+    Number.isInteger(LIMITS.maxDependencyNamesJudged) && LIMITS.maxDependencyNamesJudged > 0,
+    'maxDependencyNamesJudged is a positive integer'
+  )
+  assert.ok(
+    formatLimits().includes(`dependency names judged (max, per manifest)`),
+    'formatLimits must print the dependency names judged row'
+  )
+  const source = readFileSync(join(ROOT, 'lib', 'merge-confidence.mjs'), 'utf8')
+  assert.ok(source.includes('LIMITS.maxDependencyNamesJudged'), 'lib/merge-confidence.mjs must read LIMITS.maxDependencyNamesJudged')
 })

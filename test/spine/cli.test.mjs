@@ -3292,7 +3292,10 @@ const CALLER_INPUT_SIGNALS = {
   'verify.e2e': '--verify',
   'verify.coverage': '--coverage',
   'ci.pipeline': '--pipeline',
-  'diff.shape': '--base'
+  'diff.shape': '--base',
+  // Pins "The dependency signal SHALL be unobserved when it has nothing to compare": with no
+  // base the reason names the --base input as not given, as the size signal's does.
+  'diff.dependencies': '--base'
 }
 
 const SCENARIO_COUNT = 5

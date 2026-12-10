@@ -1916,6 +1916,16 @@ test('run-judge banner prefix: every banner prefix of the run judge has a docs/0
   assert.ok(!new RegExp(`^### .*\`?${first}\`?`, 'm').test(without))
 })
 
+test('TEST_GATE_BANNER_PREFIXES: every banner prefix of the test gate has a docs/04 heading', async () => {
+  // The banner text lives in lib/test-gate.mjs, so the scan of lib/run.mjs above never sees it.
+  const { TEST_GATE_BANNER_PREFIXES } = await import('../lib/test-gate.mjs')
+  const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  assert.equal(TEST_GATE_BANNER_PREFIXES.length, 3)
+  assert.ok(TEST_GATE_BANNER_PREFIXES.every(p => /^[A-Z][A-Z ]+:$/.test(p)), 'each prefix is capitals ending in a colon')
+  const missing = TEST_GATE_BANNER_PREFIXES.map(p => p.replace(/:$/, '')).filter(name => !new RegExp(`^### .*\`?${name}\`?`, 'm').test(docs))
+  assert.deepEqual(missing, [], `a banner prefix with no \`### \` heading in docs/04-when-it-stops.md: ${missing.join(', ')}`)
+})
+
 test('review adjudication appends compound notes after the review metrics, and a lost note is a documented banner', () => {
   // The notes sit with the outcome corpus and the review metrics, not with the
   // trajectory: a failed append is spoken and never fatal. The ratchet above

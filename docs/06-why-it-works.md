@@ -139,7 +139,7 @@ Retrieval is explicitly budgeted, in tokens estimated as `ceil(chars / 4)`:
 
 Everything above reasons about prefix **size** — read less, route cheaper, shrink the spawn prefix. None of it reaches prefix **lifetime**, and lifetime is what decides whether a prefix you already paid for is read back or re-written from cold.
 
-The arithmetic is simple and it runs the wrong way by default. Writing a prefix to cache costs *more* than not caching — 1.25x base input for the five-minute tier, 2x for the one-hour tier. Reading one back costs 0.1x. So a prefix that survives to be read is a 90% saving, and a prefix that expires before the next wave is a 25% surcharge on work you would have paid full price for anyway. §5.1's spawn-prefix repair makes each write and each read smaller; it does nothing about how many writes there are.
+The arithmetic is simple and it runs the wrong way by default. Writing a prefix to cache costs *more* than not caching — 1.25x base input for the five-minute tier, 2x for the one-hour tier. Reading one back costs a fraction of base input; the per-model `cache read multiplier:` rows of `interlock limits` give it. So a prefix that survives to be read is a large saving, and a prefix that expires before the next wave is a 25% surcharge on work you would have paid full price for anyway. §5.1's spawn-prefix repair makes each write and each read smaller; it does nothing about how many writes there are.
 
 That number is set by an idle timer, and ship runs idle at exactly the wrong granularity: wave boundaries in this repository's own trajectory have measured **363s and 1017s**, both past the short default. Every one of those boundaries re-writes its ~30–40k spawn prefix cold.
 

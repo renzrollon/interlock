@@ -136,6 +136,7 @@ graded and would be recorded as a failure it did not earn. A sweep that reaches
 the ceiling reports itself **partial**, names the ceiling, and does not record
 the fixtures that did not run as failures.
 
+The pricer lives in `lib/price-usage.mjs`; `evals/ship/arms.mjs` re-exports it.
 Spend is converted from measured tokens by the price table `interlock limits`
 publishes beside the ceiling. The table's identifier is recorded on every row, so
 a later price revision is a new identifier rather than a silent reinterpretation

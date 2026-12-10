@@ -11,6 +11,8 @@
 // message. Splitting tool results across messages teaches the model to stop
 // making parallel calls.
 
+import { billedAtOtherRate } from '../../../lib/agent-usage.mjs'
+
 /** The Messages API endpoint, overridable for a stub. */
 export const DEFAULT_BASE_URL = 'https://api.anthropic.com'
 
@@ -88,7 +90,12 @@ export function emptyUsage() {
     inputTokens: 0,
     outputTokens: 0,
     cacheReadInputTokens: 0,
-    cacheCreationInputTokens: Object.fromEntries(Object.keys(CACHE_WRITE_TIERS).map(tier => [tier, 0]))
+    cacheCreationInputTokens: Object.fromEntries(Object.keys(CACHE_WRITE_TIERS).map(tier => [tier, 0])),
+    // The largest single request's prompt (`null` once one request lacks a
+    // count) and the requests billed at another rate; the price table, not
+    // this file, decides what either changes.
+    largestPromptTokens: 0,
+    otherRateRequests: 0
   }
 }
 
@@ -126,6 +133,19 @@ function cacheWriteOf(usage) {
   return { ephemeral_5m: scalar === undefined ? null : scalar, ephemeral_1h: 0 }
 }
 
+/** One response's prompt (input, cache reads and every cache write), or `null` when any of the three is not a count. */
+function promptOf(usage, write) {
+  const input = countOf(usage.input_tokens)
+  const read = countOf(usage.cache_read_input_tokens)
+  if (input === undefined || read === undefined || write === null) return null
+  let sum = input + read
+  for (const tier of Object.keys(CACHE_WRITE_TIERS)) {
+    if (!Number.isFinite(write[tier])) return null
+    sum += write[tier]
+  }
+  return sum
+}
+
 /**
  * Add one response's `usage` block into a running tally, field by name.
  *
@@ -140,6 +160,10 @@ export function addUsage(tally, usage) {
   tally.outputTokens += Number(usage.output_tokens) || 0
   tally.cacheReadInputTokens += Number(usage.cache_read_input_tokens) || 0
   const write = cacheWriteOf(usage)
+  const prompt = promptOf(usage, write)
+  if (prompt === null) tally.largestPromptTokens = null
+  else if (tally.largestPromptTokens !== null && prompt > tally.largestPromptTokens) tally.largestPromptTokens = prompt
+  if (billedAtOtherRate(usage)) tally.otherRateRequests += 1
   const total = tally.cacheCreationInputTokens
   if (write === null || total === null || typeof total !== 'object') {
     tally.cacheCreationInputTokens = null

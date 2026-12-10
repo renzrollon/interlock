@@ -409,6 +409,10 @@ export async function runArm({
     // back unpriced with its reason rather than priced on input and output alone.
     const usage = readAgentUsage(usageFile)
     const priced = priceUsage(usage, model, prices)
+    // An off-rate arm stays unpriced. Its standard-rate floor rides along for
+    // the sweep's ceiling only, and `sweepArms` takes it off before the result
+    // is kept, so no output shows it as the arm's spend.
+    const floor = typeof priced.floorUsd === 'number' ? { spendFloorUsd: priced.floorUsd } : {}
 
     // No signal, decided after the fact and only where it is honestly the
     // apparatus: the arm could not reach an agent at all, or the eval's own
@@ -421,6 +425,7 @@ export async function runArm({
         signal: 'none',
         reason: armResult.reason || 'the arm did not run',
         spendUsd: priced.usd,
+        ...floor,
         root: keep ? root : null
       }
     }
@@ -433,6 +438,7 @@ export async function runArm({
           `the eval's agent recorded no model request (${usage.reason}) — the model was never ` +
           `reached, so nothing about the loop was measured`,
         spendUsd: priced.usd,
+        ...floor,
         root: keep ? root : null
       }
     }
@@ -460,6 +466,7 @@ export async function runArm({
       tally: tallyCriteria(graded.criteria),
       measures: measuresFor({ armResult, receipt: graded.receipt, usage, priced }),
       spendUsd: priced.usd,
+      ...floor,
       root: keep ? root : null
     }
   } catch (err) {
@@ -489,17 +496,73 @@ export async function runArm({
  * An unavailable ceiling does not stop anything, and neither does unmeasured
  * spend. Both are the eval failing to know its own cost, which is a reason to
  * say so rather than a reason to refuse to run.
+ *
+ * One exception bounds the costliest arms: an arm left unpriced only because a
+ * request ran at another rate (or past a first rate card) still has a
+ * standard-rate floor, and `floorUsd` — the sum of those floors over
+ * `floorArms` arms — counts toward the ceiling beside the measured spend.
  */
-export function ceilingStop({ spentUsd, ceilingUsd, fixture, arm }) {
+export function ceilingStop({ spentUsd, ceilingUsd, fixture, arm, floorUsd = 0, floorArms = 0 }) {
   if (ceilingUsd === null || ceilingUsd === undefined) return { stop: false, reason: null }
-  if (!(spentUsd >= ceilingUsd)) return { stop: false, reason: null }
+  const floor = typeof floorUsd === 'number' && Number.isFinite(floorUsd) && floorUsd > 0 ? floorUsd : 0
+  if (!(spentUsd + floor >= ceilingUsd)) return { stop: false, reason: null }
+  const round4 = value => Math.round(value * 10000) / 10000
   return {
     stop: true,
     reason:
       `the published ceiling (evals.shipEvalCostUsd = $${ceilingUsd}) was reached after ` +
-      `$${spentUsd} of measured spend; ${fixture}/${arm} and everything after it did not run ` +
+      `$${round4(spentUsd)} of measured spend` +
+      (floor > 0
+        ? ` and $${round4(floor)} counted at the standard rate as a floor for ${floorArms} off-rate arm(s)`
+        : '') +
+      `; ${fixture}/${arm} and everything after it did not run ` +
       `and is not recorded as a failure`
   }
+}
+
+/**
+ * The sweep's arm loop, fixture by fixture and arm by arm, with the ceiling
+ * checked before each arm starts.
+ *
+ * `runOne(fixture, arm)` runs one arm; `main` passes `runArm`, and a test passes
+ * a stub, so the ceiling is exercised with no model. A priced arm adds its
+ * dollars to `spentUsd`. An unpriced arm clears `spendMeasured`; when it brought
+ * a standard-rate floor, the floor is added to `ceilingFloorUsd` and the arm to
+ * `ceilingFloorArms`, both read by the ceiling only. The floor is taken off the
+ * result before it is kept: the arm's own figure stays `spendUsd: null`.
+ */
+export async function sweepArms({ sweep, fixtures, arms, ceilingUsd, runOne }) {
+  outer: for (const fixture of fixtures) {
+    for (const arm of arms) {
+      // The ceiling stops the NEXT arm from starting. It never kills one in
+      // flight: a half-killed run cannot be graded, and recording it would
+      // book a failure the loop did not earn (design D6).
+      const stop = ceilingStop({
+        spentUsd: sweep.spentUsd,
+        floorUsd: sweep.ceilingFloorUsd,
+        floorArms: sweep.ceilingFloorArms,
+        ceilingUsd,
+        fixture: fixture.id,
+        arm
+      })
+      if (stop.stop) {
+        sweep.partial = true
+        sweep.partialReason = stop.reason
+        break outer
+      }
+      const { spendFloorUsd, ...result } = await runOne(fixture, arm)
+      sweep.results.push(result)
+      if (typeof result.spendUsd === 'number') sweep.spentUsd += result.spendUsd
+      else {
+        sweep.spendMeasured = false
+        if (typeof spendFloorUsd === 'number') {
+          sweep.ceilingFloorUsd += spendFloorUsd
+          sweep.ceilingFloorArms += 1
+        }
+      }
+    }
+  }
+  return sweep
 }
 
 // --- the arm-to-arm difference ----------------------------------------------
@@ -722,7 +785,7 @@ function prepareOnly(fixtures, flags, agent) {
   return failed ? 1 : 0
 }
 
-function formatSweep(sweep) {
+export function formatSweep(sweep) {
   const lines = []
   lines.push(
     `INTERLOCK OUTCOME EVAL — ${sweep.version} on the ${sweep.host} host, model ${sweep.model}, ` +
@@ -733,6 +796,9 @@ function formatSweep(sweep) {
       `(evals.shipEvalCostUsd), price table ${sweep.priceTable}` +
       (sweep.partial ? `  — PARTIAL: ${sweep.partialReason}` : '')
   )
+  if (sweep.ceilingFloorArms > 0) {
+    lines.push(`  ceiling counts ${sweep.ceilingFloorArms} off-rate arm(s) at the standard rate, a floor`)
+  }
   lines.push('')
   for (const result of sweep.results) {
     if (result.signal !== 'graded') {
@@ -1118,6 +1184,10 @@ async function main(argv) {
     partialReason: null,
     spentUsd: 0,
     spendMeasured: true,
+    // Standard-rate floors of off-rate arms, counted by the ceiling only and
+    // never added to `spentUsd` or shown as an arm's spend.
+    ceilingFloorUsd: 0,
+    ceilingFloorArms: 0,
     results: [],
     differences: [],
     recorded: 0,
@@ -1138,23 +1208,13 @@ async function main(argv) {
     const log = line => {
       if (!flags.json) process.stdout.write(`${line}\n`)
     }
-    outer: for (const fixture of fixtures) {
-      for (const arm of arms) {
-        // The ceiling stops the NEXT arm from starting. It never kills one in
-        // flight: a half-killed run cannot be graded, and recording it would
-        // book a failure the loop did not earn (design D6).
-        const stop = ceilingStop({
-          spentUsd: sweep.spentUsd,
-          ceilingUsd,
-          fixture: fixture.id,
-          arm
-        })
-        if (stop.stop) {
-          sweep.partial = true
-          sweep.partialReason = stop.reason
-          break outer
-        }
-        const result = await runArm({
+    await sweepArms({
+      sweep,
+      fixtures,
+      arms,
+      ceilingUsd,
+      runOne: (fixture, arm) =>
+        runArm({
           fixture,
           arm,
           agent,
@@ -1165,14 +1225,11 @@ async function main(argv) {
           timeoutMs: Number.isInteger(flags.timeoutMs) ? flags.timeoutMs : undefined,
           onLog: log
         })
-        sweep.results.push(result)
-        if (typeof result.spendUsd === 'number') sweep.spentUsd += result.spendUsd
-        else sweep.spendMeasured = false
-      }
-    }
+    })
   }
 
   sweep.spentUsd = Math.round(sweep.spentUsd * 10000) / 10000
+  sweep.ceilingFloorUsd = Math.round(sweep.ceilingFloorUsd * 10000) / 10000
 
   for (const fixture of fixtures) {
     const loop = sweep.results.find(r => r.fixture === fixture.id && r.arm === 'loop')
