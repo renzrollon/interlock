@@ -910,6 +910,10 @@ test('the three surfaces cannot disagree about a value or a denominator', () => 
       readingOf(i.reviewFindings.fromMetrics.dismissalShare, 'pct'),
       readingOf(i.reviewFindings.fromReceipts.survivalShare, 'pct'),
       readingOf(i.gateExitHealth.nonZeroShare, 'pct'),
+      // The spend rows. This fixture records no agent result, so both read as
+      // absences, worded identically on every surface.
+      readingOf(i.spend.usd, 'plain'),
+      readingOf(i.spend.usdPerRun, 'plain'),
       // The fourth corpus. This fixture writes no outcome-eval history, so the
       // reading is the absence — and the two surfaces must word it identically,
       // which is exactly the property being defended here.
@@ -1631,6 +1635,621 @@ test('by stage: the text names each group with its file count and four counts', 
     assert.match(text, line('artifacts', 2, [8, 3, 1, 4]))
     assert.match(text, line('code', 1, [11, 4, 2, 5]))
     assert.match(text, line('unrecorded', 1, [6, 1, 1, 4]))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// --- spend: tokens and list-price dollars over the recorded agent results ----
+//
+// Spec: report/indicators, the eight spend requirements. `summarizeSpend` is
+// tested at the function level in run-spend.test.mjs; every test here goes
+// through `buildReport` over planted trajectories, so what is held is the
+// indicator's own rules — the denominators, the per-run mean, the incomplete-run
+// rule — and that the three surfaces carry one set of figures. Every complete
+// run is planted with a `run-complete` record: a run without one is, by rule,
+// not complete.
+
+const SPEND_TABLE = 'anthropic-list-2026-12'
+
+function agentResult(agentId, model, counts, extra = {}) {
+  return {
+    type: 'agent-result',
+    agentId,
+    kind: 'implementer',
+    source: 'transcript',
+    servedModels: model === null ? null : [model],
+    usage:
+      counts === null
+        ? null
+        : {
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheReadInputTokens: 0,
+            cacheCreationInputTokens: { ephemeral_5m: 0, ephemeral_1h: 0 },
+            ...counts
+          },
+    ...extra
+  }
+}
+
+/** Plant one run: run-start, its agent results, optional receipt, then run-complete. */
+function spendRun(dir, runId, results, { change = 'add-widget', receipt = null, terminal = 'run-complete' } = {}) {
+  trajectory(
+    dir,
+    runId,
+    [
+      { type: 'run-start' },
+      ...results,
+      ...(receipt ? [receipt] : []),
+      ...(terminal ? [terminal === 'run-halt' ? { type: 'run-halt', reason: 'stopped' } : { type: 'run-complete', leftoverTaskIds: [] }] : [])
+    ],
+    { change }
+  )
+}
+
+const OPUS_MILLION_IN = () => agentResult('opus-1', 'claude-opus-5-5', { inputTokens: 1_000_000 }) // 4 dollars
+const SONNET_MILLION_OUT = () => agentResult('sonnet-1', 'claude-sonnet-5-5', { outputTokens: 1_000_000 }) // 10 dollars
+
+const spendOf = dir => buildReport(dir).indicators.spend
+const stripped = s => s.replace(/[,$]/g, '')
+const unescapeHtml = s => s.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+
+test('spend: two served models are totalled at their own rates, with the table id and every field of design §4', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [OPUS_MILLION_IN(), SONNET_MILLION_OUT()])
+    const report = buildReport(dir)
+    assert.equal(report.schema, 'interlock.report/1', 'the schema is not bumped')
+    assert.equal(report.schema, REPORT_SCHEMA)
+    const keys = Object.keys(report.indicators)
+    assert.ok(keys.includes('spend'), 'indicators.spend exists')
+    assert.ok(keys.indexOf('gateExitHealth') < keys.indexOf('spend'), 'spend sits after gateExitHealth')
+    assert.ok(keys.indexOf('spend') < keys.indexOf('shipOutcomeEval'), 'spend sits before shipOutcomeEval')
+    assert.equal(keys.at(-1), 'shipOutcomeEval', 'the outcome eval stays last')
+
+    const s = report.indicators.spend
+    assert.equal(typeof s.priceTable, 'string')
+    assert.equal(s.priceTable, SPEND_TABLE)
+    for (const name of ['usd', 'usdPerRun', 'tokens', 'hostCostUsd']) {
+      assert.deepEqual(
+        Object.keys(s[name]).sort(),
+        ['notObserved', 'observedOf', 'reason', 'source', 'value'],
+        `${name} has the indicator shape`
+      )
+      assert.equal(s[name].source, 'trajectory', `${name} is sourced from the trajectory`)
+    }
+    for (const name of ['byKind', 'byModel', 'unpriced', 'perRun']) assert.ok(Array.isArray(s[name]), name)
+    assert.equal(typeof s.repeated, 'number')
+    assert.equal(typeof s.incompleteRuns, 'number')
+
+    assert.equal(s.usd.value, 14)
+    assert.equal(s.usd.observedOf, 2)
+    assert.equal(s.usd.notObserved, 0)
+    assert.deepEqual(s.tokens.value, { input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheWrite: 0 })
+    assert.equal(s.tokens.observedOf, 2)
+    assert.equal(s.tokens.notObserved, 0)
+    assert.equal(s.hostCostUsd.value, null)
+    assert.equal(s.repeated, 0)
+    assert.equal(s.incompleteRuns, 0)
+    assert.equal(s.usdPerRun.value, 14)
+    assert.equal(s.usdPerRun.observedOf, 1)
+    assert.deepEqual(s.unpriced, [])
+
+    assert.equal(s.perRun.length, 1)
+    const run = s.perRun[0]
+    assert.deepEqual(
+      Object.keys(run).sort(),
+      ['agentResults', 'agentsUnrecorded', 'change', 'closed', 'fullyPriced', 'repeated', 'runId', 'tokens', 'usd'].sort()
+    )
+    assert.equal(run.runId, 'run-a')
+    assert.equal(run.change, 'add-widget')
+    assert.equal(run.agentResults, 2)
+    assert.equal(run.repeated, 0)
+    assert.equal(run.closed, true)
+    assert.equal(run.agentsUnrecorded, null, 'a run with no receipt says nothing about its join')
+    assert.equal(run.fullyPriced, true)
+    assert.equal(run.usd.value, 14)
+    assert.equal(run.tokens.observedOf, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a run whose host reported no usage reads unobserved, never zero', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [
+      agentResult('a1', 'claude-opus-5-5', null),
+      agentResult('a2', 'claude-opus-5-5', null),
+      agentResult('a3', 'claude-opus-5-5', null)
+    ])
+    const s = spendOf(dir)
+    for (const name of ['usd', 'tokens', 'hostCostUsd', 'usdPerRun']) {
+      assert.equal(s[name].value, null, `${name} must not read 0`)
+      assert.equal(typeof s[name].reason, 'string')
+      assert.ok(s[name].reason.length > 0, `${name} says why`)
+    }
+    assert.equal(s.usd.observedOf, 0)
+    assert.equal(s.usd.notObserved, 3)
+    assert.equal(s.tokens.observedOf, 0)
+    assert.equal(s.tokens.notObserved, 3)
+    assert.deepEqual(s.unpriced, [], 'a result with no usage is not an unpriced model')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a measured zero is a count', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [agentResult('a1', 'claude-opus-5-5', {})])
+    const s = spendOf(dir)
+    assert.equal(s.usd.value, 0)
+    assert.equal(s.usd.observedOf, 1)
+    assert.deepEqual(s.tokens.value, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
+    assert.equal(s.tokens.observedOf, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a result with one count missing is left out whole', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [
+      agentResult('a1', 'claude-opus-5-5', { outputTokens: 5000, inputTokens: null }),
+      agentResult('a2', 'claude-opus-5-5', { inputTokens: 7, outputTokens: 3 })
+    ])
+    const s = spendOf(dir)
+    assert.deepEqual(s.tokens.value, { input: 7, output: 3, cacheRead: 0, cacheWrite: 0 })
+    assert.equal(s.tokens.observedOf, 1)
+    assert.equal(s.tokens.notObserved, 1)
+    assert.equal(s.usd.observedOf, 1)
+    assert.equal(s.usd.notObserved, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: an empty corpus has no spend figure, and the report still prints and exits 0', () => {
+  const dir = root()
+  try {
+    const s = spendOf(dir)
+    for (const name of ['usd', 'tokens', 'hostCostUsd', 'usdPerRun']) {
+      assert.equal(s[name].value, null, name)
+      assert.ok(s[name].reason)
+    }
+    assert.deepEqual(s.perRun, [])
+    assert.equal(s.incompleteRuns, 0)
+    const r = spawnSync(process.execPath, [BIN, 'report', '--root', dir], { encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    assert.ok(r.stdout.includes(SPEND_TABLE), 'the section is printed and names the table')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a served model the table does not list is counted in tokens, named unpriced and priced at nothing', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [
+      OPUS_MILLION_IN(),
+      agentResult('a2', 'some-model-nobody-priced', { inputTokens: 500 })
+    ])
+    const s = spendOf(dir)
+    assert.equal(s.usd.value, 4)
+    assert.equal(s.usd.observedOf, 1)
+    assert.equal(s.usd.notObserved, 1)
+    assert.equal(s.tokens.observedOf, 2)
+    assert.equal(s.tokens.value.input, 1_000_500)
+    assert.equal(s.unpriced.length, 1)
+    assert.equal(s.unpriced[0].model, 'some-model-nobody-priced')
+    assert.equal(s.unpriced[0].agentResults, 1)
+    assert.ok(s.unpriced[0].reason.includes(SPEND_TABLE), 'the reason names the table id')
+    assert.equal(s.perRun[0].fullyPriced, false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a model name that only resembles a listed one is not priced and is named as recorded', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [agentResult('a1', 'Claude-Sonnet-5-5', { inputTokens: 1_000_000 })])
+    const s = spendOf(dir)
+    assert.equal(s.usd.value, null)
+    assert.equal(s.tokens.value.input, 1_000_000)
+    assert.deepEqual(s.unpriced.map(entry => entry.model), ['Claude-Sonnet-5-5'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a claude-haiku-5-5 result past its first rate card is unpriced and one under it is priced', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [
+      agentResult('past', 'claude-haiku-5-5', { inputTokens: 100_000, cacheReadInputTokens: 30_000, cacheCreationInputTokens: { ephemeral_5m: 30_000, ephemeral_1h: 0 } }),
+      agentResult('under', 'claude-haiku-5-5', { inputTokens: 90_000, outputTokens: 2_000_000 })
+    ])
+    const s = spendOf(dir)
+    assert.equal(s.usd.value, 1.009, '90,000 at 0.10 per million plus 2,000,000 at 0.50 per million')
+    assert.equal(s.usd.observedOf, 1)
+    assert.equal(s.usd.notObserved, 1)
+    assert.equal(s.unpriced.length, 1)
+    assert.equal(s.unpriced[0].model, 'claude-haiku-5-5')
+    assert.match(s.unpriced[0].reason, /100,?000/, 'the reason names the limit of the first rate card')
+    assert.equal(s.tokens.observedOf, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a result is attributed only to a single served model, and a routed alias never prices', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [
+      agentResult('one', 'claude-sonnet-5-5', { inputTokens: 1_000_000 }), // 2 dollars
+      agentResult('alias', null, { inputTokens: 1_000_000 }, { modelRouted: 'sonnet' }),
+      { ...agentResult('two', null, { inputTokens: 1_000_000 }), servedModels: ['claude-opus-5-5', 'claude-sonnet-5-5'] }
+    ])
+    const s = spendOf(dir)
+    assert.equal(s.usd.value, 2)
+    assert.equal(s.usd.observedOf, 1)
+    assert.equal(s.usd.notObserved, 2)
+    assert.equal(s.tokens.value.input, 3_000_000, 'the tokens of every result count')
+    const sonnet = s.byModel.find(entry => entry.model === 'claude-sonnet-5-5')
+    assert.equal(sonnet.agentResults, 1)
+    assert.equal(sonnet.usd.value, 2)
+    const unattributable = s.byModel.find(entry => entry.model === null)
+    assert.ok(unattributable, 'the not-attributable entry has a null model')
+    assert.equal(unattributable.agentResults, 2)
+    assert.equal(unattributable.usd.value, null)
+    assert.equal(unattributable.tokens.value.input, 2_000_000)
+    assert.equal(s.byModel.at(-1).model, null, 'not attributable comes last')
+    const unpriced = s.unpriced.filter(entry => entry.model === null)
+    assert.equal(unpriced.reduce((n, entry) => n + entry.agentResults, 0), 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: kinds and models are split, each with its own figures, and the parts add up', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [
+      agentResult('impl', 'claude-sonnet-5-5', { inputTokens: 1_000_000 }), // 2 dollars
+      agentResult('ver', 'claude-opus-5-5', { outputTokens: 1_000_000 }, { kind: 'verify' }) // 20 dollars
+    ])
+    const s = spendOf(dir)
+    assert.deepEqual(s.byKind.map(entry => entry.kind), ['implementer', 'verify'])
+    assert.deepEqual(s.byModel.map(entry => entry.model), ['claude-opus-5-5', 'claude-sonnet-5-5'])
+    for (const entry of [...s.byKind, ...s.byModel]) {
+      assert.equal(typeof entry.agentResults, 'number')
+      assert.equal(entry.usd.source, 'trajectory')
+      assert.equal(entry.tokens.source, 'trajectory')
+      assert.equal(entry.usd.observedOf, 1)
+    }
+    for (const split of [s.byKind, s.byModel]) {
+      const dollars = split.reduce((n, entry) => n + entry.usd.value, 0)
+      assert.ok(Math.abs(dollars - s.usd.value) < 1e-4, 'the dollars of each split add up to the spend dollars')
+      assert.equal(split.reduce((n, entry) => n + entry.agentResults, 0), 2)
+    }
+    assert.equal(s.byKind[0].usd.value, 2)
+    assert.equal(s.byKind[1].usd.value, 20)
+    assert.equal(s.usd.value, 22)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a run with an unpriced result is left out of the per-run mean but keeps its own entry', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-six', [agentResult('a1', 'claude-sonnet-5-5', { inputTokens: 3_000_000 })]) // 6 dollars
+    spendRun(dir, 'run-mixed', [
+      agentResult('b1', 'claude-sonnet-5-5', { inputTokens: 1_000_000 }), // 2 dollars
+      agentResult('b2', 'some-model-nobody-priced', { inputTokens: 1_000 })
+    ])
+    const s = spendOf(dir)
+    assert.equal(s.usdPerRun.value, 6)
+    assert.equal(s.usdPerRun.observedOf, 1)
+    assert.equal(s.usdPerRun.notObserved, 1)
+    const mixed = s.perRun.find(run => run.runId === 'run-mixed')
+    assert.equal(mixed.fullyPriced, false)
+    assert.equal(mixed.usd.value, 2, 'the priced result still counts in the run’s own figure')
+    assert.equal(mixed.usd.observedOf, 1)
+    assert.equal(mixed.usd.notObserved, 1)
+    assert.equal(mixed.tokens.observedOf, 2)
+    assert.equal(s.perRun.find(run => run.runId === 'run-six').fullyPriced, true)
+    assert.equal(s.incompleteRuns, 0, 'an unpriced result does not make a run incomplete')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a kind nobody recorded is absent, and a result with no kind has its own entry last', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [
+      agentResult('a1', 'claude-sonnet-5-5', { inputTokens: 1_000_000 }),
+      agentResult('a2', 'claude-sonnet-5-5', { inputTokens: 1_000_000 })
+    ])
+    assert.deepEqual(spendOf(dir).byKind.map(entry => entry.kind), ['implementer'])
+
+    spendRun(dir, 'run-b', [
+      agentResult('b1', 'claude-sonnet-5-5', { inputTokens: 1_000_000 }, { kind: 'verify' }),
+      agentResult('b2', 'claude-sonnet-5-5', { inputTokens: 1_000_000 }, { kind: null })
+    ])
+    const s = spendOf(dir)
+    assert.deepEqual(s.byKind.map(entry => entry.kind), ['implementer', 'verify', null])
+    const dollars = s.byKind.reduce((n, entry) => n + entry.usd.value, 0)
+    assert.ok(Math.abs(dollars - s.usd.value) < 1e-4)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: twelve runs give twelve run entries in the JSON and no line per run in the text', () => {
+  const dir = root()
+  try {
+    for (let n = 1; n <= 12; n += 1) {
+      const id = `twelve-run-${String(n).padStart(2, '0')}`
+      spendRun(dir, id, [agentResult(`a${n}`, 'claude-sonnet-5-5', { inputTokens: 1_000_000 })])
+    }
+    const report = buildReport(dir)
+    assert.equal(report.indicators.spend.perRun.length, 12)
+    const text = formatReport(report)
+    assert.ok(!text.includes('twelve-run-'), 'the text prints no line per run')
+    assert.ok(text.includes(SPEND_TABLE))
+    assert.ok(stripped(text).includes('24'), 'the text prints the total')
+    assert.ok(stripped(text).includes('2'), 'the text prints the per-run mean')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a partial join keeps its figures, leaves the per-run mean and counts in incompleteRuns', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-complete', [agentResult('a1', 'claude-sonnet-5-5', { inputTokens: 3_000_000 })], {
+      receipt: { ...RECEIPT, degradations: [] }
+    }) // 6 dollars
+    spendRun(
+      dir,
+      'run-partial',
+      [
+        agentResult('b1', 'claude-sonnet-5-5', { inputTokens: 1_000_000 }),
+        agentResult('b2', 'claude-sonnet-5-5', { inputTokens: 1_000_000 })
+      ],
+      { receipt: { ...RECEIPT, degradations: ['CACHE ACCOUNTING PARTIAL: 1 of 3 agents unrecorded'] } }
+    )
+    const s = spendOf(dir)
+    assert.equal(s.usdPerRun.value, 6)
+    assert.equal(s.usdPerRun.observedOf, 1)
+    assert.equal(s.usdPerRun.notObserved, 1)
+    assert.equal(s.incompleteRuns, 1)
+    assert.equal(s.usd.value, 10, 'the partial run’s results still add to the total')
+
+    const partial = s.perRun.find(run => run.runId === 'run-partial')
+    assert.equal(partial.agentsUnrecorded, true)
+    assert.equal(partial.fullyPriced, false)
+    assert.equal(partial.closed, true)
+    assert.equal(partial.usd.value, 4)
+
+    const whole = s.perRun.find(run => run.runId === 'run-complete')
+    assert.equal(whole.agentsUnrecorded, false, 'a receipt with no such degradation reads false')
+    assert.equal(whole.fullyPriced, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a run with no completion or halt record is not complete but its results still add up', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-done', [agentResult('a1', 'claude-sonnet-5-5', { inputTokens: 3_000_000 })]) // 6 dollars
+    spendRun(dir, 'run-open', [agentResult('b1', 'claude-sonnet-5-5', { inputTokens: 1_000_000 })], { terminal: null })
+    const s = spendOf(dir)
+    assert.equal(s.usdPerRun.value, 6)
+    assert.equal(s.usdPerRun.observedOf, 1)
+    assert.equal(s.usdPerRun.notObserved, 1)
+    assert.equal(s.incompleteRuns, 1)
+    assert.equal(s.usd.value, 8)
+    assert.equal(s.tokens.value.input, 4_000_000)
+    const open = s.perRun.find(run => run.runId === 'run-open')
+    assert.equal(open.closed, false)
+    assert.equal(open.fullyPriced, false)
+    // A halted run is closed, and is complete.
+    spendRun(dir, 'run-halted', [agentResult('c1', 'claude-sonnet-5-5', { inputTokens: 1_000_000 })], { terminal: 'run-halt' })
+    const halted = spendOf(dir).perRun.find(run => run.runId === 'run-halted')
+    assert.equal(halted.closed, true)
+    assert.equal(halted.fullyPriced, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: a run closed twice counts its agent one time, and results with no agent id are never merged', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-twice', [
+      agentResult('a1', 'claude-sonnet-5-5', { inputTokens: 1_000_000 }),
+      RECEIPT,
+      agentResult('a1', 'claude-sonnet-5-5', { inputTokens: 1_000_000 }),
+      RECEIPT
+    ])
+    const once = spendOf(dir)
+    assert.equal(once.usd.value, 2, 'counted one time')
+    assert.equal(once.usd.observedOf, 1)
+    assert.equal(once.tokens.value.input, 1_000_000)
+    assert.equal(once.repeated, 1)
+    assert.equal(once.perRun[0].repeated, 1)
+    assert.equal(once.perRun[0].agentResults, 1)
+
+    spendRun(dir, 'run-anonymous', [
+      agentResult(null, 'claude-sonnet-5-5', { inputTokens: 1_000_000 }),
+      agentResult(null, 'claude-sonnet-5-5', { inputTokens: 1_000_000 })
+    ])
+    const anonymous = spendOf(dir)
+    assert.equal(anonymous.repeated, 1, 'the earlier run’s repeat is all that is left out')
+    assert.equal(anonymous.perRun.find(run => run.runId === 'run-anonymous').agentResults, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: the same agent id in two runs is counted in each', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-one', [agentResult('a1', 'claude-sonnet-5-5', { inputTokens: 1_000_000 })])
+    spendRun(dir, 'run-two', [agentResult('a1', 'claude-sonnet-5-5', { inputTokens: 1_000_000 })])
+    const s = spendOf(dir)
+    assert.equal(s.repeated, 0)
+    assert.equal(s.usd.value, 4)
+    assert.equal(s.usd.observedOf, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: the host’s own figure sits beside the list-price dollars and is never added to them', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [{ ...OPUS_MILLION_IN(), hostCostUsd: 3.5 }])
+    const both = spendOf(dir)
+    assert.equal(both.usd.value, 4)
+    assert.equal(both.hostCostUsd.value, 3.5)
+    assert.equal(both.hostCostUsd.observedOf, 1)
+    assert.equal(both.hostCostUsd.notObserved, 0)
+    assert.notEqual(both.usd.value, 7.5)
+    assert.notEqual(both.hostCostUsd.value, 7.5)
+
+    const other = root()
+    try {
+      spendRun(other, 'run-b', [{ ...agentResult('b1', 'some-model-nobody-priced', { inputTokens: 1000 }), hostCostUsd: 2 }])
+      const unlisted = spendOf(other)
+      assert.equal(unlisted.usd.value, null, 'the host figure does not price an unlisted model')
+      assert.ok(unlisted.usd.reason)
+      assert.deepEqual(unlisted.unpriced.map(entry => entry.model), ['some-model-nobody-priced'])
+      assert.equal(unlisted.hostCostUsd.value, 2)
+      assert.equal(unlisted.hostCostUsd.observedOf, 1)
+    } finally {
+      rmSync(other, { recursive: true, force: true })
+    }
+
+    const none = root()
+    try {
+      spendRun(none, 'run-c', [OPUS_MILLION_IN()])
+      const absent = spendOf(none).hostCostUsd
+      assert.equal(absent.value, null, 'no host figure is absent, not 0')
+      assert.ok(absent.reason)
+      assert.equal(absent.observedOf, 0)
+      assert.equal(absent.notObserved, 1)
+    } finally {
+      rmSync(none, { recursive: true, force: true })
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: the text section names the table, the figures, both splits and what could not be counted', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [
+      agentResult('a1', 'claude-sonnet-5-5', { inputTokens: 1_000_000, cacheReadInputTokens: 2_000_000, cacheCreationInputTokens: { ephemeral_5m: 3_000_000, ephemeral_1h: 0 } }),
+      agentResult('a1', 'claude-sonnet-5-5', { inputTokens: 1_000_000, cacheReadInputTokens: 2_000_000, cacheCreationInputTokens: { ephemeral_5m: 3_000_000, ephemeral_1h: 0 } }),
+      agentResult('v1', 'claude-opus-5-5', { outputTokens: 4_000_000 }, { kind: 'verify' }),
+      agentResult('u1', 'some-model-nobody-priced', { inputTokens: 10 }, { kind: 'review' })
+    ])
+    spendRun(dir, 'run-open', [agentResult('o1', 'claude-sonnet-5-5', { inputTokens: 1 })], { terminal: null })
+    const text = formatReport(buildReport(dir))
+    const plain = stripped(text)
+    assert.ok(text.includes(SPEND_TABLE))
+    for (const token of ['implementer', 'verify', 'review', 'claude-sonnet-5-5', 'claude-opus-5-5', 'some-model-nobody-priced']) {
+      assert.ok(text.includes(token), `the text names ${token}`)
+    }
+    for (const count of ['1000011', '2000000', '3000000', '4000000']) {
+      assert.ok(plain.includes(count), `the text prints the token count ${count}`)
+    }
+    assert.ok(/left out as repeats:\s*1\b/.test(text), 'the repeat is counted')
+    assert.ok(/runs not complete:\s*1\b/.test(text), 'the incomplete run is counted')
+    assert.ok(!text.includes('run-open') && !text.includes('run-a'), 'no line per run')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: the text prints neither the repeat line nor the incomplete line when there are none', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [OPUS_MILLION_IN()])
+    const text = formatReport(buildReport(dir))
+    assert.ok(text.includes(SPEND_TABLE), 'the section is there to be quiet')
+    assert.ok(!text.includes('left out as repeats:'))
+    assert.ok(!text.includes('runs not complete:'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: the three surfaces carry the same dollars, token counts and denominators, each naming the table and the unpriced model', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [
+      agentResult('a1', 'claude-opus-5-5', { inputTokens: 1_000_000 }),
+      agentResult('a2', 'claude-sonnet-5-5', { outputTokens: 1_000_000 }),
+      agentResult('a3', 'some-model-nobody-priced', { inputTokens: 5 })
+    ])
+    const report = buildReport(dir)
+    const s = report.indicators.spend
+    assert.equal(s.usd.value, 14)
+    assert.equal(s.usd.observedOf, 2)
+    assert.equal(s.usd.notObserved, 1)
+
+    const text = formatReport(report)
+    const doc = renderReportHtml(report)
+    const json = JSON.parse(JSON.stringify(report)).indicators.spend
+    assert.equal(json.priceTable, SPEND_TABLE)
+
+    for (const [name, surface] of [['text', text], ['html', doc]]) {
+      const plain = stripped(unescapeHtml(surface))
+      assert.ok(surface.includes(SPEND_TABLE), `${name} names the table id`)
+      assert.ok(surface.includes('some-model-nobody-priced'), `${name} names the unpriced model`)
+      assert.ok(plain.includes('14'), `${name} carries the dollars`)
+      assert.ok(plain.includes('1000000'), `${name} carries the token counts`)
+      assert.ok(plain.includes(stripped('of 2 observed, 1 not observed')), `${name} carries the dollars’ denominators`)
+      assert.ok(plain.includes('of 3 observed') || plain.includes('of 3 results'), `${name} carries the token denominator`)
+    }
+    // No surface grades a spend figure.
+    assert.equal(report.gates, false)
+    assert.ok(!/spend[^\n]*\b(pass|fail)\b/i.test(text))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('spend: an absent figure reads unobserved with one reason on all three surfaces, and no surface shows a 0', () => {
+  const dir = root()
+  try {
+    spendRun(dir, 'run-a', [agentResult('a1', 'claude-opus-5-5', null), agentResult('a2', 'claude-opus-5-5', null)])
+    const report = buildReport(dir)
+    const s = report.indicators.spend
+    assert.equal(s.usd.value, null)
+    const reason = s.usd.reason
+    assert.ok(reason)
+
+    const text = formatReport(report)
+    assert.ok(text.includes(`unobserved (${reason})`), 'the text words absence as unobserved with the reason')
+
+    const doc = renderReportHtml(report)
+    const spendRows = readings(doc).filter(([, basis]) => unescapeHtml(basis).includes(reason))
+    assert.ok(spendRows.length >= 1, 'the HTML carries the reason in a reading')
+    for (const [headline] of spendRows) assert.equal(headline, 'UNOBSERVED', 'the HTML headline is UNOBSERVED, not a number')
+
+    for (const name of ['usd', 'tokens', 'usdPerRun', 'hostCostUsd']) assert.notEqual(s[name].value, 0, name)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

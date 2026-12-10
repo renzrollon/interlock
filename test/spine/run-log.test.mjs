@@ -1233,6 +1233,21 @@ test('an agent-result handed a whole host record keeps only the named fields', (
   }
 })
 
+test('largest prompt and the off-rate count are kept when counts, and absent otherwise', () => {
+  const usageOf = over => {
+    const r = appendRunLogEvent(tmp, fullAgentResult(over))
+    return JSON.parse(lines(r.path).at(-1)).usage
+  }
+  const base = fullAgentResult().usage
+  const kept = usageOf({ usage: { ...base, largestPromptTokens: 52000, otherRateRequests: 2 } })
+  assert.equal(kept.largestPromptTokens, 52000)
+  assert.equal(kept.otherRateRequests, 2)
+  const bare = usageOf({ usage: { ...base } })
+  assert.equal('largestPromptTokens' in bare, false)
+  assert.equal('otherRateRequests' in bare, false)
+  assert.deepEqual(bare, base)
+})
+
 test('an agent-result bounds its errors by count and by length', () => {
   // A record-shape bound like the path sets', not a policy cap: a host that
   // returned a thousand error strings must not write a thousand into the log.

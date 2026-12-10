@@ -81,6 +81,9 @@ export function reportUsage({ sessionId, model, usage, cacheStatus = null, env =
     // reported no write. Never a scalar: a reader of the corpus prices each tier
     // at its own multiplier, and one total cannot be priced back apart.
     cacheCreationInputTokens: cacheWriteRecordOf(usage.cacheCreationInputTokens),
+    // Per request, which the sums above cannot give; a reader prices them.
+    largestPromptTokens: usage.largestPromptTokens,
+    otherRateRequests: usage.otherRateRequests,
     // What the two figures above mean. A zero has four causes and only one of
     // them is a miss; without this a reader of the corpus cannot tell a prefix
     // below the provider's floor from one that was cacheable and not reused.

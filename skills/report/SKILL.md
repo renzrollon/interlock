@@ -76,6 +76,10 @@ sentence on what it supports. The pattern:
 > readable once ship runs write receipts; the trajectories on disk predate that
 > event type.
 
+The spend dollars are list price at the table the report names, an estimate of
+what the tokens cost per token and never what a run was charged. The host's own
+figure is another provenance and is never added to them.
+
 > **gate exits non-zero** — 12.6% of 1 785 recorded exits, and 150 of the 225
 > are `wave-state record-batch`. Licenses a claim about which gate stops a run
 > most often. Licenses no claim about whether stopping was correct.

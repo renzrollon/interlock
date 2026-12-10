@@ -4651,3 +4651,20 @@ test('journeys: the reference worked example reads through parseJourneys', async
 test('journeys: the reference names file path', () => {
   assert.ok(journeysReferenceText().includes('file path'), 'the reference must say a journey names no file path')
 })
+
+test('spend docs: the indicators, stop, evals docs and the report skill name the spend figure', () => {
+  const doc = rel => readFileSync(join(ROOT, rel), 'utf8')
+  const need = (rel, tokens) => {
+    const text = doc(rel)
+    for (const t of tokens) assert.ok(text.includes(t), `${rel} must hold ${JSON.stringify(t)}`)
+    return text
+  }
+  const indicators = need('docs/11-the-indicators.md', ['spend', 'list price', 'price table id', 'first rate card limit', 'unpriced'])
+  const stops = need('docs/04-when-it-stops.md', ['spend:', 'not established', 'agent-result', 'agents unrecorded'])
+  need('docs/14-evals.md', ['lib/price-usage.mjs'])
+  need('skills/report/SKILL.md', ['spend', 'list price', 'never added'])
+  // The id and the limit are read from `interlock limits`, never restated.
+  assert.ok(!indicators.includes('anthropic-list-'), 'docs/11 must not carry the price table id')
+  assert.ok(!stops.includes('anthropic-list-'), 'docs/04 must not carry the price table id')
+  assert.ok(!indicators.includes('100,000') && !indicators.includes('100000'), 'docs/11 must not restate the rate card limit')
+})

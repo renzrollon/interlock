@@ -141,7 +141,9 @@ test('summarizeTranscript over the captured worker transcript sums once per mess
     inputTokens: 22,
     outputTokens: 490,
     cacheReadInputTokens: 41895,
-    cacheCreationInputTokens: { ephemeral_5m: 21404, ephemeral_1h: 0 }
+    cacheCreationInputTokens: { ephemeral_5m: 21404, ephemeral_1h: 0 },
+    largestPromptTokens: 21409,
+    otherRateRequests: 0
   })
   assert.deepEqual(s.models, ['bedrock.claude-haiku-4-5'])
   assert.equal(s.briefingSha, BOOTSTRAP_SHA)
@@ -193,7 +195,9 @@ test('a complete tier-split transcript sums all four figures and both tiers', ()
     inputTokens: 13,
     outputTokens: 14,
     cacheReadInputTokens: 100,
-    cacheCreationInputTokens: { ephemeral_5m: 104, ephemeral_1h: 8 }
+    cacheCreationInputTokens: { ephemeral_5m: 104, ephemeral_1h: 8 },
+    largestPromptTokens: 117,
+    otherRateRequests: 0
   })
   assert.equal(s.turns, 2)
   assert.deepEqual(s.models, ['claude-sonnet-5'])
@@ -205,6 +209,42 @@ test('a total-only transcript records cache creation as { total } with the tiers
   )
   assert.deepEqual(s.usage.cacheCreationInputTokens, { total: 42 })
   assert.equal(s.usage.inputTokens, 2)
+})
+
+test('largest prompt is the largest single request, with a repeated message line counted once', () => {
+  const s = summarizeTranscript(
+    jsonl(
+      user('go'),
+      assistant({ id: 'm1', usage: totalOnly(10, 1, 20, 30) }),
+      assistant({ id: 'm1', usage: totalOnly(10, 1, 20, 30) }),
+      assistant({ id: 'm2', usage: totalOnly(5, 1, 40000, 12000) }),
+      assistant({ id: 'm3', usage: totalOnly(7, 1, 100, 200) })
+    )
+  )
+  assert.equal(s.usage.largestPromptTokens, 52005)
+  assert.equal(s.usage.inputTokens, 22, 'the repeated line must not be summed twice')
+})
+
+test('largest prompt is null when a request lacks one of the three counts', () => {
+  const noRead = { input_tokens: 4, output_tokens: 1, cache_creation_input_tokens: 9 }
+  const s = summarizeTranscript(
+    jsonl(user('go'), assistant({ id: 'm1', usage: totalOnly(10, 1, 20, 30) }), assistant({ id: 'm2', usage: noRead }))
+  )
+  assert.equal(s.usage.largestPromptTokens, null)
+})
+
+test('largest prompt: otherRateRequests counts fast, us and priority requests, and absent fields are standard', () => {
+  const s = summarizeTranscript(
+    jsonl(
+      user('go'),
+      assistant({ id: 'm1', usage: { ...totalOnly(1, 1, 1, 1), speed: 'fast' } }),
+      assistant({ id: 'm2', usage: { ...totalOnly(1, 1, 1, 1), inference_geo: 'us' } }),
+      assistant({ id: 'm3', usage: { ...totalOnly(1, 1, 1, 1), service_tier: 'priority' } }),
+      assistant({ id: 'm4', usage: totalOnly(1, 1, 1, 1) }),
+      assistant({ id: 'm5', usage: { ...totalOnly(1, 1, 1, 1), speed: 'standard', inference_geo: 'global', service_tier: 'standard' } })
+    )
+  )
+  assert.equal(s.usage.otherRateRequests, 3)
 })
 
 test('turns mixing the split and a total-only figure record the summed { total }', () => {
@@ -546,7 +586,13 @@ test('start then stop leave exactly one file carrying the start time and the sum
       inputTokens: 22,
       outputTokens: 490,
       cacheReadInputTokens: 41895,
-      cacheCreationInputTokens: { ephemeral_5m: 21404, ephemeral_1h: 0 }
+      cacheCreationInputTokens: { ephemeral_5m: 21404, ephemeral_1h: 0 },
+      // The record's usage is summarizeTranscript's, so it carries the two
+      // per-request figures the close's join copies into the agent-result. Pins
+      // ship/agent-results "An agent result's usage SHALL carry its largest single
+      // prompt and its requests at another rate when its transcript shows them".
+      largestPromptTokens: 21409,
+      otherRateRequests: 0
     },
     advisorConsults: 0,
     transcript: { path: TRANSCRIPT, parsed: true, reason: null }

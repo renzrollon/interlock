@@ -11541,3 +11541,233 @@ test('measured: a skipped inter-wave check leaves the recorded list as it was', 
     cleanup(root)
   }
 })
+
+// --- the close summary's spend line (spec: ship/close-summary) -------------------
+//
+// Shaped like the advisor-line tests above: a Workflow-host run walked to its
+// final verification, the recorder's per-agent files planted for the close to
+// join, and the summary read back. The three recorded agents carry
+// USAGE_BY_SPAWN, so their sums are known: 36 in, 306 out, 1,750 cache read and
+// 556 cache write, which at the December list for claude-sonnet-5-5 is $0.0047.
+
+const SPEND_LINES = summary => summary.split('\n').filter(l => /^ {2}spend:/.test(l))
+const SPEND_TOKENS = '36 in, 306 out, 1,750 cache read, 556 cache write'
+
+/** Walk a Workflow run, plant its agents, optionally prepare the trajectory, and close it. */
+function spendClose(plant, { close = [], prepare, env = {} } = {}) {
+  const home = emptyHome()
+  const r = workflowThroughWaves({ env: { HOME: home, CLAUDE_CODE_DISABLE_ADVISOR_TOOL: undefined, ...env } })
+  try {
+    plantJoined(r, plant)
+    if (prepare) prepare(r)
+    const closed = closeWorkflow(r, close)
+    return { code: closed.code, step: closed.step, summary: closed.step.summary, runId: r.runId, root: r.root }
+  } finally {
+    cleanup(r.root)
+    cleanup(home)
+  }
+}
+
+test('spend line: a completed run prints its list-price dollars, the table id and its tokens before the run: row', () => {
+  const closed = spendClose({})
+  assert.equal(closed.code, 0)
+  const lines = SPEND_LINES(closed.summary)
+  assert.equal(lines.length, 1, closed.summary)
+  const [spend] = lines
+  assert.ok(spend.startsWith('  spend: $0.0047 at list price (anthropic-list-2026-12)'), spend)
+  assert.ok(spend.includes('3 of 3 agent results priced'), spend)
+  assert.ok(spend.includes(`tokens: ${SPEND_TOKENS}`), spend)
+  const all = closed.summary.split('\n')
+  assert.ok(all.indexOf(spend) < all.findIndex(l => /^ {2}run: /.test(l)), 'the spend line comes before the run: row')
+  assert.equal(closed.step.exitCode, 0)
+})
+
+test('spend line: a halted run prints one spend line with what its agents spent', () => {
+  const closed = spendClose({}, { close: ['--halt', 'stopped after two agents'] })
+  assert.equal(closed.code, 1, 'a halted close exits 1, spend line or not')
+  assert.match(closed.summary, /^SHIP HALTED/)
+  const lines = SPEND_LINES(closed.summary)
+  assert.equal(lines.length, 1, closed.summary)
+  assert.ok(lines[0].includes('3 of 3 agent results priced'), lines[0])
+  assert.ok(lines[0].includes(SPEND_TOKENS), lines[0])
+})
+
+test('spend line: a model the table does not list is named after unpriced: and its tokens still count', () => {
+  const closed = spendClose({ models: (_spawned, i) => (i === 0 ? ['some-unlisted-model'] : ['claude-sonnet-5-5']) })
+  const [spend] = SPEND_LINES(closed.summary)
+  assert.ok(spend.includes('2 of 3 agent results priced'), spend)
+  assert.ok(spend.includes('; unpriced: some-unlisted-model (1)'), spend)
+  assert.ok(spend.includes(SPEND_TOKENS), 'the unpriced result adds to the token counts')
+})
+
+test('spend line: an agent recorded twice is counted one time', () => {
+  const closed = spendClose(
+    {},
+    {
+      prepare: r => {
+        // What a close that appended its results and then ran again leaves behind.
+        appendFileSync(
+          join(runs(r.root), `${r.runId}.jsonl`),
+          JSON.stringify({
+            schema: 'interlock.ship-run/1',
+            ts: '2026-10-05T09:06:00.000Z',
+            runId: r.runId,
+            change: 'add-thing',
+            seq: 9999,
+            type: 'agent-result',
+            label: 'earlier close',
+            kind: 'implementer',
+            agentId: 'agent-0',
+            source: 'transcript',
+            servedModels: ['claude-sonnet-5-5'],
+            usage: USAGE_BY_SPAWN[0]
+          }) + '\n'
+        )
+      }
+    }
+  )
+  const [spend] = SPEND_LINES(closed.summary)
+  assert.ok(spend.includes('3 of 3 agent results priced'), spend)
+  assert.ok(spend.includes(SPEND_TOKENS), spend)
+  assert.ok(!spend.includes('4 of 4'), spend)
+})
+
+test('spend line: a host that reported no usage reads not established, with no dollar sign and no token count', () => {
+  const closed = spendClose({ usage: () => null })
+  const [spend] = SPEND_LINES(closed.summary)
+  assert.ok(spend.startsWith('  spend: not established (no agent result on record carries complete usage)'), spend)
+  assert.ok(!spend.includes('$'), spend)
+  assert.ok(!/\d+ in,/.test(spend), spend)
+  assert.equal(closed.code, 0)
+})
+
+test('spend line: a trajectory the close cannot read back says what could not be read and leaves the exit code as it was', () => {
+  const closed = spendClose(
+    {},
+    {
+      prepare: r => {
+        // A directory where the trajectory file goes: the close's own appends fail
+        // too, which is the code (1) and the banner the close gives without a spend line.
+        const file = join(runs(r.root), `${r.runId}.jsonl`)
+        rmSync(file, { force: true })
+        mkdirSync(file)
+      }
+    }
+  )
+  assert.equal(closed.code, 1)
+  assert.ok(
+    (closed.step.banners || []).some(b => String(b).startsWith('TRAJECTORY APPEND FAILED')),
+    JSON.stringify(closed.step.banners)
+  )
+  assert.ok(closed.summary.includes('TRAJECTORY APPEND FAILED'), closed.summary)
+  const [spend] = SPEND_LINES(closed.summary)
+  assert.ok(spend.startsWith('  spend: not established (the trajectory could not be read:'), spend)
+  assert.ok(!spend.includes('$'), spend)
+})
+
+test('spend line: a halt before any plan was adopted says the run has no id', () => {
+  const { root, change } = repo()
+  try {
+    step0(root, ['run', 'start', '--change', change])
+    const closed = cli(root, ['run', 'close', '--halt', 'stopped before a plan'])
+    assert.equal(closed.code, 1)
+    assert.match(closed.step.summary, /^ {2}run: none — the run halted before a plan was adopted$/m)
+    assert.deepEqual(SPEND_LINES(closed.step.summary), [
+      '  spend: not established (the run has no id, so it recorded no agent result)'
+    ])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('spend line: a lean run still reads as lean, and the line holds neither contract phrase', () => {
+  const closed = spendClose({})
+  const lines = closed.summary.split('\n')
+  assert.match(lines[0], /^SHIP COMPLETE — add-thing/)
+  const lean = lines.findIndex(l => l.startsWith('LEAN SHIP:'))
+  assert.notEqual(lean, -1, closed.summary)
+  // This fixture's close is never clean: the skipped final verification is itself a
+  // banner (see 'a run with nothing to report says so'). So the degradation block
+  // after the LEAN SHIP line is the close's own banners, exactly, with the spend line
+  // in none of them. The clean form, "No degradation banners", is pinned beside the
+  // spend line in test/spine/receipt.test.mjs. Pins ship/close-summary "The spend
+  // line SHALL say when nothing was measured and SHALL leave the contract lines untouched".
+  const banners = closed.step.banners || []
+  assert.ok(banners.length > 0, 'the fixture close raises banners')
+  assert.deepEqual(lines.slice(lean + 1), banners)
+  const [spend] = SPEND_LINES(closed.summary)
+  assert.ok(!banners.includes(spend), spend)
+  assert.ok(!spend.includes('LEAN SHIP') && !spend.includes('No degradation banners'), spend)
+})
+
+test('spend line: a close with no manifest, and one with a manifest this release cannot read, print none', () => {
+  const none = repo()
+  try {
+    const closed = cli(none.root, ['run', 'close', '--halt', 'no manifest here'])
+    assert.equal(closed.code, 1)
+    assert.deepEqual(SPEND_LINES(closed.step.summary), [])
+  } finally {
+    cleanup(none.root)
+  }
+
+  const { root, change } = repo()
+  try {
+    toFirstBatch(root, change)
+    editManifest(root, m => {
+      m.schema = 'interlock.run/2'
+    })
+    const closed = runAny(root, ['run', 'close', '--halt', 'x'])
+    assert.deepEqual(SPEND_LINES(closed.stdout + closed.stderr), [])
+    assert.ok(!(closed.stdout + closed.stderr).includes('spend:'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('spend line: a second close of a closed run returns the summary on record, with the one spend line it had', () => {
+  const home = emptyHome()
+  const r = workflowThroughWaves({ env: { HOME: home, CLAUDE_CODE_DISABLE_ADVISOR_TOOL: undefined } })
+  try {
+    plantJoined(r)
+    const first = closeWorkflow(r)
+    assert.equal(first.code, 0, first.stderr)
+    const second = closeWorkflow(r)
+    assert.equal(second.code, 0, second.stderr)
+    assert.equal(second.step.summary, first.step.summary)
+    assert.equal(SPEND_LINES(second.step.summary).length, 1)
+    assert.equal(eventsAt(r.root, r.runId).filter(e => e.type === 'agent-result').length, 3, 'the second close appended nothing')
+  } finally {
+    cleanup(r.root)
+    cleanup(home)
+  }
+})
+
+test('spend line: a partial join counts the two agents it joined and ends with how many went unrecorded', () => {
+  const closed = spendClose({ skip: [2] })
+  const [spend] = SPEND_LINES(closed.summary)
+  assert.ok(spend.includes('2 of 2 agent results priced'), spend)
+  assert.ok(spend.endsWith('; 1 of 3 agents unrecorded'), spend)
+  assert.match(closed.summary, /CACHE ACCOUNTING PARTIAL/)
+})
+
+test('spend line: a join that matched no agent is not established and says every briefed agent went unrecorded', () => {
+  const closed = spendClose({ skip: [0, 1, 2] })
+  const [spend] = SPEND_LINES(closed.summary)
+  assert.ok(spend.startsWith('  spend: not established (the run recorded no agent result)'), spend)
+  assert.ok(spend.endsWith('; 3 of 3 agents unrecorded'), spend)
+  assert.ok(!spend.includes('$'), spend)
+})
+
+test('spend line: a torn trajectory line is counted, not dropped silently', () => {
+  const closed = spendClose(
+    {},
+    {
+      prepare: r => {
+        appendFileSync(join(runs(r.root), `${r.runId}.jsonl`), '{"schema":"interlock.ship-run/1","type":"agent-res\n')
+      }
+    }
+  )
+  const [spend] = SPEND_LINES(closed.summary)
+  assert.ok(spend.includes('3 of 3 agent results priced'), spend)
+  assert.ok(spend.endsWith('; 1 trajectory lines not read'), spend)
+})

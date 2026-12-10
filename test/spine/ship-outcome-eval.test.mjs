@@ -11,7 +11,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -137,12 +137,13 @@ test('a cached usage prices each term at its own published rate, and an absent c
   const opus = priceUsage(cached, 'claude-opus-5-5', MODEL_PRICES)
   assert.equal(opus.usd, 9.2)
   assert.equal(opus.reason, null)
-  assert.equal(opus.priceTable, 'anthropic-list-2026-10')
+  assert.equal(opus.priceTable, 'anthropic-list-2026-12')
 
-  // The read multiplier is the model's own: Sonnet 5.5 reads at a tenth, so the
-  // same tokens are 2 + 0.2 + 2.5. The one-hour tier is its own price, never
+  // Pins "A dollar figure is the published price table applied to measured
+  // tokens" (evals/outcome-run). The read multiplier is the model's own: Sonnet
+  // 5.5 reads at 0.05x under the December list, so the same tokens are 2 + 0.1 + 2.5. The one-hour tier is its own price, never
   // summed into the five-minute one.
-  assert.equal(priceUsage(cached, 'claude-sonnet-5-5', MODEL_PRICES).usd, 4.7)
+  assert.equal(priceUsage(cached, 'claude-sonnet-5-5', MODEL_PRICES).usd, 4.6)
   const hour = priceUsage(
     { ...cached, cacheReadInputTokens: 0, cacheCreationInputTokens: { ephemeral_5m: 0, ephemeral_1h: 1_000_000 } },
     'claude-opus-5-5',
@@ -171,10 +172,11 @@ test('a cached usage prices each term at its own published rate, and an absent c
   assert.match(unread.reason, /cacheReadInputTokens/)
 
   // The same usage for a model the table no longer carries is absent too, and
-  // the reason names the table id rather than a guessed rate.
+  // the reason names the table id rather than a guessed rate (pins "A dollar
+  // figure is the published price table applied to measured tokens").
   const stale = priceUsage(noRead, 'claude-opus-5', MODEL_PRICES)
   assert.equal(stale.usd, null)
-  assert.match(stale.reason, /anthropic-list-2026-10/)
+  assert.match(stale.reason, /anthropic-list-2026-12/)
   assert.match(stale.reason, /prices no model named "claude-opus-5"/)
 
   // A measured zero is priced as zero: input and output still price.
@@ -200,14 +202,14 @@ test('a cached usage prices each term at its own published rate, and an absent c
   }
 
   // A listed model with no read multiplier is unpriced and names the table id —
-  // never priced at some other model's read rate.
+  // never priced at some other model's read rate (same requirement).
   const partial = {
     ...MODEL_PRICES,
     cacheMultipliers: { ...MODEL_PRICES.cacheMultipliers, read: { 'claude-sonnet-5-5': 0.1 } }
   }
   const noFactor = priceUsage(cached, 'claude-opus-5-5', partial)
   assert.equal(noFactor.usd, null)
-  assert.match(noFactor.reason, /anthropic-list-2026-10/)
+  assert.match(noFactor.reason, /anthropic-list-2026-12/)
   assert.match(noFactor.reason, /no cache read multiplier/)
 })
 
@@ -256,6 +258,55 @@ test('a missing usage file is not measured, and is never read as zero tokens', (
     { requests: null, inputTokens: null, outputTokens: null }
   )
   assert.match(usage.reason, /wrote no usage record/)
+})
+
+// --- the largest prompt and the off-rate count ------------------------------
+
+const usageRecord = (over = {}) => ({
+  requests: 2,
+  inputTokens: 10,
+  outputTokens: 5,
+  cacheReadInputTokens: 100,
+  cacheCreationInputTokens: { ephemeral_5m: 20, ephemeral_1h: 0 },
+  ...over
+})
+
+function readUsageOf(...records) {
+  const dir = mkdtempSync(join(tmpdir(), 'interlock-eval-largest-'))
+  try {
+    const file = join(dir, 'usage.jsonl')
+    writeFileSync(file, records.map(r => JSON.stringify(r)).join('\n') + '\n')
+    return readAgentUsage(file)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test('largest prompt: readAgentUsage keeps the larger and sums the off-rate count', () => {
+  const usage = readUsageOf(
+    usageRecord({ largestPromptTokens: 30000, otherRateRequests: 1 }),
+    usageRecord({ largestPromptTokens: 45000, otherRateRequests: 2 })
+  )
+  assert.equal(usage.largestPromptTokens, 45000)
+  assert.equal(usage.otherRateRequests, 3)
+  assert.equal(usage.requests, 4)
+})
+
+test('largest prompt: one record without the fields omits both keys and still sums the four counts', () => {
+  const usage = readUsageOf(usageRecord({ largestPromptTokens: 30000, otherRateRequests: 1 }), usageRecord())
+  assert.equal('largestPromptTokens' in usage, false)
+  assert.equal('otherRateRequests' in usage, false)
+  assert.equal(usage.inputTokens, 20)
+  assert.equal(usage.outputTokens, 10)
+  assert.equal(usage.cacheReadInputTokens, 200)
+  assert.deepEqual(usage.cacheCreationInputTokens, { ephemeral_5m: 40, ephemeral_1h: 0 })
+})
+
+test('largest prompt: records with neither field read as the object they read today', () => {
+  const usage = readUsageOf(usageRecord(), usageRecord())
+  assert.equal('largestPromptTokens' in usage, false)
+  assert.equal('otherRateRequests' in usage, false)
+  assert.equal(usage.requests, 4)
 })
 
 // --- no signal is not a graded failure --------------------------------------
@@ -311,13 +362,14 @@ test('an operator-supplied agent is not recorded as running this repository’s 
   assert.ok(priceUsage(usage, modelUnderTest(committed, {}), MODEL_PRICES).usd > 0)
 
   // An override is recorded as given — a model the table dropped, or the priced
-  // key with a leading space — and prices nothing, naming the table id.
+  // key with a leading space — and prices nothing, naming the table id (pins
+  // "The outcome eval's default model is a key in the current price table").
   for (const override of ['claude-opus-5', ' claude-opus-5-5']) {
     const recorded = modelUnderTest(committed, { INTERLOCK_EVAL_MODEL: override })
     assert.equal(recorded, override, 'the override must be recorded exactly as given')
     const priced = priceUsage(usage, recorded, MODEL_PRICES)
     assert.equal(priced.usd, null, `"${override}" must not price`)
-    assert.match(priced.reason, /anthropic-list-2026-10/)
+    assert.match(priced.reason, /anthropic-list-2026-12/)
   }
 
   // The row must not claim a model the eval never observed: an external agent

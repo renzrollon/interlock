@@ -13,6 +13,8 @@ this project adheres to Semantic Versioning 2.0.0.
 
 - A ship run's judge now takes a check's result from what `interlock verify exec` measured, not from what the verify agent reported: a measured failure turns a reported pass red, and the five new banners `CHECK RESULT DISAGREES`, `CHECK NOT MEASURED`, `SUITE WEAKENED`, `NEW FAILING TESTS` and `EARLIER CHECK NOT COMPARED` say when a report and a measurement differ, a check was not measured, the suite shrank, or a test newly fails. `docs/04-when-it-stops.md` documents each.
 
+- `interlock report` gains a spend indicator and the ship close prints a `spend:` line: the recorded agents' tokens priced at list price, split by agent kind and model, never added to a host's own figure. The price table is now `anthropic-list-2026-12`, which adds two models, corrects the Sonnet cache read multiplier, and applies a model's first rate card only at or under its first rate card limit. The pricer moved to `lib/price-usage.mjs`.
+
 ### Changed
 
 - The outcome eval's process walker moved to `lib/run-criteria.mjs`, which ships in the package. `evals/ship/trajectory.mjs` re-exports the same five names, so the eval and the new verb decide the process criteria with one function.

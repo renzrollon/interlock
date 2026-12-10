@@ -219,7 +219,8 @@ interlock evals triage|calibrate|promote|capture  → verdicts, never models
 ```
 
 The cost-per-task sweep is not a fourth framework. It reuses the outcome
-harness's fixtures, isolation, graders and pricer, and is described below.
+harness's fixtures, isolation, graders and pricer (the pricer lives in
+`lib/price-usage.mjs`; the evals path re-exports it), and is described below.
 
 `claude plugin eval` is already the transcript harness. Replacing it with
 AgentEvals, Harbor, Braintrust or LangSmith would duplicate graders this repo

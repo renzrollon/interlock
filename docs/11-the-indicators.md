@@ -354,6 +354,29 @@ answers which gate actually stops runs. A command with no recorded exits is
 absent from the group rather than reported as zero — an unexercised command and a
 command that never failed are different facts.
 
+### spend — source: trajectory
+
+What the recorded agents' tokens cost at list price. The report counts each
+run's `agent-result` records, one time per agent: a repeated agent is counted
+one time and the repeat is left out and reported. It prints two dollar figures,
+each with its denominator: the total over the agents priced, and a per-run mean
+over complete runs only. A run with agents unrecorded, or with no terminal
+record, is not complete and stays out of the per-run mean. It also prints the
+four token counts, and two splits, by agent kind and by model, whose parts add
+up to the totals.
+
+Three words carry the caveats. **unpriced** is a model the price table does not
+list: its tokens are counted and its dollars are not. `model not attributable`
+is an agent whose result served no single model, or two. `kind not recorded` is
+an agent row with no kind. For a model past its first rate card, the price
+applies only at or under the `first rate card limit:` row of `interlock limits`;
+read the figure there, not here.
+
+The dollars are an estimate at list price, from the table named on the `price table id`
+row of `interlock limits`, applied when the report runs. They are
+never what a run was charged. A host's own cost figure is another provenance and
+is never added to them. The figure gates nothing.
+
 This indicator and *plan revised mid-run* are the two derived from event types
 that exist on runs with no receipt, which is why the report says something useful
 before the receipt path has ever fired.
