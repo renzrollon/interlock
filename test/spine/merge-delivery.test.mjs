@@ -13,7 +13,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -735,4 +735,136 @@ test('the same chain for a head the platform has not seen reads the pipeline uno
   assert.equal(signal.band, 'unobserved')
   assert.match(signal.reason, /another commit/)
   assert.notEqual(out.verdict, 'MERGE')
+})
+
+
+// =============================================================================
+// interlock merge-confidence --metrics <change> [--pr <n>] (record-what-each-gate-caught 1.4)
+// =============================================================================
+//
+// Spec `review/merge-confidence`. Every test below is named `merge-confidence --metrics —`
+// and fails until tasks 2.3 and 3.2 land. The repository is a main working tree, so the
+// state home resolves and the record lands in the repository's own `.claude/metrics`.
+
+const PASS_DIR = join('.claude', 'metrics')
+const passRecords = root => {
+  const d = join(root, PASS_DIR)
+  return existsSync(d) ? readdirSync(d).filter(f => f.startsWith('settle-pass-')) : []
+}
+const passRecord = (root, name) => readJson(join(root, PASS_DIR, name))
+const stderrLinesOf = text => text.split('\n').filter(l => l.trim() !== '')
+const BLOCKING_REVIEW = {
+  surviving: [
+    {
+      dimension: 'typescript',
+      severity: 'blocker',
+      title: 'unchecked null deref on an empty store',
+      file: WIDGET_SOURCE,
+      votes: { real: 2, notReal: 0, uncited: 0, total: 2 }
+    }
+  ],
+  counts: { raised: 1, droppedByPolicy: 0, dismissed: 0, droppedByQuality: 0, surviving: 1, dismissalsRejected: 0 }
+}
+
+test('merge-confidence --metrics — a HUMAN assessment records change, pr, head, base, verdict and score, and moves neither stdout nor the exit code', () => {
+  const repo = branchRepo('mc-metrics-human')
+  const without = run(assess(repo, '--base', 'target', '--json'))
+  assert.equal(without.code, 0, without.stderr)
+  const assessed = JSON.parse(without.stdout)
+  assert.equal(assessed.verdict, 'HUMAN', 'the fixture is a HUMAN assessment')
+
+  const withFlags = run(assess(repo, '--base', 'target', '--json', '--metrics', CHANGE, '--pr', '57'))
+  assert.equal(withFlags.code, without.code, withFlags.stderr)
+  assert.equal(withFlags.stdout, without.stdout)
+  assert.equal(withFlags.stderr, without.stderr, 'a resolved home says nothing')
+
+  const files = passRecords(repo.root)
+  assert.equal(files.length, 1)
+  const rec = passRecord(repo.root, files[0])
+  assert.equal(rec.schema, 'interlock.settle-pass/1')
+  assert.equal(rec.change, CHANGE)
+  assert.equal(rec.pr, 57)
+  assert.equal(rec.head, repo.head)
+  assert.deepEqual(rec.base, { ref: 'target', sha: repo.base })
+  assert.equal(rec.verdict, 'HUMAN')
+  assert.equal(rec.score, assessed.score)
+})
+
+test('merge-confidence --metrics — a BLOCK assessment records BLOCK with pr null, and still exits 1 with the verdict on stdout', () => {
+  const repo = branchRepo('mc-metrics-block')
+  const review = file('mc-metrics-block-review.json', BLOCKING_REVIEW)
+  const without = run(assess(repo, '--base', 'target', '--review', review, '--json'))
+  assert.equal(without.code, 1)
+  const r = run(assess(repo, '--base', 'target', '--review', review, '--json', '--metrics', CHANGE))
+  assert.equal(r.code, 1, r.stderr)
+  assert.equal(r.stdout, without.stdout)
+  assert.equal(JSON.parse(r.stdout).verdict, 'BLOCK')
+  const files = passRecords(repo.root)
+  assert.equal(files.length, 1)
+  const rec = passRecord(repo.root, files[0])
+  assert.equal(rec.verdict, 'BLOCK')
+  assert.equal(rec.pr, null)
+})
+
+test('merge-confidence --metrics — a --review file that is not JSON exits 1 with no verdict and no record', () => {
+  const repo = branchRepo('mc-metrics-bad-review')
+  const bad = file('mc-metrics-bad-review.json', 'this is not json')
+  const r = run(assess(repo, '--base', 'target', '--review', bad, '--json', '--metrics', CHANGE))
+  assert.equal(r.code, 1)
+  assert.equal(r.stdout, '')
+  assert.deepEqual(passRecords(repo.root), [])
+})
+
+test('merge-confidence --metrics — each flag refusal exits 1, writes no record, prints nothing, and names the flags', () => {
+  const repo = branchRepo('mc-metrics-refusals')
+  const cases = [
+    [['--markdown', '--metrics', CHANGE], ['--markdown', '--metrics']],
+    [['--label-names', '--metrics', CHANGE], ['--label-names', '--metrics']],
+    [['--metrics'], ['--metrics']],
+    [['--pr', '57'], ['--pr', '--metrics']]
+  ]
+  for (const [extra, named] of cases) {
+    const r = run(assess(repo, '--base', 'target', ...extra))
+    assert.equal(r.code, 1, `${extra.join(' ')}: ${r.stderr}`)
+    assert.equal(r.stdout, '', extra.join(' '))
+    for (const flag of named) assert.ok(r.stderr.includes(flag), `${extra.join(' ')}: ${r.stderr}`)
+    assert.deepEqual(passRecords(repo.root), [], extra.join(' '))
+  }
+})
+
+test('merge-confidence --metrics — --pr abc names --pr on stderr and records pr null, with the verdict and exit code unchanged', () => {
+  const repo = branchRepo('mc-metrics-pr-abc')
+  const without = run(assess(repo, '--base', 'target', '--json'))
+  const r = run(assess(repo, '--base', 'target', '--json', '--metrics', CHANGE, '--pr', 'abc'))
+  assert.equal(r.code, without.code, r.stderr)
+  assert.equal(r.stdout, without.stdout)
+  assert.ok(r.stderr.includes('--pr'), r.stderr)
+  const files = passRecords(repo.root)
+  assert.equal(files.length, 1)
+  assert.equal(passRecord(repo.root, files[0]).pr, null)
+})
+
+test('merge-confidence --metrics — --metrics y against change x writes no record, says so in one line naming both, and leaves stdout and the exit code alone', () => {
+  const repo = branchRepo('mc-metrics-mismatch')
+  const without = run(assess(repo, '--base', 'target', '--json'))
+  const r = run(assess(repo, '--base', 'target', '--json', '--metrics', 'another-change'))
+  assert.equal(r.code, without.code, r.stderr)
+  assert.equal(r.stdout, without.stdout)
+  assert.deepEqual(passRecords(repo.root), [])
+  const lines = stderrLinesOf(r.stderr).filter(l => l.includes('settle pass not recorded:'))
+  assert.equal(lines.length, 1, r.stderr)
+  assert.ok(lines[0].includes('another-change') && lines[0].includes(CHANGE), lines[0])
+})
+
+test('merge-confidence --metrics — a file at .claude/metrics gives one settle-pass-not-recorded line, with the verdict and exit code unchanged', () => {
+  const repo = branchRepo('mc-metrics-unwritable')
+  mkdirSync(join(repo.root, '.claude'), { recursive: true })
+  writeFileSync(join(repo.root, PASS_DIR), 'in the way')
+  const without = run(assess(repo, '--base', 'target', '--json'))
+  const r = run(assess(repo, '--base', 'target', '--json', '--metrics', CHANGE, '--pr', '57'))
+  assert.equal(r.code, without.code, r.stderr)
+  assert.equal(r.stdout, without.stdout)
+  const lines = stderrLinesOf(r.stderr).filter(l => l.includes('settle pass not recorded:'))
+  assert.equal(lines.length, 1, r.stderr)
+  assert.ok(lines[0].includes(PASS_DIR), lines[0])
 })

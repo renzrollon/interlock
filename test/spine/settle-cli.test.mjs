@@ -14,9 +14,9 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
+import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { findingId, findingKey } from '../../lib/findings.mjs'
@@ -77,7 +77,7 @@ function run(args, opts = {}) {
     cwd: opts.cwd === undefined ? dir : opts.cwd,
     encoding: 'utf8',
     input: opts.input === undefined ? '' : opts.input,
-    env: process.env
+    env: opts.env === undefined ? process.env : opts.env
   })
   assert.equal(r.error, undefined, `spawn failed: ${r.error && r.error.message}`)
   return { code: r.status, stdout: r.stdout, stderr: r.stderr }
@@ -2250,4 +2250,229 @@ test('prose unread: guard: a record with nothing listed apart, or an empty list,
   assert.equal(empty.stdout.replace(/[0-9a-f]{40}/g, 'H'), plain.stdout.replace(/[0-9a-f]{40}/g, 'H'))
   assert.match(lastLine(plain.stdout), /^Coverage: ran language, regression; 2 of 2 changed source file\(s\) cited\.$/)
   assert.ok(!plain.stdout.includes('prose left unread'))
+})
+
+
+// ── record-what-each-gate-caught 1.3: replies --metrics ─────────────────────────────────────
+//
+// Spec `review/settle-loop`. Every test below is named `replies --metrics —` and fails until
+// tasks 2.3 and 3.1 land. Each runs in a directory of its own, so no test reads another's
+// records; the suite's mkdtemp directories are not git repositories, so a test that needs a
+// resolved state home runs `git init` first.
+
+const METRICS_REL = join('.claude', 'metrics')
+// A fixture's git runs without the developer's config, and its discovery stops at the temp dir's
+// parent, so "not a repository" stays true even where the temp dir sits inside some checkout.
+const METRICS_GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: realpathSync(tmpdir()) }
+
+function gitIn(cwd, args) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: METRICS_GIT_ENV })
+  assert.equal(r.status, 0, `git ${args.join(' ')} failed: ${r.stderr}`)
+  return r.stdout.trim()
+}
+
+function freshDir(tag) {
+  return mkdtempSync(join(tmpdir(), `interlock-settle-metrics-${tag}-`))
+}
+
+function freshRepo(tag) {
+  const root = freshDir(tag)
+  gitIn(root, ['init', '-q', '-b', 'main'])
+  gitIn(root, ['config', 'user.email', 'test@example.invalid'])
+  gitIn(root, ['config', 'user.name', 'Test'])
+  writeFileSync(join(root, 'README.md'), 'x\n')
+  gitIn(root, ['add', '-A'])
+  gitIn(root, ['commit', '-qm', 'base'])
+  return root
+}
+
+/** `settle replies` with `--metrics x` from `cwd`, under the fenced environment. */
+function repliesIn(cwd, before, after, over = {}) {
+  const args = [...repliesArgs(before, after, over), ...(over.metrics === false ? [] : ['--metrics', over.metricsName || 'x']), ...(over.json ? ['--json'] : [])]
+  return settle('replies', args, { cwd, env: METRICS_GIT_ENV })
+}
+
+const settleRecordsIn = root => {
+  const d = join(root, METRICS_REL)
+  return existsSync(d) && readdirSync(d).length ? readdirSync(d).filter(f => f.startsWith('settle-replies-')) : []
+}
+const readRecord = (root, file) => JSON.parse(readFileSync(join(root, METRICS_REL, file), 'utf8'))
+const stderrLines = text => text.split('\n').filter(l => l.trim() !== '')
+const rmAll = (...paths) => paths.forEach(p => rmSync(p, { recursive: true, force: true }))
+
+test('replies --metrics — writes one interlock.settle-replies/1 record with a row per bucket, and leaves stdout byte for byte as without the flag', () => {
+  const before = record({ head: BEFORE_HEAD, surviving: [A, B], name: 'before' })
+  const after = record({ head: HEAD, surviving: [B, C], name: 'after' })
+  const result = claimed([A])
+  const repo = freshRepo('happy')
+  const bare = freshDir('bare')
+  try {
+    for (const json of [false, true]) {
+      const withFlag = repliesIn(repo, before, after, { result, json })
+      const without = repliesIn(bare, before, after, { result, json, metrics: false })
+      assert.equal(withFlag.code, 0, withFlag.stderr)
+      assert.equal(withFlag.stdout, without.stdout, `standard output is unchanged (json ${json})`)
+      assert.equal(withFlag.stderr, '', 'a resolved home says nothing')
+    }
+    assert.deepEqual(settleRecordsIn(bare), [], 'no --metrics, no record')
+    const files = settleRecordsIn(repo)
+    assert.ok(files.length >= 1, 'a record was written')
+    const rec = readRecord(repo, files[0])
+    assert.equal(rec.schema, 'interlock.settle-replies/1')
+    assert.equal(rec.change, 'x')
+    assert.equal(rec.head, HEAD)
+    assert.equal(rec.beforeHead, BEFORE_HEAD)
+    const status = Object.fromEntries(rec.dispositions.map(r => [r.id, r.status]))
+    assert.deepEqual(status, { [idOf(A)]: 'fixed', [idOf(B)]: 'open', [idOf(C)]: 'new' })
+    for (const row of rec.dispositions) assert.deepEqual(Object.keys(row).sort(), ['carried', 'dimension', 'id', 'severity', 'status'])
+    assert.doesNotMatch(JSON.stringify(rec), /Alpha is unchecked|lib\/a\.mjs/, 'no finding text reaches the record')
+  } finally {
+    rmAll(repo, bare)
+  }
+})
+
+test('replies --metrics — a round that kept nothing records every row open, with beforeHead equal to head', () => {
+  const same = record({ head: HEAD, surviving: [A, B], name: 'same' })
+  const repo = freshRepo('kept-nothing')
+  try {
+    const r = repliesIn(repo, same, same)
+    assert.equal(r.code, 0, r.stderr)
+    const files = settleRecordsIn(repo)
+    assert.equal(files.length, 1)
+    const rec = readRecord(repo, files[0])
+    assert.ok(rec.dispositions.length > 0)
+    assert.ok(rec.dispositions.every(row => row.status === 'open'), JSON.stringify(rec.dispositions))
+    assert.equal(rec.beforeHead, rec.head)
+    assert.equal(rec.head, HEAD)
+  } finally {
+    rmAll(repo)
+  }
+})
+
+test('replies --metrics — a carried finding records as open with carried true', () => {
+  const carriedB = { ...B, carried: true, carriedFrom: BEFORE_HEAD }
+  const before = record({ head: BEFORE_HEAD, surviving: [A, B], name: 'before' })
+  const after = record({ head: HEAD, surviving: [carriedB], name: 'after' })
+  const repo = freshRepo('carried')
+  try {
+    const r = repliesIn(repo, before, after, { result: claimed([A]) })
+    assert.equal(r.code, 0, r.stderr)
+    const rec = readRecord(repo, settleRecordsIn(repo)[0])
+    const row = rec.dispositions.find(x => x.id === idOf(B))
+    assert.equal(row.status, 'open')
+    assert.equal(row.carried, true)
+    assert.equal(rec.counts.carried, 1)
+  } finally {
+    rmAll(repo)
+  }
+})
+
+test('replies --metrics — an after-record for another head exits 1 with empty stdout and writes no record', () => {
+  const before = record({ head: BEFORE_HEAD, surviving: [A, B], name: 'before' })
+  const after = record({ head: OTHER_HEAD, surviving: [B, C], name: 'after' })
+  const repo = freshRepo('other-head')
+  try {
+    const r = repliesIn(repo, before, after)
+    assert.equal(r.code, 1)
+    assert.equal(r.stdout, '')
+    assert.deepEqual(settleRecordsIn(repo), [])
+  } finally {
+    rmAll(repo)
+  }
+})
+
+test('replies --metrics — no flag writes no record, and a bare --metrics is refused naming the change', () => {
+  const before = record({ head: BEFORE_HEAD, surviving: [A, B], name: 'before' })
+  const after = record({ head: HEAD, surviving: [B, C], name: 'after' })
+  const repo = freshRepo('refusal')
+  try {
+    const plain = repliesIn(repo, before, after, { metrics: false })
+    assert.equal(plain.code, 0, plain.stderr)
+    assert.deepEqual(settleRecordsIn(repo), [])
+
+    const bare = settle('replies', [...repliesArgs(before, after), '--metrics'], { cwd: repo, env: METRICS_GIT_ENV })
+    assert.equal(bare.code, 1)
+    assert.equal(bare.stdout, '')
+    assert.ok(bare.stderr.includes('--metrics') && /change/.test(bare.stderr), bare.stderr)
+    assert.deepEqual(settleRecordsIn(repo), [])
+  } finally {
+    rmAll(repo)
+  }
+})
+
+test('replies --metrics — from a linked worktree the record lands in the main working tree and outlives the worktree, with nothing on stderr', () => {
+  const before = record({ head: BEFORE_HEAD, surviving: [A, B], name: 'before' })
+  const after = record({ head: HEAD, surviving: [B, C], name: 'after' })
+  const main = freshRepo('linked-main')
+  const linked = join(freshDir('linked-parent'), 'wt')
+  try {
+    gitIn(main, ['worktree', 'add', '-q', linked, '-b', 'w1'])
+    const r = repliesIn(linked, before, after, { result: claimed([A]) })
+    assert.equal(r.code, 0, r.stderr)
+    assert.equal(r.stderr, '')
+    assert.deepEqual(settleRecordsIn(linked), [], 'nothing is written inside the linked worktree')
+    assert.equal(settleRecordsIn(main).length, 1, 'the record is in the main working tree')
+    gitIn(main, ['worktree', 'remove', '--force', linked])
+    assert.equal(settleRecordsIn(main).length, 1, 'the record outlives the worktree')
+  } finally {
+    rmAll(main, dirname(linked))
+  }
+})
+
+test('replies --metrics — a git repository with a file at .claude/metrics gives one stderr line naming the failure and the directory, the table on stdout, exit 0', () => {
+  const before = record({ head: BEFORE_HEAD, surviving: [A, B], name: 'before' })
+  const after = record({ head: HEAD, surviving: [B, C], name: 'after' })
+  const repo = freshRepo('planted')
+  const bare = freshDir('planted-bare')
+  try {
+    mkdirSync(join(repo, '.claude'), { recursive: true })
+    writeFileSync(join(repo, METRICS_REL), 'in the way')
+    const r = repliesIn(repo, before, after, { result: claimed([A]) })
+    const without = repliesIn(bare, before, after, { result: claimed([A]), metrics: false })
+    assert.equal(r.code, 0)
+    assert.equal(r.stdout, without.stdout, 'the table is what it is without the flag')
+    const lines = stderrLines(r.stderr)
+    assert.equal(lines.length, 1, r.stderr)
+    assert.ok(lines[0].includes('settle replies not recorded:'), lines[0])
+    assert.ok(lines[0].includes(METRICS_REL), lines[0])
+  } finally {
+    rmAll(repo, bare)
+  }
+})
+
+test('replies --metrics — a non-git directory gives one stderr line naming the directory and that the state home was not resolved, and the record is on disk', () => {
+  const before = record({ head: BEFORE_HEAD, surviving: [A, B], name: 'before' })
+  const after = record({ head: HEAD, surviving: [B, C], name: 'after' })
+  const plainDir = freshDir('no-git')
+  try {
+    const r = repliesIn(plainDir, before, after, { result: claimed([A]) })
+    assert.equal(r.code, 0, r.stderr)
+    const lines = stderrLines(r.stderr)
+    assert.equal(lines.length, 1, r.stderr)
+    assert.ok(lines[0].includes(METRICS_REL), lines[0])
+    assert.ok(lines[0].includes(basename(plainDir)), lines[0])
+    assert.ok(lines[0].includes('state home not resolved'), lines[0])
+    assert.equal(settleRecordsIn(plainDir).length, 1, 'the record is on disk')
+  } finally {
+    rmAll(plainDir)
+  }
+})
+
+test('replies --metrics — a non-git directory with a file at .claude/metrics gives one stderr line holding both the failure and the unresolved home', () => {
+  const before = record({ head: BEFORE_HEAD, surviving: [A, B], name: 'before' })
+  const after = record({ head: HEAD, surviving: [B, C], name: 'after' })
+  const plainDir = freshDir('no-git-planted')
+  try {
+    mkdirSync(join(plainDir, '.claude'), { recursive: true })
+    writeFileSync(join(plainDir, METRICS_REL), 'in the way')
+    const r = repliesIn(plainDir, before, after, { result: claimed([A]) })
+    assert.equal(r.code, 0, r.stderr)
+    const lines = stderrLines(r.stderr)
+    assert.equal(lines.length, 1, r.stderr)
+    assert.ok(lines[0].includes('settle replies not recorded:'), lines[0])
+    assert.ok(lines[0].includes('state home not resolved'), lines[0])
+    assert.ok(!lines[0].includes('written to'), lines[0])
+  } finally {
+    rmAll(plainDir)
+  }
 })

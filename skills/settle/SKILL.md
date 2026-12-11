@@ -325,7 +325,7 @@ git diff --cached --quiet
 **Exit 0 means the round changed nothing it can keep.** Commit nothing and push nothing: pushing nothing is not a round. Render the reply table from the round's own review on both sides, so every finding reads `open`, post it, and end the loop:
 
 ```bash
-interlock settle replies --before .claude/ship/settle/review-r<r-1>.json --after .claude/ship/settle/review-r<r-1>.json --head <sha> | gh pr comment <n> --body-file -
+interlock settle replies --before .claude/ship/settle/review-r<r-1>.json --after .claude/ship/settle/review-r<r-1>.json --head <sha> --metrics <change> | gh pr comment <n> --body-file -
 ```
 
 Otherwise verify the round before it commits, so a red head is never pushed. List the staged paths:
@@ -378,13 +378,19 @@ The dimensions that raised nothing the round fixed are not run again, and their 
 Post what each finding of the round before became, `fixed`, `not re-raised`, `open` or `new`, as the command rendered it. Pass the round's fixer result with `--result`: a finding reads `fixed` only when that fixer claimed it and the re-review did not raise it again. One the re-review dropped that no fixer claimed reads `not re-raised`, because a fresh reviewer that did not mention a finding is not evidence that it was fixed:
 
 ```bash
-interlock settle replies --before .claude/ship/settle/review-r<r-1>.json --after .claude/ship/settle/review-r<r>.json --head <sha> --result .claude/ship/settle/remediate-r<r>.json | gh pr comment <n> --body-file -
+interlock settle replies --before .claude/ship/settle/review-r<r-1>.json --after .claude/ship/settle/review-r<r>.json --head <sha> --result .claude/ship/settle/remediate-r<r>.json --metrics <change> | gh pr comment <n> --body-file -
 ```
 
 ```bash
 # GitLab — not exercised: GitLab has no reply-to-comment primitive here, so each table is a new note
-glab mr note <iid> --message "$(interlock settle replies --before .claude/ship/settle/review-r<r-1>.json --after .claude/ship/settle/review-r<r>.json --head <sha> --result .claude/ship/settle/remediate-r<r>.json)"
+glab mr note <iid> --message "$(interlock settle replies --before .claude/ship/settle/review-r<r-1>.json --after .claude/ship/settle/review-r<r>.json --head <sha> --result .claude/ship/settle/remediate-r<r>.json --metrics <change>)"
 ```
+
+Every line in this section and in §6b carries `--metrics <change>` only when §2 resolved a change, and `--pr` only beside `--metrics`; with no change resolved, write neither flag. §6c's, §9b's and §9c's lines carry neither, so one assessment of a head is recorded per §6b run.
+
+When standard error names `unknown flag --metrics` or `unknown flag --pr`, an older `interlock` refused the line before anything ran: run the same line once without `--metrics <change>` and `--pr <n>`, print `SETTLE RECORD UNAVAILABLE: <the first line of the refusal on standard error>`, and go on with the rerun line's output. On the GitLab line the refused `$(...)` handed `glab mr note` an empty message, so an empty note may have been posted on the pull request: say so. A second refusal is handled by the branches below.
+
+When standard error carries `not recorded:` or `state home not resolved`, a record was not written: print that line verbatim, and say it again in the report. When the line names `EPERM`, add the two ways out: settle from the main working tree, or allow writes to the named directory through `/sandbox`. The line reaches the Bash result even from inside `| gh pr comment` and `$(...)`, because standard error is not piped.
 
 When `interlock settle replies` exits non-zero it rendered nothing, and nothing is posted: print `ROUND FAILED: <reason>` and stop the loop early. Otherwise the next round, from `review-r<r>.json`.
 
@@ -514,7 +520,7 @@ A non-zero exit of `interlock pipeline` stops the assessment: it printed nothing
 ### 6b. The verdict
 
 ```bash
-interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --json
+interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --json --metrics <change> --pr <n>
 ```
 
 - Pass `--run .claude/ship/merge-confidence.json` only when that file exists (Glob for it). It is the evidence a ship run's close wrote. The command decides whether it may be used, and says why on standard error when it takes nothing from it, or when it carries the run record to a later commit and drops the rest: report that reason.
@@ -534,6 +540,10 @@ Read the JSON by key:
 | `flags` | What lowers the score without holding the verdict |
 | `labels` | The two labels to apply (`labels.verdict`, `labels.score`) and how to recognise their predecessors (`labels.verdictNames`, `labels.scorePrefix`) |
 | `head` | The commit that was assessed, as `head.sha` |
+
+When standard error names `unknown flag --metrics` or `unknown flag --pr`, an older `interlock` refused the line: run it once without `--metrics <change>` and `--pr <n>`, print `SETTLE RECORD UNAVAILABLE: <the first line of the refusal on standard error>`, and read the verdict from the rerun. A second refusal is handled below.
+
+When standard error carries `not recorded:` or `state home not resolved`, the pass was not recorded: print that line verbatim, and say it again in the report. When the line names `EPERM`, add the two ways out: settle from the main working tree, or allow writes to the named directory through `/sandbox`. The pass's comments, labels and verdict are unaffected.
 
 **Exit 1 with a verdict on standard output is the verdict `BLOCK`, not a failed command.** Carry on: a blocking verdict is published like any other. Exit 1 with nothing on standard output is a failed command (an input it could not read): that stops the assessment, as above.
 

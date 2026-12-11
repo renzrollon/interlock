@@ -45,7 +45,7 @@ test('writes the review counts under .claude/metrics', () => {
   assert.match(payload.timestamp, /^\d{4}-\d{2}-\d{2}T/)
 })
 
-test('the payload has exactly nine keys and four counts — nothing else', () => {
+test('the payload has exactly twelve keys and four counts — nothing else', () => {
   const r = writeReviewMetrics(tmp, { change: 'c', counts })
   const payload = JSON.parse(readFileSync(r.path, 'utf8'))
   // Updated by brief-and-record-the-artifact-gate task 2.5 (bounded pin rule): the
@@ -55,16 +55,22 @@ test('the payload has exactly nine keys and four counts — nothing else', () =>
   // when null, and nothing else rides along.
   // Updated by scope-suggest-and-evaluate-the-artifact-gate task 2.2 (bounded pin
   // rule): the payload gains `findings`, null when no findings file is named.
+  // Updated by record-what-each-gate-caught task 1.1 (bounded pin rule): the payload
+  // gains `severity`, `dimensions` and `votes`, null when a writer has none; this now
+  // pins "Only names and counts from a review SHALL reach the record".
   assert.deepEqual(Object.keys(payload).sort(), [
     'change',
     'counts',
     'depth',
+    'dimensions',
     'findings',
     'lenses',
     'reviewer',
     'schema',
+    'severity',
     'stage',
-    'timestamp'
+    'timestamp',
+    'votes'
   ])
   assert.deepEqual(
     Object.keys(payload.counts).sort(),
@@ -483,4 +489,235 @@ test('interlock review --metrics writes findings null', () => {
   const record = reviewWith(tmp, { selected: ['language'], ran: ['language'], unavailable: [], skipped: [] })
   assert.ok(Object.hasOwn(record, 'findings'), 'the key is written, as null')
   assert.equal(record.findings, null)
+})
+
+// --- record-what-each-gate-caught: the record says what each gate caught ----------------------
+//
+// Spec `review/metrics-emission`. Every test below is named `tallies —` and fails until task 2.1
+// lands. The tallies are read through the namespace so a missing export fails only these tests.
+
+import { resolveReview } from '../../lib/review-core.mjs'
+import { evaluateGate } from '../../lib/findings.mjs'
+
+const plain = value => JSON.parse(JSON.stringify(value))
+const reviewTallies = (...args) => plain(metricsModule.reviewTallies(...args))
+const gateSeverity = (...args) => plain(metricsModule.gateSeverity(...args))
+const finding = (dimension, severity, extra = {}) => ({ dimension, severity, title: `t-${dimension}-${severity}`, file: 'a.ts', description: 'd', ...extra })
+const voted = (f, real, notReal, uncited) => ({ ...f, votes: { real, notReal, uncited, total: real + notReal + uncited } })
+const sum = o => Object.values(o).reduce((a, b) => a + b, 0)
+
+test('tallies — reviewTallies reads severity, dimensions and votes off a resolveReview result', () => {
+  const result = {
+    surviving: [
+      voted(finding('security', 'blocker'), 2, 0, 0),
+      voted(finding('language', 'warning'), 1, 0, 0),
+      finding('language', 'suggestion')
+    ],
+    dismissed: [voted(finding('security', 'warning'), 0, 2, 1)],
+    droppedByQuality: [finding('language', 'suggestion', { title: 'weak' })],
+    droppedByPolicy: [finding('style', 'warning')],
+    counts: { raised: 6, droppedByPolicy: 1, dismissed: 1, droppedByQuality: 1, surviving: 3 }
+  }
+  const t = reviewTallies(result)
+  assert.deepEqual(t.severity, { blocker: 1, warning: 1, suggestion: 1, other: 0 })
+  assert.deepEqual(t.dimensions, {
+    security: { raised: 2, surviving: 1 },
+    language: { raised: 3, surviving: 2 },
+    style: { raised: 1, surviving: 0 }
+  })
+  assert.deepEqual(t.votes, { real: 3, notReal: 2, uncited: 1, total: 6 })
+  assert.equal(sum(t.severity), result.counts.surviving)
+  assert.equal(Object.values(t.dimensions).reduce((a, d) => a + d.raised, 0), result.counts.raised)
+  assert.equal(Object.values(t.dimensions).reduce((a, d) => a + d.surviving, 0), result.counts.surviving)
+})
+
+test('tallies — a policy-dropped finding is counted in dimensions.raised, which still sums to counts.raised', () => {
+  const findings = [finding('security', 'blocker', { file: 'vendor/x.ts' }), finding('language', 'warning')]
+  // excludePaths takes canonical prefixes (as parseReviewPolicy emits them): `vendor`, not `vendor/`,
+  // or nothing is dropped and the scenario never reaches its GIVEN.
+  const result = resolveReview(findings, [], { excludePaths: ['vendor'] })
+  assert.equal(result.counts.droppedByPolicy, 1)
+  const t = reviewTallies(result)
+  assert.equal(t.dimensions.security.raised, 1)
+  assert.equal(t.dimensions.security.surviving, 0)
+  assert.equal(Object.values(t.dimensions).reduce((a, d) => a + d.raised, 0), result.counts.raised)
+})
+
+test('tallies — severity is canonical: Blocker and " WARNING " count, critical is other', () => {
+  const result = {
+    surviving: [finding('a', 'Blocker'), finding('b', ' WARNING '), finding('c', 'critical')],
+    dismissed: [],
+    droppedByQuality: [],
+    droppedByPolicy: [],
+    counts: { raised: 3, surviving: 3 }
+  }
+  assert.deepEqual(reviewTallies(result).severity, { blocker: 1, warning: 1, suggestion: 0, other: 1 })
+})
+
+test('tallies — a carried finding is in no tally', () => {
+  const result = {
+    surviving: [finding('security', 'blocker'), voted(finding('language', 'warning', { carried: true, carriedFrom: null }), 1, 0, 0)],
+    dismissed: [],
+    droppedByQuality: [],
+    droppedByPolicy: [],
+    counts: { raised: 1, surviving: 2, carried: 1 }
+  }
+  const t = reviewTallies(result)
+  assert.deepEqual(t.severity, { blocker: 1, warning: 0, suggestion: 0, other: 0 })
+  assert.deepEqual(t.dimensions, { security: { raised: 1, surviving: 1 } })
+  assert.deepEqual(t.votes, { real: 0, notReal: 0, uncited: 0, total: 0 })
+})
+
+test('tallies — a non-lens or over-long dimension is counted under other, a missing one under unknown', () => {
+  const longName = 'a'.repeat(65)
+  const result = {
+    surviving: [
+      finding('Bad Name; rm -rf', 'warning'),
+      finding(longName, 'warning', { title: 'long' }),
+      finding(undefined, 'warning', { title: 'none' }),
+      finding('', 'warning', { title: 'empty' })
+    ],
+    dismissed: [],
+    droppedByQuality: [],
+    droppedByPolicy: [],
+    counts: { raised: 4, surviving: 4 }
+  }
+  const t = reviewTallies(result)
+  assert.deepEqual(t.dimensions, { other: { raised: 2, surviving: 2 }, unknown: { raised: 2, surviving: 2 } })
+  assert.doesNotMatch(JSON.stringify(t), /rm -rf/)
+})
+
+test('tallies — a dimension named constructor is counted like any other', () => {
+  const result = {
+    surviving: [finding('constructor', 'warning')],
+    dismissed: [],
+    droppedByQuality: [],
+    droppedByPolicy: [],
+    counts: { raised: 1, surviving: 1 }
+  }
+  assert.deepEqual(reviewTallies(result).dimensions, { constructor: { raised: 1, surviving: 1 } })
+})
+
+test('tallies — an all-dismissed result gives four severity zeros', () => {
+  const result = {
+    surviving: [],
+    dismissed: [voted(finding('security', 'blocker'), 0, 2, 0)],
+    droppedByQuality: [],
+    droppedByPolicy: [],
+    counts: { raised: 1, dismissed: 1, surviving: 0 }
+  }
+  const t = reviewTallies(result)
+  assert.deepEqual(t.severity, { blocker: 0, warning: 0, suggestion: 0, other: 0 })
+  assert.deepEqual(t.dimensions, { security: { raised: 1, surviving: 0 } })
+  assert.deepEqual(t.votes, { real: 0, notReal: 2, uncited: 0, total: 2 })
+})
+
+test('tallies — gateSeverity counts a severity-malformed finding as other and a citation-malformed blocker as blocker', () => {
+  const result = evaluateGate([
+    finding('security', 'critical', { title: 'odd' }),
+    { dimension: 'artifacts', severity: 'blocker', title: 'uncited', file: 'proposal.md', description: 'd' }
+  ])
+  assert.deepEqual(result.malformed.map(m => m.cause).sort(), ['citation', 'severity'])
+  assert.deepEqual(gateSeverity(result), { blocker: 1, warning: 0, suggestion: 0, other: 1 })
+})
+
+test('tallies — writeReviewMetrics writes the three fields when handed them, and null when not', () => {
+  const severity = { blocker: 1, warning: 2, suggestion: 3, other: 4 }
+  const dimensions = { security: { raised: 2, surviving: 1 } }
+  const votes = { real: 3, notReal: 2, uncited: 1, total: 6 }
+  const given = JSON.parse(readFileSync(writeReviewMetrics(tmp, { change: 'c', counts, severity, dimensions, votes }).path, 'utf8'))
+  assert.deepEqual(given.severity, severity)
+  assert.deepEqual(given.dimensions, dimensions)
+  assert.deepEqual(given.votes, votes)
+  const none = JSON.parse(readFileSync(writeReviewMetrics(tmp, { change: 'c', counts }).path, 'utf8'))
+  for (const key of ['severity', 'dimensions', 'votes']) {
+    assert.ok(Object.hasOwn(none, key), `${key} is written, as null`)
+    assert.equal(none[key], null)
+  }
+  assert.equal(none.schema, 'interlock.review-metrics/1', 'the schema id does not change')
+})
+
+test('tallies — a marker planted in titles and bodies is absent from the file on disk', () => {
+  const result = {
+    surviving: [finding('security', 'blocker', { title: 'MARKER-TITLE', description: 'MARKER-BODY', file: 'lib/marker.ts' })],
+    dismissed: [finding('language', 'warning', { title: 'MARKER-DISMISSED' })],
+    droppedByQuality: [],
+    droppedByPolicy: [],
+    counts: { raised: 2, dismissed: 1, surviving: 1 }
+  }
+  const r = writeReviewMetrics(tmp, { change: 'c', counts: result.counts, ...metricsModule.reviewTallies(result), surviving: result.surviving, dismissed: result.dismissed })
+  const raw = readFileSync(r.path, 'utf8')
+  for (const marker of ['MARKER-TITLE', 'MARKER-BODY', 'MARKER-DISMISSED', 'lib/marker.ts']) assert.doesNotMatch(raw, new RegExp(marker))
+})
+
+test('tallies — interlock gate --metrics records severity and null dimensions and votes', () => {
+  const r = gateAt(tmp, [
+    finding('artifacts', 'warning', { title: 'w1', file: 'proposal.md' }),
+    finding('artifacts', 'warning', { title: 'w2', file: 'design.md' }),
+    finding('artifacts', 'suggestion', { title: 's1', file: 'tasks.md' })
+  ])
+  assert.equal(r.code, 0, r.stderr)
+  assert.deepEqual(r.record.severity, { blocker: 0, warning: 2, suggestion: 1, other: 0 })
+  assert.equal(r.record.dimensions, null)
+  assert.equal(r.record.votes, null)
+})
+
+test('tallies — interlock gate records an unknown severity as other and moves neither passed nor the exit code', () => {
+  const findings = [finding('artifacts', 'critical', { title: 'odd', file: 'proposal.md' })]
+  const root = mkdtempSync(join(tmpdir(), 'interlock-metrics-other-'))
+  try {
+    const r = gateAt(tmp, findings)
+    const bare = spawnSync(process.execPath, [CLI, 'gate', '--findings', join(tmp, 'findings.json'), '--root', root, '--json'], { cwd: root, encoding: 'utf8' })
+    assert.deepEqual(r.record.severity, { blocker: 0, warning: 0, suggestion: 0, other: 1 })
+    assert.equal(JSON.parse(r.stdout).passed, false)
+    assert.notEqual(r.code, 0)
+    assert.equal(r.code, bare.status, 'the exit code is what it is without --metrics')
+    assert.equal(JSON.parse(bare.stdout).passed, false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('tallies — interlock gate records an uncited artifact blocker as blocker, not other, and still names it malformed', () => {
+  const r = gateAt(tmp, [{ dimension: 'artifacts', severity: 'blocker', title: 'uncited', file: 'proposal.md', description: 'd' }])
+  assert.deepEqual(r.record.severity, { blocker: 1, warning: 0, suggestion: 0, other: 0 })
+  assert.equal(JSON.parse(r.stdout).malformed.length, 1)
+  assert.equal(JSON.parse(r.stdout).passed, false)
+})
+
+test('tallies — interlock review --metrics records the tallies, and --carry leaves the carried finding out of them', () => {
+  const findings = join(tmp, 'tfindings.json')
+  const verdicts = join(tmp, 'tverdicts.json')
+  const dims = join(tmp, 'tdims.json')
+  const carry = join(tmp, 'tcarry.json')
+  writeFileSync(findings, JSON.stringify([finding('language', 'warning', { title: 't' })]))
+  writeFileSync(
+    verdicts,
+    JSON.stringify([
+      { findingTitle: 't', isReal: true, qualityScore: 9 },
+      { findingTitle: 't', isReal: true, qualityScore: 8 }
+    ])
+  )
+  writeFileSync(dims, JSON.stringify({ selected: ['language'], ran: ['language'], unavailable: [], skipped: [] }))
+  writeFileSync(carry, JSON.stringify({ head: null, surviving: [finding('security', 'blocker', { title: 'carried-one' })] }))
+  const run = extra => {
+    for (const f of readdirSync(join(tmp, METRICS_DIR))) rmSync(join(tmp, METRICS_DIR, f))
+    const r = spawnSync(
+      process.execPath,
+      [CLI, 'review', '--findings', findings, '--verdicts', verdicts, '--dimensions', dims, '--metrics', 'x', '--root', tmp, '--json', ...extra],
+      { cwd: tmp, encoding: 'utf8' }
+    )
+    assert.equal(r.status, 0, r.stderr)
+    const dir = join(tmp, METRICS_DIR)
+    return JSON.parse(readFileSync(join(dir, readdirSync(dir)[0]), 'utf8'))
+  }
+  mkdirp(join(tmp, METRICS_DIR))
+  const plainRun = run([])
+  assert.deepEqual(plainRun.severity, { blocker: 0, warning: 1, suggestion: 0, other: 0 })
+  assert.deepEqual(plainRun.dimensions, { language: { raised: 1, surviving: 1 } })
+  assert.deepEqual(plainRun.votes, { real: 2, notReal: 0, uncited: 0, total: 2 })
+  const carried = run(['--carry', carry])
+  assert.deepEqual(carried.severity, plainRun.severity, 'the carried blocker is in no tally')
+  assert.deepEqual(carried.dimensions, plainRun.dimensions)
+  assert.deepEqual(carried.votes, plainRun.votes)
 })

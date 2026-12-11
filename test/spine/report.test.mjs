@@ -2305,3 +2305,786 @@ test('spend: an absent figure reads unobserved with one reason on all three surf
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// --- the settle figures and the review tallies ------------------------------
+//
+// `settle figures —` holds the corpus reading of the two settle schemas and
+// `tally figures —` the three review-record tallies. Both are written first and
+// red: `lib/report.mjs` recognizes one metrics schema today. Every corpus is
+// built in a temporary directory, with no network, and values are asserted as
+// tokens and numbers, never as whole sentences.
+
+const SETTLE_REPLIES = 'interlock.settle-replies/1'
+const SETTLE_PASS = 'interlock.settle-pass/1'
+const SHA_A = 'a'.repeat(40)
+const SHA_B = 'b'.repeat(40)
+const SHA_C = 'c'.repeat(40)
+const SEVERITY_ZERO = { blocker: 0, warning: 0, suggestion: 0, other: 0 }
+
+let settleSeq = 0
+const stampOf = () => `20261201-${String(10 + Math.floor(++settleSeq / 100)).padStart(2, '0')}${String(settleSeq % 100).padStart(2, '0')}00-000Z`
+
+/** A review-metrics record, with the older four counts and whatever the test adds. */
+function reviewRecord(dir, over = {}) {
+  const change = over.change || 'x'
+  const payload = {
+    schema: REVIEW_METRICS_SCHEMA,
+    timestamp: '2026-12-01T09:00:00.000Z',
+    change,
+    counts: { raised: 4, dismissed: 2, droppedByQuality: 0, surviving: 2 },
+    stage: 'code',
+    ...over
+  }
+  metricsFile(dir, `review-${change}-${stampOf()}.json`, payload)
+  return payload
+}
+
+const row = (status, severity, over = {}) => ({
+  id: `F-${String(++settleSeq).padStart(8, '0')}`,
+  status,
+  carried: false,
+  severity,
+  dimension: 'security',
+  ...over
+})
+
+/** A settle-replies record. */
+function repliesRecord(dir, rows, over = {}) {
+  const change = over.change || 'x'
+  const payload = {
+    schema: SETTLE_REPLIES,
+    timestamp: '2026-12-01T10:00:00.000Z',
+    change,
+    beforeHead: SHA_A,
+    head: SHA_B,
+    counts: { fixed: 0, notReRaised: 0, open: 0, new: 0, carried: 0 },
+    dispositions: rows,
+    ...over
+  }
+  metricsFile(dir, `settle-replies-${change}-${stampOf()}.json`, payload)
+  return payload
+}
+
+/** A settle-pass record. */
+function passRecord(dir, over = {}) {
+  const change = over.change || 'x'
+  const payload = {
+    schema: SETTLE_PASS,
+    timestamp: '2026-12-01T11:00:00.000Z',
+    change,
+    pr: 57,
+    head: SHA_A,
+    base: { ref: 'origin/main', sha: SHA_C },
+    verdict: 'HUMAN',
+    score: 61,
+    ...over
+  }
+  for (const key of Object.keys(payload)) if (payload[key] === undefined) delete payload[key]
+  metricsFile(dir, `settle-pass-${change}-${stampOf()}.json`, payload)
+  return payload
+}
+
+const metricsSum = m =>
+  m.recognized + m.settleReplies + m.settlePasses + m.unrecognized.length + m.unreadable.length + m.filteredOut
+
+/** The text of a document with its tags and number punctuation removed. */
+const plainOf = doc => stripped(unescapeHtml(doc.replace(/<[^>]+>/g, ' ')))
+
+function surfacesOf(dir) {
+  const run = args => {
+    const r = spawnSync(process.execPath, [BIN, 'report', '--root', dir, ...args], { encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout
+  }
+  return { text: run([]), json: JSON.parse(run(['--json'])), doc: run(['--html']) }
+}
+
+test('settle figures — coverage counts each schema apart and the six parts sum to the total', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir)
+    reviewRecord(dir, { timestamp: '2026-12-01T09:30:00.000Z' })
+    repliesRecord(dir, [row('fixed', 'blocker')])
+    passRecord(dir)
+    metricsFile(dir, 'review-artifacts-x-20261201-120000.json', { dimension: 'artifacts', findings: [] })
+
+    const m = buildReport(dir).coverage.metrics
+    assert.equal(m.recognized, 2, 'recognized keeps counting review records only')
+    assert.equal(m.settleReplies, 1)
+    assert.equal(m.settlePasses, 1)
+    assert.deepEqual(m.unrecognized.map(u => u.file), ['review-artifacts-x-20261201-120000.json'])
+    assert.equal(m.total, 5)
+    assert.equal(m.total, metricsSum(m), 'total is the six-part sum of design §5')
+    assert.equal(m.filteredOut, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — a change filter moves a settle record into filteredOut and the sum still holds', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir)
+    repliesRecord(dir, [row('fixed', 'blocker')])
+    repliesRecord(dir, [row('open', 'warning')], { change: 'y' })
+    passRecord(dir, { change: 'y' })
+
+    const m = buildReport(dir, { change: 'x' }).coverage.metrics
+    assert.equal(m.recognized, 1)
+    assert.equal(m.settleReplies, 1)
+    assert.equal(m.settlePasses, 0)
+    assert.equal(m.filteredOut, 2)
+    assert.equal(m.total, 4)
+    assert.equal(m.total, metricsSum(m))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — a window filters settle records by timestamp', () => {
+  const dir = root()
+  try {
+    repliesRecord(dir, [row('fixed', 'blocker')], { timestamp: '2026-11-01T00:00:00.000Z' })
+    passRecord(dir, { timestamp: '2026-11-01T00:00:00.000Z' })
+    passRecord(dir, { timestamp: '2026-12-01T00:00:00.000Z', head: SHA_B })
+
+    const m = buildReport(dir, { since: '2026-12-01T00:00:00.000Z' }).coverage.metrics
+    assert.equal(m.settleReplies, 0)
+    assert.equal(m.settlePasses, 1)
+    assert.equal(m.filteredOut, 2)
+    assert.equal(m.total, metricsSum(m))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — a schema-less findings file stays unrecognized and enters no figure', () => {
+  const dir = root()
+  try {
+    metricsFile(dir, 'review-artifacts-x-20261201-120000.json', {
+      dimension: 'artifacts',
+      findings: [{ severity: 'blocker', title: 'MARKER-TITLE', description: 'y', file: 'z' }]
+    })
+    const report = buildReport(dir)
+    assert.equal(report.coverage.metrics.unrecognized.length, 1)
+    assert.equal(report.coverage.metrics.settleReplies, 0)
+    assert.equal(report.coverage.metrics.settlePasses, 0)
+    assert.equal(report.indicators.settle.dispositions.value, null)
+    assert.equal(report.indicators.settle.passes.value, null)
+    assert.doesNotMatch(JSON.stringify(report.indicators), /MARKER-TITLE/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — a directory that cannot be listed claims no sum and reads every figure unobserved', () => {
+  const dir = root()
+  try {
+    mkdirSync(join(dir, '.claude'), { recursive: true })
+    writeFileSync(join(dir, '.claude', 'metrics'), 'a file where the directory should be\n')
+    const report = buildReport(dir)
+    const m = report.coverage.metrics
+    assert.equal(m.total, 0)
+    assert.equal(m.unreadable.length, 1)
+    assert.match(m.unreadable[0].file, /metrics/)
+    assert.equal(m.settleReplies, 0)
+    assert.equal(m.settlePasses, 0)
+    assert.equal(report.indicators.settle.dispositions.value, null)
+    assert.ok(report.indicators.settle.dispositions.reason)
+    assert.equal(report.indicators.settle.passes.value, null)
+    assert.ok(report.indicators.settle.passes.reason)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — the text coverage line names the settle counts', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir)
+    repliesRecord(dir, [row('fixed', 'blocker')])
+    passRecord(dir)
+    const text = formatReport(buildReport(dir))
+    assert.match(text, /1 recognized, 1 settle-replies and 1 settle-pass record\(s\) of 3 file\(s\)/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — dispositions are totalled from rows by status and by severity', () => {
+  const dir = root()
+  try {
+    repliesRecord(dir, [row('fixed', 'blocker'), row('notReRaised', 'warning')], {
+      beforeHead: SHA_A,
+      head: SHA_B,
+      timestamp: '2026-12-01T10:00:00.000Z'
+    })
+    repliesRecord(dir, [row('fixed', 'blocker'), row('open', 'warning', { carried: true }), row('new', 'suggestion')], {
+      beforeHead: SHA_B,
+      head: SHA_C,
+      timestamp: '2026-12-01T12:00:00.000Z'
+    })
+
+    const d = buildReport(dir).indicators.settle.dispositions
+    assert.equal(d.source, SOURCES.SETTLE)
+    assert.equal(SOURCES.SETTLE, 'settle-metrics')
+    assert.equal(d.observedOf, 2)
+    assert.equal(d.notObserved, 0)
+    assert.equal(d.value.fixed, 2)
+    assert.equal(d.value.notReRaised, 1)
+    assert.equal(d.value.open, 1)
+    assert.equal(d.value.carried, 1)
+    assert.equal(d.value.new, 1)
+    assert.equal(d.value.repeated, 0)
+    assert.deepEqual(d.value.bySeverity.fixed, { ...SEVERITY_ZERO, blocker: 2 })
+    assert.deepEqual(d.value.bySeverity.notReRaised, { ...SEVERITY_ZERO, warning: 1 })
+    assert.deepEqual(d.value.bySeverity.open, { ...SEVERITY_ZERO, warning: 1 })
+    assert.deepEqual(d.value.bySeverity.new, { ...SEVERITY_ZERO, suggestion: 1 })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — a record whose counts disagree with its rows is summed from its rows', () => {
+  const dir = root()
+  try {
+    repliesRecord(dir, [row('fixed', 'blocker')], {
+      counts: { fixed: 9, notReRaised: 9, open: 9, new: 9, carried: 9 }
+    })
+    const d = buildReport(dir).indicators.settle.dispositions
+    assert.equal(d.value.fixed, 1)
+    assert.equal(d.value.notReRaised, 0)
+    assert.equal(d.value.open, 0)
+    assert.equal(d.value.new, 0)
+    assert.equal(d.value.carried, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — no settle-replies record reads unobserved with a reason, never zeros', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir)
+    const d = buildReport(dir).indicators.settle.dispositions
+    assert.equal(d.value, null)
+    assert.equal(d.observedOf, 0)
+    assert.equal(d.source, SOURCES.SETTLE)
+    assert.ok(d.reason)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — a reply line run twice is summed one time and the newest record is the one summed', () => {
+  const dir = root()
+  try {
+    repliesRecord(dir, [row('fixed', 'blocker')], { timestamp: '2026-12-01T10:00:00.000Z' })
+    repliesRecord(dir, [row('fixed', 'blocker')], { timestamp: '2026-12-01T10:05:00.000Z' })
+    const d = buildReport(dir).indicators.settle.dispositions
+    assert.equal(d.value.fixed, 1)
+    assert.equal(d.observedOf, 1)
+    assert.equal(d.value.repeated, 1)
+
+    const other = root()
+    try {
+      repliesRecord(other, [row('fixed', 'blocker')], { timestamp: '2026-12-01T10:00:00.000Z' })
+      repliesRecord(other, [row('open', 'warning')], { timestamp: '2026-12-01T10:05:00.000Z' })
+      const n = buildReport(other).indicators.settle.dispositions
+      assert.equal(n.value.fixed, 0, 'the older record of the pair is not summed')
+      assert.equal(n.value.open, 1)
+      assert.equal(n.value.repeated, 1)
+    } finally {
+      rmSync(other, { recursive: true, force: true })
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — a record with a null head is never a repeat, and one change at another round is not either', () => {
+  const dir = root()
+  try {
+    repliesRecord(dir, [row('fixed', 'blocker')], { beforeHead: null, head: null })
+    repliesRecord(dir, [row('fixed', 'blocker')], { beforeHead: null, head: null, timestamp: '2026-12-01T10:05:00.000Z' })
+    repliesRecord(dir, [row('fixed', 'blocker')], { change: 'z' })
+    repliesRecord(dir, [row('fixed', 'blocker')], { change: 'z', beforeHead: SHA_B, head: SHA_C })
+    const d = buildReport(dir).indicators.settle.dispositions
+    assert.equal(d.value.fixed, 4)
+    assert.equal(d.value.repeated, 0)
+    assert.equal(d.observedOf, 4)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — a pull request settled at two heads reads settled more than one time', () => {
+  const dir = root()
+  try {
+    passRecord(dir, { pr: 57, head: 'aaa1111' })
+    passRecord(dir, { pr: 57, head: 'bbb2222', timestamp: '2026-12-01T12:00:00.000Z' })
+    passRecord(dir, { pr: null, head: 'ccc3333' })
+    const p = buildReport(dir).indicators.settle.passes
+    assert.equal(p.source, SOURCES.SETTLE)
+    assert.deepEqual(p.value, { records: 3, passes: 3, withPr: 2, pullRequests: 1, settledMoreThanOnce: 1 })
+    assert.equal(p.observedOf, 3)
+    assert.equal(p.notObserved, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — one head assessed twice is one pass', () => {
+  const dir = root()
+  try {
+    passRecord(dir, { pr: 57, head: 'aaa1111' })
+    passRecord(dir, { pr: 57, head: 'aaa1111', timestamp: '2026-12-01T12:00:00.000Z' })
+    const p = buildReport(dir).indicators.settle.passes
+    assert.deepEqual(p.value, { records: 2, passes: 1, withPr: 1, pullRequests: 1, settledMoreThanOnce: 0 })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — a pass with no head is a pass of its own, and no pass with no pull request counts in a pull-request figure', () => {
+  const dir = root()
+  try {
+    passRecord(dir, { pr: 57, head: null })
+    passRecord(dir, { pr: 57, head: null, timestamp: '2026-12-01T12:00:00.000Z' })
+    passRecord(dir, { pr: null, head: null, timestamp: '2026-12-01T13:00:00.000Z' })
+    const p = buildReport(dir).indicators.settle.passes
+    assert.equal(p.value.records, 3)
+    assert.equal(p.value.passes, 3)
+    assert.equal(p.value.withPr, 2)
+    assert.equal(p.value.pullRequests, 1)
+    assert.equal(p.value.settledMoreThanOnce, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — no settle-pass record reads unobserved with a reason', () => {
+  const dir = root()
+  try {
+    repliesRecord(dir, [row('fixed', 'blocker')])
+    const p = buildReport(dir).indicators.settle.passes
+    assert.equal(p.value, null)
+    assert.equal(p.observedOf, 0)
+    assert.ok(p.reason)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — a malformed settle record is named with its reason, enters no value and counts as not observed', () => {
+  const dir = root()
+  try {
+    repliesRecord(dir, [row('fixed', 'blocker')])
+    repliesRecord(dir, 'not an array', { beforeHead: SHA_B, head: SHA_C })
+    passRecord(dir, { pr: 57, head: SHA_A })
+    passRecord(dir, { pr: '57', head: SHA_B })
+
+    const report = buildReport(dir)
+    const m = report.coverage.metrics
+    assert.equal(m.settleReplies, 2, 'an unusable record stays in its schema’s count')
+    assert.equal(m.settlePasses, 2)
+    assert.equal(m.total, metricsSum(m))
+    assert.equal(m.unusable.length, 2)
+    for (const entry of m.unusable) {
+      assert.match(entry.file, /^settle-(replies|pass)-/)
+      assert.ok(typeof entry.reason === 'string' && entry.reason.length > 0)
+    }
+    assert.deepEqual(m.unusable.map(u => u.file.replace(/-x-.*/, '')).sort(), ['settle-pass', 'settle-replies'])
+
+    const d = report.indicators.settle.dispositions
+    assert.equal(d.observedOf, 1)
+    assert.equal(d.notObserved, 1)
+    assert.equal(d.value.fixed, 1)
+    const p = report.indicators.settle.passes
+    assert.equal(p.observedOf, 1)
+    assert.equal(p.notObserved, 1)
+    assert.equal(p.value.records, 1)
+    assert.equal(p.value.withPr, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — a row with an unknown status, severity or a non-boolean carried makes the record unusable', () => {
+  const dir = root()
+  try {
+    repliesRecord(dir, [row('fixed', 'blocker'), row('mystery', 'blocker')])
+    repliesRecord(dir, [row('fixed', 'critical')], { beforeHead: SHA_B, head: SHA_C })
+    repliesRecord(dir, [row('fixed', 'blocker', { carried: 'yes' })], { change: 'q' })
+    const report = buildReport(dir)
+    assert.equal(report.coverage.metrics.unusable.length, 3)
+    const d = report.indicators.settle.dispositions
+    assert.equal(d.value, null, 'every record of the schema is unusable')
+    assert.equal(d.observedOf, 0)
+    assert.equal(d.notObserved, 3)
+    assert.ok(d.reason)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — the report never reads a settle-pass record’s verdict or score, on any surface', () => {
+  const dir = root()
+  try {
+    const build = withVerdict => {
+      reviewRecord(dir, { severity: { blocker: 1, warning: 0, suggestion: 0, other: 0 } })
+      repliesRecord(dir, [row('fixed', 'blocker')])
+      const extra = withVerdict ? {} : { verdict: undefined, score: undefined }
+      passRecord(dir, { pr: 57, head: 'aaa1111', ...extra })
+      passRecord(dir, { pr: 57, head: 'bbb2222', timestamp: '2026-12-01T12:00:00.000Z', ...extra })
+      passRecord(dir, { pr: null, head: null, timestamp: '2026-12-01T13:00:00.000Z', ...extra })
+      return surfacesOf(dir)
+    }
+    // The same file names are rewritten, so the corpus differs in nothing else.
+    const sequence = settleSeq
+    const withVerdict = build(true)
+    settleSeq = sequence
+    const without = build(false)
+
+    assert.equal(withVerdict.text, without.text, 'text')
+    assert.deepEqual(withVerdict.json, without.json, 'json')
+    assert.equal(withVerdict.doc, without.doc, 'html')
+    for (const [surface, out] of [
+      ['text', withVerdict.text],
+      ['json', JSON.stringify(withVerdict.json)],
+      ['html', withVerdict.doc]
+    ]) {
+      assert.doesNotMatch(out, /\bHUMAN\b/, `${surface} carries a verdict word`)
+    }
+    assert.doesNotMatch(JSON.stringify(withVerdict.json.indicators.settle), /verdict|score/)
+    assert.ok(withVerdict.json.indicators.settle.passes.value, 'the corpus did produce a passes figure')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — the three surfaces carry the same dispositions and passes with the same denominators', () => {
+  const dir = root()
+  try {
+    // Distinctive counts, so a surface that dropped a value cannot match by chance.
+    const rows = [
+      ...Array.from({ length: 29 }, () => row('fixed', 'blocker')),
+      ...Array.from({ length: 24 }, () => row('fixed', 'warning')),
+      ...Array.from({ length: 59 }, () => row('notReRaised', 'suggestion')),
+      ...Array.from({ length: 14 }, () => row('open', 'warning')),
+      ...Array.from({ length: 47 }, () => row('open', 'blocker', { carried: true })),
+      ...Array.from({ length: 67 }, () => row('new', 'warning'))
+    ]
+    repliesRecord(dir, rows)
+    for (let n = 1; n <= 73; n += 1) passRecord(dir, { pr: n, head: SHA_A })
+    passRecord(dir, { pr: 1, head: SHA_B, timestamp: '2026-12-01T12:00:00.000Z' })
+
+    const { text, json, doc } = surfacesOf(dir)
+    const d = json.indicators.settle.dispositions
+    const p = json.indicators.settle.passes
+    assert.deepEqual(
+      [d.value.fixed, d.value.notReRaised, d.value.open, d.value.carried, d.value.new],
+      [53, 59, 61, 47, 67]
+    )
+    assert.deepEqual(p.value, { records: 74, passes: 74, withPr: 74, pullRequests: 73, settledMoreThanOnce: 1 })
+
+    for (const [name, surface] of [['text', text], ['html', plainOf(doc)]]) {
+      const plain = stripped(unescapeHtml(surface))
+      for (const value of [53, 59, 61, 47, 67, 29, 24, 74, 73]) {
+        assert.ok(new RegExp(`(^|[^0-9])${value}([^0-9]|$)`).test(plain), `${name} carries ${value}`)
+      }
+      assert.ok(surface.includes('settle-metrics'), `${name} names its source`)
+    }
+    assert.equal(d.source, 'settle-metrics')
+    assert.equal(p.source, 'settle-metrics')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — an absent figure reads unobserved with the same reason on every surface', () => {
+  const dir = root()
+  try {
+    repliesRecord(dir, [row('fixed', 'blocker')])
+    const { text, json, doc } = surfacesOf(dir)
+    const p = json.indicators.settle.passes
+    assert.equal(p.value, null)
+    assert.ok(p.reason)
+    assert.ok(text.includes(`unobserved (${p.reason})`), 'the text words absence as unobserved with the reason')
+    assert.ok(unescapeHtml(doc).includes(p.reason), 'the HTML carries the same reason')
+    assert.match(doc, /UNOBSERVED/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('settle figures — the settle-replies and settle-pass writers are read by the schema ids the writers export', async () => {
+  const mod = await import('../../lib/settle-record.mjs')
+  assert.equal(mod.SETTLE_REPLIES_SCHEMA, SETTLE_REPLIES)
+  assert.equal(mod.SETTLE_PASS_SCHEMA, SETTLE_PASS)
+})
+
+// --- the review tallies ------------------------------------------------------
+
+const SEV = (blocker, warning, suggestion, other = 0) => ({ blocker, warning, suggestion, other })
+const VOTES = (real, notReal, uncited) => ({ real, notReal, uncited, total: real + notReal + uncited })
+
+test('tally figures — severity, dimensions and votes are summed with their own denominators, by stage', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir, {
+      stage: 'code',
+      severity: SEV(1, 2, 0),
+      dimensions: { security: { raised: 5, surviving: 1 }, unknown: { raised: 1, surviving: 0 } },
+      votes: VOTES(4, 2, 1)
+    })
+    reviewRecord(dir, {
+      stage: 'artifacts',
+      severity: SEV(0, 1, 3, 1),
+      dimensions: null,
+      votes: null
+    })
+    reviewRecord(dir, { stage: 'code' }) // written before this change: no tally at all
+
+    const fm = buildReport(dir).indicators.reviewFindings.fromMetrics
+    for (const name of ['severity', 'dimensions', 'votes']) {
+      assert.equal(fm[name].source, SOURCES.REVIEW_METRICS, `${name} source`)
+    }
+
+    assert.equal(fm.severity.observedOf, 2)
+    assert.equal(fm.severity.notObserved, 1)
+    assert.deepEqual(fm.severity.value.total, SEV(1, 3, 3, 1))
+    assert.deepEqual(fm.severity.value.byStage.code, SEV(1, 2, 0))
+    assert.deepEqual(fm.severity.value.byStage.artifacts, SEV(0, 1, 3, 1))
+    assert.deepEqual(Object.keys(fm.severity.value.byStage).sort(), ['artifacts', 'code'], 'a record with no tally opens no group')
+
+    assert.equal(fm.dimensions.observedOf, 1)
+    assert.equal(fm.dimensions.notObserved, 2)
+    assert.deepEqual(fm.dimensions.value.total.names, {
+      security: { raised: 5, surviving: 1 },
+      unknown: { raised: 1, surviving: 0 }
+    })
+    assert.deepEqual(fm.dimensions.value.total.omitted, { names: 0, raised: 0, surviving: 0 })
+    assert.deepEqual(Object.keys(fm.dimensions.value.byStage), ['code'])
+
+    assert.equal(fm.votes.observedOf, 1)
+    assert.equal(fm.votes.notObserved, 2)
+    assert.deepEqual(fm.votes.value.total, VOTES(4, 2, 1))
+    assert.deepEqual(fm.votes.value.byStage.code, VOTES(4, 2, 1))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tally figures — the gate’s and the code review’s severities are told apart, and a record with no stage has its own group', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir, { stage: 'artifacts', severity: SEV(1, 0, 0) })
+    reviewRecord(dir, { stage: 'code', severity: SEV(0, 2, 0) })
+    reviewRecord(dir, { stage: null, severity: SEV(0, 0, 4) })
+    const sev = buildReport(dir).indicators.reviewFindings.fromMetrics.severity
+    assert.deepEqual(sev.value.byStage.artifacts, SEV(1, 0, 0))
+    assert.deepEqual(sev.value.byStage.code, SEV(0, 2, 0))
+    assert.deepEqual(sev.value.byStage.unrecorded, SEV(0, 0, 4))
+    assert.deepEqual(sev.value.total, SEV(1, 2, 4))
+    assert.equal(sev.observedOf, 3)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tally figures — a gate record adds severity and not votes', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir, { stage: 'artifacts', severity: SEV(1, 0, 0), dimensions: null, votes: null })
+    reviewRecord(dir, { stage: 'code', severity: SEV(0, 2, 0), dimensions: { security: { raised: 2, surviving: 2 } }, votes: VOTES(3, 0, 0) })
+    const fm = buildReport(dir).indicators.reviewFindings.fromMetrics
+    assert.equal(fm.severity.observedOf, 2)
+    assert.equal(fm.severity.notObserved, 0)
+    assert.equal(fm.votes.observedOf, 1)
+    assert.equal(fm.votes.notObserved, 1)
+    assert.deepEqual(fm.votes.value.total, VOTES(3, 0, 0))
+    assert.equal(fm.dimensions.observedOf, 1)
+    assert.equal(fm.dimensions.notObserved, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tally figures — a corpus of pre-change records reads each tally unobserved with a reason, never zero', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir)
+    reviewRecord(dir, { stage: 'artifacts' })
+    const fm = buildReport(dir).indicators.reviewFindings.fromMetrics
+    for (const name of ['severity', 'dimensions', 'votes']) {
+      assert.equal(fm[name].value, null, `${name} is not zero`)
+      assert.equal(fm[name].observedOf, 0)
+      assert.equal(fm[name].notObserved, 2)
+      assert.ok(fm[name].reason, `${name} says why`)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tally figures — an empty corpus reads each tally unobserved', () => {
+  const dir = root()
+  try {
+    const fm = buildReport(dir).indicators.reviewFindings.fromMetrics
+    for (const name of ['severity', 'dimensions', 'votes']) {
+      assert.equal(fm[name].value, null)
+      assert.equal(fm[name].observedOf, 0)
+      assert.ok(fm[name].reason)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tally figures — a record whose tally is the wrong shape counts as not observed, never as zero', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir, { severity: SEV(2, 0, 0) })
+    reviewRecord(dir, { severity: 'lots', dimensions: [1, 2], votes: 7 })
+    const fm = buildReport(dir).indicators.reviewFindings.fromMetrics
+    assert.equal(fm.severity.observedOf, 1)
+    assert.equal(fm.severity.notObserved, 1)
+    assert.deepEqual(fm.severity.value.total, SEV(2, 0, 0))
+    assert.equal(fm.dimensions.value, null)
+    assert.equal(fm.votes.value, null)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tally figures — the dimension list is capped, most raised first, and the listed values plus omitted add up', () => {
+  const cap = REPORT_CAPS.maxDimensionsListed
+  assert.ok(Number.isInteger(cap) && cap > 0, 'REPORT_CAPS.maxDimensionsListed is a published positive integer')
+  const dir = root()
+  try {
+    const count = cap + 2
+    const names = Array.from({ length: count }, (_, n) => `dim-${String(n).padStart(2, '0')}`)
+    const dimensions = {}
+    names.forEach((name, n) => {
+      dimensions[name] = { raised: n + 1, surviving: n % 2 }
+    })
+    reviewRecord(dir, { stage: 'code', severity: SEV(0, 0, 0), dimensions })
+    const totalRaised = names.reduce((sum, _, n) => sum + n + 1, 0)
+    const totalSurviving = names.reduce((sum, _, n) => sum + (n % 2), 0)
+
+    const { text, json, doc } = surfacesOf(dir)
+    const d = json.indicators.reviewFindings.fromMetrics.dimensions
+    const check = group => {
+      const listed = Object.keys(group.names)
+      assert.equal(listed.length, cap, 'exactly the cap’s number of names')
+      assert.deepEqual(listed, names.slice(2).reverse(), 'most raised first')
+      assert.equal(group.omitted.names, 2)
+      assert.equal(group.omitted.raised, 1 + 2)
+      assert.equal(listed.reduce((s, k) => s + group.names[k].raised, 0) + group.omitted.raised, totalRaised)
+      assert.equal(
+        listed.reduce((s, k) => s + group.names[k].surviving, 0) + group.omitted.surviving,
+        totalSurviving
+      )
+    }
+    check(d.value.total)
+    check(d.value.byStage.code)
+
+    for (const [surfaceName, surface] of [['text', text], ['html', plainOf(doc)]]) {
+      const shown = new Set(surface.match(/dim-\d\d/g) || [])
+      assert.equal(shown.size, cap, `${surfaceName} lists the cap’s number of names`)
+      for (const name of names.slice(2)) assert.ok(shown.has(name), `${surfaceName} lists ${name}`)
+      assert.ok(!shown.has('dim-00') && !shown.has('dim-01'), `${surfaceName} leaves the two lowest off`)
+      assert.match(surface, /omitted/i, `${surfaceName} says names were omitted`)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tally figures — a name that is not a lens shape is re-checked, and constructor is an ordinary name', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir, {
+      severity: SEV(0, 0, 0),
+      dimensions: {
+        constructor: { raised: 1, surviving: 1 },
+        'Bad Name; rm -rf': { raised: 2, surviving: 0 },
+        ['a'.repeat(65)]: { raised: 3, surviving: 1 },
+        security: { raised: 4, surviving: 0 }
+      }
+    })
+    const report = buildReport(dir)
+    const total = report.indicators.reviewFindings.fromMetrics.dimensions.value.total
+    assert.deepEqual(total.names.constructor, { raised: 1, surviving: 1 })
+    assert.deepEqual(total.names.other, { raised: 5, surviving: 1 })
+    assert.deepEqual(total.names.security, { raised: 4, surviving: 0 })
+    assert.equal(Object.keys(total.names).length, 3)
+    const everything = formatReport(report) + JSON.stringify(report) + renderReportHtml(report)
+    assert.doesNotMatch(everything, /rm -rf/)
+    assert.doesNotMatch(everything, /a{65}/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tally figures — the three surfaces carry the same severity, dimension and vote values and denominators', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir, {
+      stage: 'code',
+      severity: SEV(113, 127, 131, 137),
+      dimensions: { security: { raised: 229, surviving: 233 } },
+      votes: { real: 239, notReal: 241, uncited: 251, total: 731 }
+    })
+    // `other` 1 here, so every total (114, 128, 132, 138) differs from its code-stage part.
+    reviewRecord(dir, { stage: 'artifacts', severity: SEV(1, 1, 1, 1) })
+    reviewRecord(dir, { stage: 'code' })
+
+    const { text, json, doc } = surfacesOf(dir)
+    const fm = json.indicators.reviewFindings.fromMetrics
+    assert.equal(fm.severity.observedOf, 2)
+    assert.equal(fm.votes.observedOf, 1)
+    assert.equal(fm.votes.notObserved, 2)
+
+    for (const [name, surface] of [['text', text], ['html', plainOf(doc)]]) {
+      for (const value of [114, 128, 132, 138, 113, 127, 131, 137, 229, 233, 239, 241, 251, 731]) {
+        assert.ok(new RegExp(`(^|[^0-9])${value}([^0-9]|$)`).test(surface), `${name} carries ${value}`)
+      }
+      assert.ok(/security/.test(surface), `${name} names the dimension`)
+      assert.ok(/artifacts/.test(surface) && /code/.test(surface), `${name} splits by stage`)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tally figures — an absent tally reads unobserved with the same reason on every surface', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir)
+    const { text, json, doc } = surfacesOf(dir)
+    const fm = json.indicators.reviewFindings.fromMetrics
+    for (const name of ['severity', 'dimensions', 'votes']) {
+      assert.equal(fm[name].value, null)
+      assert.ok(text.includes(`unobserved (${fm[name].reason})`), `text ${name}`)
+      assert.ok(unescapeHtml(doc).includes(fm[name].reason), `html ${name}`)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tally figures — the new tallies never reach the older four counts or the receipt series', () => {
+  const dir = root()
+  try {
+    reviewRecord(dir, { counts: { raised: 10, dismissed: 6, droppedByQuality: 1, surviving: 3 }, severity: SEV(1, 1, 1) })
+    trajectory(dir, 'run-a', [{ type: 'run-start' }, { ...RECEIPT, reviewRaised: 8, reviewSurviving: 2 }])
+    const rf = buildReport(dir).indicators.reviewFindings
+    assert.deepEqual(rf.fromMetrics.counts, { raised: 10, dismissed: 6, droppedByQuality: 1, surviving: 3 })
+    assert.equal(rf.fromReceipts.counts.raised, 8)
+    assert.equal(rf.fromReceipts.severity, undefined, 'a receipt figure carries no tally')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
