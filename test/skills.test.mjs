@@ -421,10 +421,13 @@ test('the spec skill states how ship treats the red wave, including the check it
     /own inter-wave check is skipped, by design/i,
     'the skipped check is the one surprising thing about the red wave'
   )
+  // Bounded pin rule: now pins ship/red-proof "The spec skill SHALL say what the
+  // proof observes and what it cannot". The proof names a file that already
+  // passes; what it cannot see is a passing test inside a failing file.
   assert.match(
     text,
-    /cannot tell a genuinely failing suite from one that already passed/i,
-    'and what that skip costs, since nothing downstream will say it'
+    /a passing test inside a failing file is not named/i,
+    'and what the proof cannot see, since nothing downstream will say it'
   )
   assert.match(
     text,
@@ -444,9 +447,12 @@ test('the spec skill states how ship treats the red wave, including the check it
   assert.ok(handoff !== -1, 'the handoff section must still exist for the report to live in')
   const closing = text.slice(handoff)
   assert.match(closing, /task shape/i, 'the handoff must report the shape it chose')
+  // Bounded pin rule: now pins ship/red-proof "The spec skill SHALL say what the
+  // proof observes and what it cannot", scenario "the hand-off still asks the reviewer".
+  assert.match(closing, /skip that wave's own check/i, 'the handoff still says the red wave is not checked')
   assert.match(
     closing,
-    /skip that wave's check/i,
+    /confirm the leading tests actually fail/i,
     'and hand the reviewer the one question the run cannot answer for them'
   )
 
@@ -4691,4 +4697,161 @@ test('test gate docs: docs/13 names the banners and the file list, and no doc sp
       assert.ok(!text.includes(digits), `${label} must not spell the value of ${key}`)
     }
   }
+})
+
+test('test signal docs: docs/15 names the test signal section, flags and bounds and spells no value; docs/07 names the flags', async () => {
+  const { LIMITS } = await import('../lib/limits.mjs')
+  const merge = readFileSync(join(ROOT, 'docs', '15-merge-confidence.md'), 'utf8')
+  const start = merge.indexOf('## What the test signal reads')
+  assert.ok(start !== -1, 'docs/15 has a "What the test signal reads" section')
+  const rest = merge.slice(start + 3)
+  const next = rest.indexOf('\n## ')
+  const section = merge.slice(start, next === -1 ? undefined : start + 3 + next)
+  const tokens = [
+    'diff.tests', 'test-lines-removed', 'skip-markers-unread',
+    'maxTestPatchBytes', 'maxRemovedTestLinesListed', 'removedTestLineChars',
+    'interlock limits', 'fixtures', '__snapshots__', 'SUITE WEAKENED'
+  ]
+  for (const token of tokens) assert.ok(section.includes(token), `docs/15 "What the test signal reads" lacks: ${token}`)
+  for (const key of ['maxTestPatchBytes', 'maxRemovedTestLinesListed', 'removedTestLineChars']) {
+    const value = LIMITS[key]
+    assert.ok(Number.isInteger(value) && value > 0, `LIMITS.${key} exists`)
+    const spellings = new Set([String(value), value.toLocaleString('en-US')])
+    for (const spelling of spellings) {
+      const escaped = spelling.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      assert.ok(!new RegExp(`(?<!\\d)${escaped}(?!\\d)`).test(section), `docs/15 section must not spell the value of ${key}`)
+    }
+  }
+  const cli = readFileSync(join(ROOT, 'docs', '07-cli-and-configuration.md'), 'utf8')
+  for (const token of ['diff.tests', 'test-lines-removed', 'skip-markers-unread']) {
+    assert.ok(cli.includes(token), `docs/07 lacks: ${token}`)
+  }
+})
+
+test('red proof skill: the spec skill, docs and test profile carry the red-proof tokens and not the bound', async () => {
+  const { LIMITS } = await import('../lib/limits.mjs')
+  const read = rel => readFileSync(join(ROOT, rel), 'utf8')
+  const spec = read('skills/spec/SKILL.md')
+  const docs10 = read('docs/10-agentic-workflow-ship-and-spec.md')
+  const docs06 = read('docs/06-why-it-works.md')
+  const profile = read('shared/TEST-PROFILE.md')
+  const start = spec.indexOf('Where the tests go')
+  assert.ok(start !== -1, 'skills/spec/SKILL.md has a "Where the tests go" text')
+  const tests = spec.slice(start, spec.indexOf('\n## ', start) === -1 ? undefined : spec.indexOf('\n## ', start))
+  for (const token of ['own inter-wave check is skipped, by design', 'proves', 'LEADING TESTS ALREADY PASS', 'passing test inside a failing file']) {
+    assert.ok(tests.includes(token), `spec skill "Where the tests go" lacks: ${token}`)
+  }
+  const h = spec.indexOf('## 6. Hand off to the human')
+  assert.ok(h !== -1, 'spec skill has a section 6')
+  const handoff = spec.slice(h)
+  for (const token of ['confirm', '(guard)', 'LEADING TESTS ALREADY PASS']) {
+    assert.ok(handoff.includes(token), `spec skill section 6 lacks: ${token}`)
+  }
+  for (const token of ['LEADING TESTS ALREADY PASS', 'red-proof']) assert.ok(docs10.includes(token), `docs/10 lacks: ${token}`)
+  assert.ok(docs06.includes('red-proof'), 'docs/06 lacks: red-proof')
+  for (const token of ['<file>', 'exact text']) assert.ok(profile.includes(token), `shared/TEST-PROFILE.md lacks: ${token}`)
+  const value = LIMITS.maxRedProofFiles
+  assert.ok(value !== undefined, 'LIMITS.maxRedProofFiles exists')
+  const bound = new RegExp(`(?<!\\d)${value}(?!\\d)`)
+  assert.ok(!bound.test(spec), 'skills/spec/SKILL.md must not spell the value of maxRedProofFiles')
+  assert.ok(!bound.test(docs10), 'docs/10 must not spell the value of maxRedProofFiles')
+})
+
+// ---- record-what-each-gate-caught 1.6: the settle skill's recording flags, and the review skills' tally prose ----
+//
+// Spec `review/settle-loop` and `review/metrics-emission`. Every test below is named `settle recording
+// flags —` and fails until task 2.3 edits the skills. Each line is selected explicitly by its own
+// shape, never by one filter for "every replies line", and every assertion is on a token.
+
+const RECORDING = '--metrics <change>'
+const settleRecordingLines = () => fencedLines(join(SKILLS_DIR, 'settle', 'SKILL.md'))
+const settleRecordingParagraphs = () => skillText('settle').split(/\n\s*\n/)
+const RESULT_TOKEN = '--result .claude/ship/settle/remediate-r<r>.json'
+
+test('settle recording flags — the verdict line carries --metrics <change> and --pr', () => {
+  const verdict = settleRecordingLines().filter(l => l.startsWith('interlock merge-confidence <change> --base') && l.includes('--json'))
+  assert.equal(verdict.length, 1, `exactly one fenced verdict line: ${verdict.length}`)
+  assert.ok(verdict[0].includes(RECORDING), verdict[0])
+  assert.ok(verdict[0].includes('--pr'), verdict[0])
+})
+
+test('settle recording flags — the three replies lines carry --metrics <change> where design D23 puts it', () => {
+  const lines = settleRecordingLines()
+  const github = lines.filter(l => l.startsWith('interlock settle replies') && l.includes('--after .claude/ship/settle/review-r<r>.json'))
+  assert.equal(github.length, 1, 'one GitHub reply line with the round\'s own review as --after')
+  assert.ok(github[0].includes(RECORDING), github[0])
+  assert.ok(github[0].indexOf(RECORDING) > github[0].indexOf(RESULT_TOKEN), `--metrics comes after --result: ${github[0]}`)
+
+  const gitlab = lines.filter(l => l.startsWith('glab mr note') && l.includes('$(interlock settle replies'))
+  assert.equal(gitlab.length, 1, 'one GitLab reply line')
+  assert.ok(gitlab[0].includes(RECORDING), gitlab[0])
+  assert.ok(gitlab[0].indexOf(RECORDING) > gitlab[0].indexOf(RESULT_TOKEN), `--metrics comes after --result: ${gitlab[0]}`)
+
+  const prev = '.claude/ship/settle/review-r<r-1>.json'
+  const kept = lines.filter(l => l.startsWith('interlock settle replies') && l.includes(`--before ${prev}`) && l.includes(`--after ${prev}`) && !l.includes('--result'))
+  assert.equal(kept.length, 1, 'one round-that-kept-nothing line, with the earlier record on both sides')
+  assert.ok(kept[0].includes(RECORDING), kept[0])
+  assert.ok(kept[0].indexOf(RECORDING) > kept[0].indexOf('--head <sha>'), `--metrics comes after --head: ${kept[0]}`)
+})
+
+test('settle recording flags — the label-names line and both markdown lines carry neither flag', () => {
+  const lines = settleRecordingLines()
+  const labelNames = lines.filter(l => l.startsWith('interlock merge-confidence --label-names --json'))
+  assert.equal(labelNames.length, 1)
+  const markdown = lines.filter(l => l.startsWith('interlock merge-confidence') && l.includes('--markdown'))
+  assert.equal(markdown.length, 2, 'the §6c line and the §9c line')
+  for (const line of [...labelNames, ...markdown]) {
+    assert.ok(!line.includes('--metrics'), line)
+    assert.ok(!/\s--pr\b/.test(line), line)
+  }
+})
+
+test('settle recording flags — a paragraph says the flags are passed only when a change resolved', () => {
+  const paragraph = settleRecordingParagraphs().find(p => p.includes(RECORDING) && p.includes('only when') && p.includes('resolved'))
+  assert.ok(paragraph, 'no paragraph carries --metrics <change>, "only when" and "resolved" together')
+  assert.ok(paragraph.includes('--pr'), 'the same paragraph says --pr goes only beside --metrics')
+})
+
+test('settle recording flags — the older-CLI branch sits before the ROUND FAILED instruction of §5c and the failed-command sentence of §6b', () => {
+  const text = skillText('settle')
+  const fiveC = sectionOfSkill(text, /^### 5c\./m)
+  const roundFailed = fiveC.indexOf('When `interlock settle replies` exits non-zero')
+  assert.ok(roundFailed !== -1, '§5c has the ROUND FAILED instruction for `interlock settle replies`')
+  for (const token of ['unknown flag --metrics', 'SETTLE RECORD UNAVAILABLE:']) {
+    const at = fiveC.indexOf(token)
+    assert.ok(at !== -1 && at < roundFailed, `§5c carries ${token} before the ROUND FAILED instruction`)
+  }
+  const unavailable = settleRecordingParagraphs().filter(p => p.includes('SETTLE RECORD UNAVAILABLE:'))
+  assert.ok(unavailable.some(p => p.includes('empty note')), 'the paragraph beside the reply lines says the GitLab line may have posted an empty note')
+
+  const sixB = sectionOfSkill(text, /^### 6b\./m)
+  const failedCommand = sixB.indexOf('Exit 1 with nothing on standard output is a failed command')
+  assert.ok(failedCommand !== -1, '§6b has the failed-command sentence')
+  for (const token of ['unknown flag --metrics', 'SETTLE RECORD UNAVAILABLE:']) {
+    const at = sixB.indexOf(token)
+    assert.ok(at !== -1 && at < failedCommand, `§6b carries ${token} before the failed-command sentence`)
+  }
+})
+
+test('settle recording flags — a paragraph beside §5c and one beside §6b relay a record that was not written, verbatim', () => {
+  const text = skillText('settle')
+  for (const [name, heading] of [['§5c', /^### 5c\./m], ['§6b', /^### 6b\./m]]) {
+    const section = sectionOfSkill(text, heading)
+    const relay = section
+      .split(/\n\s*\n/)
+      .find(p => ['not recorded:', 'state home not resolved', 'verbatim', '/sandbox', 'main working tree'].every(t => p.includes(t)))
+    assert.ok(relay, `${name} has no paragraph carrying not recorded:, state home not resolved, verbatim, /sandbox and main working tree`)
+  }
+})
+
+test('settle recording flags — review-code names the severity, dimension and votes tallies beside --metrics <change>', () => {
+  const paragraph = skillText('review-code').split(/\n\s*\n/).find(p => p.includes(RECORDING) && ['severity', 'dimension', 'votes'].every(t => p.includes(t)))
+  assert.ok(paragraph, 'no review-code paragraph names --metrics <change> with severity, dimension and votes')
+})
+
+test('settle recording flags — review-artifacts names severity, and null for dimensions and votes, beside --metrics <change>', () => {
+  const paragraph = skillText('review-artifacts')
+    .split(/\n\s*\n/)
+    .find(p => p.includes(RECORDING) && ['severity', 'null', 'dimensions', 'votes'].every(t => p.includes(t)))
+  assert.ok(paragraph, 'no review-artifacts paragraph names --metrics <change> with severity, null, dimensions and votes')
 })

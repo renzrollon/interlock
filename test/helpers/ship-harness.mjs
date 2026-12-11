@@ -39,7 +39,7 @@ import { fileURLToPath } from 'node:url'
 import { findingId } from '../../lib/findings.mjs'
 import { INTERLOCK_BIN, runCli as hostRunCli } from '../../lib/host.mjs'
 import { VERIFY_TIMINGS_PATH } from '../../lib/run.mjs'
-import { writeMeasured } from '../fixtures/hosts/ship-answers.mjs'
+import { redProofAnswer, writeMeasured } from '../fixtures/hosts/ship-answers.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SHIP = join(ROOT, 'workflows', 'ship.js')
@@ -550,6 +550,9 @@ export function defaultResponses() {
     'plan-waves': { ok: true, taskCount: 1 },
     '1.1': { id: '1.1', ok: true, handoff: handoffFor('1.1'), filesChanged: ['lib/a.mjs'] },
     verify: measuredVerify({ results: [{ kind: 'unit', exitCode: 0, total: 1, passed: 1, failed: 0 }] }),
+    // The red proof of a test-first run's failing-test wave: every file it runs
+    // reads red, with the measured line `verify exec` would have written.
+    'red-proof-': (label, n, ctx) => redProofAnswer(ctx.briefing, ctx.root),
     // Two findings raised, one refuted by both skeptics with a citation in the
     // diff, one warning surviving — computed by the CLI from these files, not
     // asserted by the agent. The review is a fan-out: each `review-<dimension>`

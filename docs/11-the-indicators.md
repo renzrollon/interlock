@@ -21,6 +21,7 @@ Interlock writes three corpora and, until this command, read none of them.
 |---|---|---|
 | `.claude/learning/outcomes.jsonl` | `interlock outcomes append` | one line per planning→ship attempt, partitioned into what the run **observed** and what an agent **reported** |
 | `.claude/ship/runs/*.jsonl` | `interlock wave-state`, `verify`, `run-log append` | one trajectory per run: wave actions, command exits, agent spawns, and a closing receipt |
+| `.claude/metrics/settle-replies-*.json`, `settle-pass-*.json` | `interlock settle replies --metrics`, `interlock merge-confidence --metrics` | what each settle round did with its findings, and which head was assessed; read by [the settle figures](#settle--source-settle-metrics) |
 | `.claude/metrics/review-*.json` | `interlock review --metrics`, `interlock gate --metrics` and a ship run's review step | one review's four counts — raised, dismissed, dropped by quality, surviving — and what ran: its `stage`, `depth`, `reviewer` and `lenses` ([below](#what-a-review-record-says-ran)) |
 
 A halted run also leaves a **resume card** at
@@ -78,6 +79,28 @@ recorded as `null`; it never moves `passed`, the output or the exit code.
 line without the flag, and `none` beside a name, an empty element or a name of
 another shape records `null`. The schema id stays `interlock.review-metrics/1`:
 the fields are additive, so an older reader still recognizes the record.
+
+### What a review record says it caught
+
+Three more fields say what the gate caught. Each is counts and fixed names, never
+finding text, and each is `null` for a writer that was not handed it.
+
+| field | shape | who sets it |
+|---|---|---|
+| `severity` | `{blocker, warning, suggestion, other}` | the surviving findings by their canonical severity; `review --metrics`, a ship run's review step and `gate --metrics`. The four sum to the record's `surviving` |
+| `dimensions` | `{<name>: {raised, surviving}}` | `review --metrics` and a ship run's review step; `null` from `gate`, which keeps no per-dimension raised count |
+| `votes` | `{real, notReal, uncited, total}` | summed over the surviving and dismissed findings; `null` from `gate`, which has no skeptics |
+
+The `raised` values of `dimensions` sum to the record's `raised`, a finding a
+`REVIEW.md` exclusion dropped included, and the `surviving` values to its
+`surviving`. A carried finding is in none of the three. Severity `other` is a
+severity the CLI does not recognize, such as `critical`; the gate counts a
+finding it refused to interpret there, and an artifact blocker refused for a
+missing citation under `blocker`. A dimension is written under its own name only
+when it is lens-shaped (lowercase letters, digits and hyphens) and at most 64
+characters. Dimension `other` is any name of another shape, and dimension
+`unknown` is a finding that named none. The schema id stays
+`interlock.review-metrics/1`: the fields are additive.
 
 ## Where they live
 
@@ -204,7 +227,26 @@ It is never `0`.
 
 How many trajectories exist, how many carry a `run-start`, a terminal event, and
 a **receipt**; how many outcome records exist by mode; how many metrics files
-were recognized.
+were recognized. A metrics file is recognized by its declared `schema`, never by
+its name: the review-metrics schema, `interlock.settle-replies/1` and
+`interlock.settle-pass/1` are each counted apart (`coverage.metrics.recognized`,
+`settleReplies`, `settlePasses`). When the directory can be listed,
+`coverage.metrics.total` is the sum of those three, the unrecognized, the
+unreadable and the filtered-out counts; when it cannot, `total` is 0 and one
+unreadable entry names the directory, and no sum is claimed. The text line reads
+`review metrics N recognized, R settle-replies and P settle-pass record(s) of M
+file(s)`. A schema-less findings file (`review-artifacts-<change>-<stamp>.json`)
+stays unrecognized: it carries finding text, which the reader leaves out on
+purpose.
+
+A recognized settle record the figures cannot use stays in its schema's count and
+is named with its reason in `coverage.metrics.unusable` (`[{file, reason}]`, for
+example `dispositions is not an array`). It enters no figure's value and counts in
+that figure's `notObserved`. A settle-replies record is usable when `dispositions`
+is an array and every row has a known `status`, a boolean `carried`, a `severity`
+in `{blocker, warning, suggestion, other}` and a string `dimension`; a
+settle-pass record is usable when its `pr` is `null` or a positive integer. The
+report trusts rows and never a record's `counts`.
 
 Runs with no terminal event are split in two, each over the scanned runs.
 **Interrupted** runs are named by an interrupted-run note: the `SessionEnd`
@@ -346,6 +388,65 @@ Interlock's own eval layers and the rules for growing the suite live.
   nothing wrote.
 
 The two are never summed: different writers, different runs.
+
+### review tallies — source: review-metrics
+
+Three figures, `reviewFindings.fromMetrics.severity`, `.dimensions` and `.votes`,
+total the [tallies a review record carries](#what-a-review-record-says-it-caught).
+Each is `{total, byStage}`, keyed by the record's stage (`artifacts`, `code`, or
+`unrecorded`), so what the artifact gate caught is never read as what a code
+review caught. Each declares `review-metrics` as its `source`.
+
+- **Denominator.** `observedOf` is the number of recognized review records that
+  carry the tally; `notObserved` is the number that carry none (`null`, absent or
+  another shape). A corpus written before the tallies existed reads **unobserved**
+  with a reason, never zero. A gate record carries `severity` and no `votes`, so
+  the votes figure is summed from fewer records than the severity figure.
+- **Severity** is `{blocker, warning, suggestion, other}`: `other` is a value
+  outside the vocabulary.
+- **Dimensions** is `{names: {<name>: {raised, surviving}}, omitted: {names,
+  raised, surviving}}`. A name is re-checked by the writer's rules when read:
+  `unknown` is a finding that named no dimension, `other` is a name of another
+  shape or longer than 64 characters. `names` lists the most raised first, ties by
+  name, and at most the `report dimension names listed (max)` row of
+  `interlock limits`; the names left off are summed into `omitted`, so the listed
+  values plus `omitted` equal the totals. Text, JSON and HTML apply the same cap.
+- **Votes** is `{real, notReal, uncited, total}`.
+
+No share, rate or ratio is computed from these figures. Dispositions are split by
+severity and never by dimension: a per-dimension split is a precision figure, and
+that is left to a later change.
+
+### settle — source: settle-metrics
+
+Two figures, `indicators.settle.dispositions` and `indicators.settle.passes`,
+read the records `interlock settle replies --metrics` and `interlock
+merge-confidence --metrics` write. They declare `settle-metrics` as their
+`source` and are never summed with a review tally or a receipt figure.
+
+- **Dispositions** are `{fixed, notReRaised, open, new, carried, repeated,
+  bySeverity}`: the rows of the usable settle-replies records, by status and, in
+  each status, by severity. `carried` counts the `open` rows that were carried.
+  `observedOf` is the usable records summed and `notObserved` the unusable ones.
+- **The repeat rule.** Among usable records of one change with the same commit-sha
+  `beforeHead` and `head`, only the newest by `timestamp` is summed, and the
+  others are counted in `repeated`: a reply line run twice is one round. A record
+  with a null or non-sha head is never treated as a repeat.
+- **Passes** are `{records, passes, withPr, pullRequests, settledMoreThanOnce}`.
+  A pass is one assessment of one head: `passes` counts distinct (change, pull
+  request, head) keys among usable records, and a record with no head is a pass of
+  its own, so `records` minus `passes` is the number of repeat assessments.
+  `withPr` counts the passes that name a pull request, `pullRequests` the distinct
+  pull requests named, and `settledMoreThanOnce` those with passes at more than
+  one head. A pass with no pull request counts in no pull-request figure.
+- **A settle-pass record's verdict and score are never read.** The report reads
+  only its change, timestamp, pull request and head, the head only to count one
+  assessment of one head one time. A corpus whose pass records carry a verdict
+  reads the same, on every surface, as the same corpus without it: a figure that
+  restated the verdict would be one comparison from a gate.
+
+An absent figure reads unobserved with its reason: no record of the schema was
+read, or none was usable.
 
 ### gate exits non-zero — source: trajectory
 

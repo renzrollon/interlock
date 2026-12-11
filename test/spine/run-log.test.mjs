@@ -2020,3 +2020,84 @@ test('a receipt with no recorded version reads as unknown, not as a version', ()
   assert.equal(record.cliVersion ?? null, null)
   assert.equal(record.pluginVersion ?? null, null)
 })
+
+// --- the red-proof event (spec: ship-run, red-proof event) ---------------------
+
+const PROOF_EVENT = {
+  type: 'red-proof',
+  wave: 1,
+  counts: { red: 1, passes: 1, notShown: 0, couldNotRun: 0, unproven: 0 },
+  leftOut: { bound: 1, outsideCwd: 0, notInTree: 0 },
+  files: [
+    { path: 'test/a.test.mjs', outcome: 'red' },
+    { path: 'test/b.test.mjs', outcome: 'passes' }
+  ],
+  skipped: null
+}
+
+test('red-proof event: the type and the wave-action source are published', () => {
+  assert.ok(RUN_LOG_TYPES.includes('red-proof'))
+  assert.ok(runLogModule.WAVE_SOURCES.includes('record-red-proof'))
+})
+
+test('red-proof event: a wave-action with the proof source and action records both', () => {
+  appendRunLogEvent(tmp, {
+    runId: RUN_ID,
+    type: 'wave-action',
+    action: 'red-proof',
+    source: 'record-red-proof',
+    wave: '1'
+  })
+  const [rec] = lines(runLogPath(tmp, RUN_ID)).map(l => JSON.parse(l))
+  assert.equal(rec.action, 'red-proof')
+  assert.equal(rec.source, 'record-red-proof')
+})
+
+test('red-proof event: the fields of the design are copied by name', () => {
+  const r = appendRunLogEvent(tmp, { runId: RUN_ID, ...PROOF_EVENT })
+  assert.equal(r.written, true, r.reason)
+  const rec = JSON.parse(lines(r.path)[0])
+  assert.equal(rec.type, 'red-proof')
+  assert.equal(String(rec.wave), '1')
+  assert.deepEqual(rec.counts, PROOF_EVENT.counts)
+  assert.deepEqual(rec.leftOut, PROOF_EVENT.leftOut)
+  assert.deepEqual(rec.files, PROOF_EVENT.files)
+  assert.equal(rec.skipped, null)
+})
+
+test('red-proof event: a skipped proof records its cause and no files', () => {
+  const r = appendRunLogEvent(tmp, {
+    runId: RUN_ID,
+    type: 'red-proof',
+    wave: 1,
+    files: [],
+    skipped: 'the test profile has no single-file form'
+  })
+  assert.equal(r.written, true, r.reason)
+  const rec = JSON.parse(lines(r.path)[0])
+  assert.match(rec.skipped, /single-file/)
+  assert.deepEqual(rec.files, [])
+})
+
+test('red-proof event: a fat input writes no test name and no transcript', () => {
+  const r = appendRunLogEvent(tmp, {
+    runId: RUN_ID,
+    ...PROOF_EVENT,
+    names: ['SECRET-NAME'],
+    transcript: 'SECRET-TRANSCRIPT',
+    files: [{ path: 'test/a.test.mjs', outcome: 'red', names: ['SECRET-FILE-NAME'], output: 'SECRET-OUTPUT' }]
+  })
+  assert.equal(r.written, true, r.reason)
+  const raw = readFileSync(r.path, 'utf8')
+  for (const secret of ['SECRET-NAME', 'SECRET-TRANSCRIPT', 'SECRET-FILE-NAME', 'SECRET-OUTPUT']) {
+    assert.doesNotMatch(raw, new RegExp(secret), `${secret} reached the trajectory`)
+  }
+  assert.deepEqual(JSON.parse(lines(r.path)[0]).files, [{ path: 'test/a.test.mjs', outcome: 'red' }])
+})
+
+test('red-proof event: the schema id is unchanged', () => {
+  const r = appendRunLogEvent(tmp, { runId: RUN_ID, ...PROOF_EVENT })
+  assert.equal(r.written, true, r.reason)
+  assert.equal(JSON.parse(lines(r.path)[0]).schema, 'interlock.ship-run/1')
+  assert.equal(RUN_LOG_SCHEMA, 'interlock.ship-run/1')
+})

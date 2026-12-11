@@ -130,7 +130,7 @@ import {
   readReviewPolicy,
   formatReviewPolicy
 } from '../lib/review-core.mjs'
-import { writeReviewMetrics, recordFieldsOf } from '../lib/metrics.mjs'
+import { writeReviewMetrics, recordFieldsOf, gateSeverity } from '../lib/metrics.mjs'
 import { snapshotForGate } from '../lib/artifact-snapshot.mjs'
 import {
   planVerification,
@@ -201,6 +201,7 @@ import { runLogFollow } from '../lib/run-follow-cli.mjs'
 import { runLogCriteria } from '../lib/run-criteria-cli.mjs'
 import { openspecCommand } from '../lib/openspec-cli.mjs'
 import { SETTLE_HELP, settleCommand } from '../lib/settle-cli.mjs'
+import { recordSettlePass, settlePassFlags } from '../lib/settle-record.mjs'
 import { domainContextCommand, reviewCommand } from '../lib/review-cli.mjs'
 import { firstUnknownFlag, helpFor } from '../lib/cli-flags.mjs'
 import { INDEX, helpCommand, unknownCommand } from '../lib/help-cli.mjs'
@@ -281,6 +282,7 @@ Usage:
                   [--run <f>]
                   [--base <ref>] [--require-merge]
                   [--markdown]
+                  [--metrics <change> [--pr <n>]]
   interlock pipeline --github <file|->      Turn a platform's own check output
                   [--required <name>]...    into the pipeline input "merge-
                   [--exclude <name>]...     confidence --pipeline" reads. Offline:
@@ -785,6 +787,8 @@ pipeline:
   glab's documentation; see docs/15-merge-confidence.md.
 
 merge-confidence:
+  --metrics <change>     Record the pass for the report; <change> must be the one
+                         assessed. Not with --markdown. --pr <n> names the PR.
   [change]               The change under assessment (or --change <name>); with
                          none named, the single active change. Its artifacts,
                          decision ledger, delta-spec scenario count and
@@ -2592,19 +2596,19 @@ function readAtRef(root, ref, path, { maxBytes } = {}) {
   return { text: git(['show', `${ref}:${path}`]) }
 }
 
-/** Run git in `root` (`input` on stdin); stdout on success, an Error carrying git's own words on failure. */
-function gitText(root, args, { input, encoding = 'utf8' } = {}) {
+/** Run git in `root` (`input` on stdin); stdout on success, an Error carrying git's own words (and its `code`) on failure. */
+function gitText(root, args, { input, encoding = 'utf8', maxBuffer = 256 * 1024 * 1024 } = {}) {
   try {
     return execFileSync('git', args, {
       cwd: root,
       encoding,
       input,
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-      maxBuffer: 256 * 1024 * 1024
+      maxBuffer
     })
   } catch (err) {
     const detail = (err.stderr && String(err.stderr).trim()) || err.message
-    throw new Error(detail)
+    throw Object.assign(new Error(detail), { code: err.code })
   }
 }
 
@@ -3349,6 +3353,7 @@ async function main() {
             droppedByQuality: result.droppedByQuality,
             surviving
           },
+          severity: gateSeverity(result),
           ...recordFieldsOf(flags, warn, root)
         })
         if (!metrics.written) warn(`metrics not written: ${metrics.reason}`)
@@ -3477,6 +3482,9 @@ async function main() {
       // Two output forms and one stdout: asking for both is a usage error.
       const markdown = flags.markdown === true
       if (markdown && json) die('--markdown and --json cannot be given together: one prints the description block, the other the assessment')
+      const pass = settlePassFlags(flags)
+      if (pass.error) die(pass.error)
+      for (const w of pass.warnings) warn(w)
       // How to recognise the labels, and nothing else. It is asked for when an
       // assessment stopped: a pull request may still carry the labels of an
       // earlier one, and there is no verdict to read their names from. So it
@@ -3622,6 +3630,9 @@ async function main() {
           { change: input.change ? input.change.name : null, ...result, head: assessedHead, base: assessedBase },
           formatMergeConfidence(result)
         )
+      }
+      if (flags.metrics !== undefined && !markdown) {
+        recordSettlePass(corpusHome(root, flags), { ...result, change: pass.change, name, pr: pass.pr, head: headSha, base: assessedBase }, warn)
       }
       // HUMAN exits 0: a change that needs a reviewer is not a failed command.
       const failed = flags['require-merge'] === true ? result.verdict !== 'MERGE' : result.verdict === 'BLOCK'
@@ -3990,7 +4001,7 @@ async function main() {
       break
 
     case 'settle':
-      settleCommand(cliIo, root, positional, flags, json)
+      settleCommand({ ...cliIo, warn, home: () => corpusHome(root, flags) }, root, positional, flags, json)
       break
 
     case 'openspec':
@@ -4548,6 +4559,10 @@ async function main() {
         }
       }
 
+      if (sub === 'judge' && !['inter-wave', 'final', 'red-proof'].includes(flags.context ?? 'final')) {
+        die(`--context must be inter-wave|final|red-proof (got "${flags.context}")`)
+      }
+
       // The sequence guard. The manifest records the argv the last step named as
       // its continuation; a driver that skipped a step, repeated one, or invented
       // a subcommand would otherwise advance the state machine twice or record a
@@ -4698,9 +4713,6 @@ async function main() {
         step = runRecordBatch(ctx, { results: resultList, hostRecords })
       } else if (sub === 'judge') {
         const context = flags.context === undefined ? 'final' : String(flags.context)
-        if (context !== 'inter-wave' && context !== 'final') {
-          die(`--context must be inter-wave|final (got "${context}")`)
-        }
         step = runJudge(ctx, { context, results: resultList, hostRecords })
       } else if (sub === 'verify-final') {
         step = runVerifyFinal(ctx)

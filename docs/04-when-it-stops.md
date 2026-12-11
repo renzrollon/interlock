@@ -828,6 +828,30 @@ The test gate watch could not make one of its comparisons, so the run says so in
 
 The run goes on. If a bound is the reason, the banner names the count, the bytes and the bound. A different bound is an edit to `lib/limits.mjs`.
 
+### `LEADING TESTS ALREADY PASS`
+
+A test-first run proves its failing-test wave before the implementation starts: after that wave, a `red-proof` step has one verify agent run each test file the wave was observed to change, once, through `interlock verify exec`, and `run judge --context red-proof` reads each file's measured exit code. The agent's own code is never read for it. This banner names the wave and each file whose measured code was 0, with the number of tests the agent reported passing in it when it gave one. Such a file passed before any implementation existed. A file of *(guard)* tests is expected to; any other file may pin nothing new, so read its tests against the change. A passing test inside a file that also fails is not named, because that file reads red. The run goes on, and the proof spends no checkpoint and no fix attempt.
+
+### `RED NOT SHOWN`
+
+The proof could not show some leading test files red. The banner names the wave and each file with its cause: no measured line for its command (the record is absent, holds no line for it, or is unreadable, said apart), could not run (a measured 126, 127, or 128 and above), a `known_flaky` entry names the file or every failing name it reported, it lies outside the unit working directory, it is past the `red proof files` row of `interlock limits`, or it is no longer in the tree (a deleted file, or the old side of a rename). None of them counts as red, and the run goes on. The same banner, naming the wave and the error, is raised when a judged proof's result could not be read out to build its banners: no banner is what an all-red proof prints, so that case is said.
+
+### `RED PROOF SKIPPED`
+
+The proof was not made, and the banner names the wave and the cause. At the proof's own step: the test profile has no `unit.single_file`, its form holds a `<name>` other than `<path>` or `<file>`, its form has no placeholder and names an example path, no test file was observed in the wave, or the changed paths could not be read from git. That step spawns no agent and its continuation advances. At the proof's judgement: the plan file the step wrote (`.claude/ship/vplan-red-proof.json`) is gone or cannot be read, or the judgement itself failed. The proof is recorded as skipped and the step the judgement returns carries the banner, because a proof whose every file read red prints nothing and a silent skip would read as one. At the final check, or at the close of an `--apply-only` run, a test-first run that holds no proof of its own says why, naming the first cause that applies: a solo plan, a failing-test wave that is the plan's last wave, a failing-test wave recorded by an older CLI that had no proof, or a reused plan whose failing-test wave completed in an earlier run. A proof skipped at its own step or at its judgement is said there, once, and not again. The run goes on.
+
+### `PROVEN TESTS REMOVED`
+
+At the final check, whether or not it ran, or at an `--apply-only` close, a test file the proof read red no longer exists. The banner names the wave and each such file. A test removed from a file that still exists is not seen. The verdict does not change and the run goes on. Read why the file went: a test that was failing before the implementation and is now gone proves nothing.
+
+### `PROVEN TESTS STILL FAILING`
+
+At the final check, a failing name the proof recorded is among the final unit result's failing names, both compared after the judge's name normalisation and whole: the cut the `failing:` row makes to a long name is not applied to either side. The banner names the wave and the names, at most the `halt failing: row tests` figure of `interlock limits`, and counts the rest. When the proof kept only part of its names, it says the compare covered only the names kept. It changes no verdict: the final check's own result decides, and a red final unit still halts the run.
+
+### `PROVEN TESTS NOT COMPARED`
+
+The proof read failing names and no final unit result ran to compare them with: the final check was skipped, its unit did not run, or the run is `--apply-only`. The banner names the wave, how many names, and the cause. It is also raised, with the error, when the recorded proof could not be compared at all. The run goes on; nobody checked whether the proven tests now pass.
+
 ### `HANDOFF REJECTED`
 
 A task reported success, but the handoff packet that came with it failed the schema check: not an object, a wrong or missing `status`, a missing field, evidence in the wrong shape, or a packet over the character cap that `interlock limits` publishes. The packet is rejected and never trimmed. The task is **not** failed for it. It is recorded as done, its box is ticked, and the batch's banner names each task and the reason:
@@ -1010,7 +1034,7 @@ Neither changes the exit code, which stays what the close already makes it: non-
 A run that completed prints one block between the identity rows and the archive reminder. It is the run's verdict, stated once, from facts the run observed:
 
 ```
-MERGE CONFIDENCE HUMAN — score 73 (amber range 40–79; 15 of 18 gating signals clean)
+MERGE CONFIDENCE HUMAN — score 73 (amber range 40–79; 16 of 19 gating signals clean)
   needs a fix: review.warnings
   needs a person: risk.class
   needs more evidence: ci.pipeline, conformance.delta

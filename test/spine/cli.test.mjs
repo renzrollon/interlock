@@ -3295,7 +3295,10 @@ const CALLER_INPUT_SIGNALS = {
   'diff.shape': '--base',
   // Pins "The dependency signal SHALL be unobserved when it has nothing to compare": with no
   // base the reason names the --base input as not given, as the size signal's does.
-  'diff.dependencies': '--base'
+  'diff.dependencies': '--base',
+  // Pins "The test signal SHALL be unobserved when it has nothing to compare": with no base
+  // the reason names the --base input as not given, as the dependency signal's does.
+  'diff.tests': '--base'
 }
 
 const SCENARIO_COUNT = 5
@@ -3538,6 +3541,48 @@ test('--base assesses every path git reports, naming on stderr the ones --change
   const risk = signalIn(out, 'risk.class')
   assert.equal(risk.band, 'amber', 'the payments path --changed omitted still reaches the risk classifier')
   assert.ok(risk.evidence.some(line => line.includes('payments')), risk.evidence.join('\n'))
+})
+
+// The module's tests hand `diff.tests` its facts and the gather's tests stub git. These
+// three read a real patch, base to head, through the binary's own git.
+const WIDGET_TEST = 'test/widgets/catalogue.test.mjs'
+const widgetTestLines = n => Array.from({ length: n }, (_, i) => `test('case ${i + 1}', () => {})`).join('\n') + '\n'
+function testSignalAt(sub, baseBody, headBody) {
+  const repo = mergeBaseRepo(sub, { [WIDGET_TEST]: headBody }, { [WIDGET_TEST]: baseBody })
+  const r = run(['merge-confidence', 'add-widget-catalogue', '--root', repo.root, '--base', repo.base, '--json'])
+  assert.equal(r.code, 0, r.stderr)
+  const out = JSON.parse(r.stdout)
+  return { out, entry: signalIn(out, 'diff.tests'), stderr: r.stderr }
+}
+
+test('--base reads the real test diff: a test file that lost more lines than it gained is amber and its lines are listed', () => {
+  const { out, entry } = testSignalAt('mc-tests-net-loss', widgetTestLines(4), widgetTestLines(2))
+  assert.equal(entry.band, 'amber', entry.reason)
+  assert.equal(entry.kind, 'person')
+  assert.ok(entry.reason.includes(WIDGET_TEST), entry.reason)
+  assert.match(entry.reason, /net loss/)
+  assert.ok(entry.evidence.some(line => line.includes("-test('case 4'")), entry.evidence.join('\n'))
+  assert.equal(out.verdict, 'HUMAN')
+})
+
+test('--base reads the real test diff: as many lines added as removed, with no marker, is green with test-lines-removed', () => {
+  const swapped = widgetTestLines(4).replace("test('case 4', () => {})", "test('case four', () => {})")
+  const { entry } = testSignalAt('mc-tests-equal-swap', widgetTestLines(4), swapped)
+  assert.equal(entry.band, 'green', entry.reason)
+  assert.deepEqual(entry.flags, ['test-lines-removed'])
+  assert.ok(entry.evidence.some(line => line.includes("-test('case 4'")), entry.evidence.join('\n'))
+})
+
+test('--base stops the test diff read at LIMITS.maxTestPatchBytes: a larger patch is amber, unjudged, and no read failure is noted', () => {
+  // A patch well past the bound: git is stopped there, and the rest is never held.
+  const big = widgetTestLines(Math.ceil((LIMITS.maxTestPatchBytes * 2) / "test('case 1', () => {})\n".length))
+  const { entry, stderr } = testSignalAt('mc-tests-over-bound', widgetTestLines(2), big)
+  assert.equal(entry.band, 'amber', entry.reason)
+  assert.equal(entry.kind, 'person')
+  assert.match(entry.reason, /maxTestPatchBytes/)
+  assert.ok(entry.reason.includes(`${LIMITS.maxTestPatchBytes + 1} bytes or more`), entry.reason)
+  assert.ok(entry.evidence.some(line => line.includes(WIDGET_TEST)), entry.evidence.join('\n'))
+  assert.doesNotMatch(stderr, /the test diff/, 'over the bound is a fact about the change, not a failed read')
 })
 
 /** The widget change's delta spec, rewritten so it mentions `path` — the rule the graph applies, read from text. */
