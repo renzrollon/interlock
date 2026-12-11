@@ -295,5 +295,27 @@
       "named": 12,
       "total": 40
     }
+  },
+  "testDiff": {
+    "base": "origin/main",
+    "files": [
+      {
+        "path": "test/widgets/catalogue.test.ts",
+        "from": null,
+        "state": "added",
+        "binary": false,
+        "added": 12,
+        "removed": 0,
+        "removedLines": [],
+        "markers": [],
+        "ext": ".ts",
+        "markerTable": "js",
+        "unread": null
+      }
+    ],
+    "listed": 0,
+    "unlisted": 0,
+    "overBound": null,
+    "read": true
   }
 }

@@ -3295,7 +3295,10 @@ const CALLER_INPUT_SIGNALS = {
   'diff.shape': '--base',
   // Pins "The dependency signal SHALL be unobserved when it has nothing to compare": with no
   // base the reason names the --base input as not given, as the size signal's does.
-  'diff.dependencies': '--base'
+  'diff.dependencies': '--base',
+  // Pins "The test signal SHALL be unobserved when it has nothing to compare": with no base
+  // the reason names the --base input as not given, as the dependency signal's does.
+  'diff.tests': '--base'
 }
 
 const SCENARIO_COUNT = 5

@@ -39,6 +39,7 @@ import {
   mergeConfidenceHeadline
 } from '../../lib/merge-confidence.mjs'
 import { LIMITS, MERGE_BANDS } from '../../lib/limits.mjs'
+import { readingClassOf } from '../../lib/diff-reading.mjs'
 import { MERGE_ALLOWED_CLASSES, UNCLASSIFIABLE_CLASS, UNMATCHED_SOURCE_CLASS, classifyRisk } from '../../lib/risk.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -74,6 +75,9 @@ const SPEC_ORDER = [
   // signal SHALL have a producer": the dependency signal sits directly after diff.shape.
   'diff.shape',
   'diff.dependencies',
+  // Pins "Every registered signal SHALL appear in the output in a fixed order, and every gating
+  // signal SHALL have a producer": the test signal sits directly after diff.dependencies.
+  'diff.tests',
   'decisions.open',
   'run.integrity',
   'drift.stale',
@@ -309,8 +313,14 @@ test('FLAGS is the frozen published vocabulary of design D2', () => {
       'requirements-omitted',
       'unmeasured-source',
       // Pins "A lockfile changed with no manifest SHALL be a flag on the dependency signal, not a band":
-      // the flag is in the published list, last.
-      'lockfile-only'
+      // the flag is in the published list.
+      'lockfile-only',
+      // Pins "Lines removed from an existing test file with no net loss SHALL be a flag, not a band":
+      // the flag is in the published list.
+      'test-lines-removed',
+      // Pins "A test file the marker table does not cover SHALL be judged for removals and SHALL raise
+      // a flag": the flag is in the published list, last.
+      'skip-markers-unread'
     ]
   )
 })
@@ -445,7 +455,15 @@ const EXPECT = {
   'policy-edited': { 'policy.humanPaths': A('person') },
   'policy-unreadable': { 'policy.humanPaths': A('person') },
   // Pins "The dependency signal SHALL be unobserved when it has nothing to compare": no base, no diff.
-  'no-base': { 'diff.shape': U(), 'diff.dependencies': U(), 'policy.humanPaths': U(), 'spec.coverage': U() },
+  // Pins "The test signal SHALL be unobserved when it has nothing to compare": the same input, the
+  // same reading, for the test signal.
+  'no-base': {
+    'diff.shape': U(),
+    'diff.dependencies': U(),
+    'diff.tests': U(),
+    'policy.humanPaths': U(),
+    'spec.coverage': U()
+  },
   // The living-conformance states (design D6): one state changed per fixture.
   'living-confirmed': {},
   'living-unconfirmed': { 'conformance.living': A('evidence') },
@@ -492,7 +510,25 @@ const EXPECT = {
   // PR #54 review: a local target inside a vendored tree settles nothing (M11), and a
   // fixture project's manifest under a test path is counted and not read (B4).
   'dependencies-local-vendored': { 'diff.dependencies': A('person') },
-  'dependencies-test-path': {}
+  'dependencies-test-path': {},
+  // The test signal (requirements: The test signal SHALL read amber when a diff weakens a test file
+  // that existed at the base, and the seven beside it). Each fixture is the all-green input with
+  // only its `testDiff`, `changedPaths` and `diff` changed; the dedicated tests further down also
+  // assert the entry's kind, flags and evidence.
+  'tests-deleted': { 'diff.tests': A('person') },
+  'tests-net-loss': { 'diff.tests': A('person') },
+  'tests-marker-js': { 'diff.tests': A('person') },
+  'tests-marker-py': { 'diff.tests': A('person') },
+  'tests-lines-removed': { 'diff.tests': G(['test-lines-removed']) },
+  'tests-added-only': {},
+  'tests-moved': {},
+  'tests-moved-out': { 'diff.tests': A('person') },
+  // Carries no `testDiff`: a fixture-only diff needs none (design D28).
+  'tests-fixture-only': {},
+  'tests-unread-extension': { 'diff.tests': G(['skip-markers-unread']) },
+  'tests-over-bound': { 'diff.tests': A('person') },
+  'tests-not-gathered': { 'diff.tests': U() },
+  'tests-not-read': { 'diff.tests': U() }
 }
 
 test('the fixture directory holds exactly one input per state the table names', () => {
@@ -1749,6 +1785,382 @@ test('diff.dependencies: the signal sits directly after diff.shape and a fixture
       )
     }
   }
+})
+
+// --- the test signal (spec: review/merge-confidence, the test-signal requirements) ---------------
+
+const TEST_PATH_UNDER_TEST = 'test/widgets/catalogue.test.ts'
+const SOURCE_PATH = 'src/widgets/catalogue.ts'
+
+/** One test file's facts, as the gather's parser records them (design §3). */
+const testFile = (path, over = {}) => ({
+  path,
+  from: null,
+  state: 'modified',
+  binary: false,
+  added: 0,
+  removed: 0,
+  removedLines: [],
+  markers: [],
+  ext: path.slice(path.lastIndexOf('.')),
+  markerTable: 'js',
+  unread: null,
+  ...over
+})
+
+const testFacts = (files, over = {}) => ({
+  base: 'origin/main',
+  files,
+  listed: files.reduce((n, f) => n + f.removedLines.length, 0),
+  unlisted: 0,
+  overBound: null,
+  read: true,
+  ...over
+})
+
+/** The all-green input with the given changed paths, test facts (absent when undefined) and counts-as-source list. */
+function testSignalInput({ paths, testDiff, sourcePaths } = {}) {
+  const input = fixture('all-observable-green')
+  input.changedPaths = paths
+  if (testDiff === undefined) delete input.testDiff
+  else input.testDiff = testDiff
+  if (sourcePaths) input.reviewPolicy = { ...input.reviewPolicy, sourcePaths }
+  return input
+}
+
+const testsEntry = input => signalOf(assessMergeConfidence(input), 'diff.tests')
+
+// The fixture rule, restated: a `fixtures`, `__mocks__` or `__snapshots__` segment, or a `.snap` or
+// `.snapshot` extension (design §3). The count check below must not read it from the module under test.
+const FIXTURE_RULE = /(^|\/)(fixtures|__mocks__|__snapshots__)\/|\.(snap|snapshot)$/
+
+/** The changed paths a test signal judges: the verdict's path rule says test, and the fixture rule does not match (design §4 step 2). */
+const judgedTestPaths = input => {
+  const sourcePaths = input.reviewPolicy?.sourcePaths || []
+  return [...new Set((input.changedPaths || []).map(p => p.replace(/^(?:\.\/)+/, '')))].filter(
+    p => readingClassOf(p, sourcePaths).class === 'test' && !FIXTURE_RULE.test(p)
+  )
+}
+
+const TEST_CASES = [
+  {
+    name: 'a deleted test file',
+    fixture: 'tests-deleted',
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/test\/widgets\/catalogue\.test\.ts/, /deleted/i]
+  },
+  {
+    name: 'a net loss of lines names the file with its removed and added counts',
+    fixture: 'tests-net-loss',
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/test\/widgets\/catalogue\.test\.ts/, /net loss/i, /\b6\b/, /\b2\b/]
+  },
+  {
+    name: 'an added it.skip names the file, the marker and the added line',
+    fixture: 'tests-marker-js',
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/test\/widgets\/catalogue\.test\.ts/, /\.skip\(/, /it\.skip\('renders the list'/]
+  },
+  {
+    name: 'an added pytest skip names the marker',
+    fixture: 'tests-marker-py',
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/tests\/test_catalogue\.py/, /@pytest\.mark\.skip/]
+  },
+  {
+    name: 'an edited assertion is a flag on a green reading and lists the removed line with its file',
+    fixture: 'tests-lines-removed',
+    band: 'green', kind: null, flags: ['test-lines-removed'],
+    holds: [/test\/widgets\/catalogue\.test\.ts: -\s*expect\(items\)\.toHaveLength\(3\)/]
+  },
+  {
+    name: 'a new test file alone is green with no flag and is counted as added',
+    fixture: 'tests-added-only',
+    band: 'green', kind: null, flags: [],
+    holds: [/added/i, /\b1\b/]
+  },
+  {
+    name: 'a pure move reads green and nothing is read as removed',
+    fixture: 'tests-moved',
+    band: 'green', kind: null, flags: [],
+    holds: [],
+    absent: [/deleted/i, /net loss/i]
+  },
+  {
+    name: 'a move out of the test class reads as deleted, naming both paths',
+    fixture: 'tests-moved-out',
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/test\/a\.test\.ts/, /deleted/i, /lib\/a-checks\.ts/]
+  },
+  {
+    name: 'a fixture-only diff is green with no test facts, and its reason does not say a fact was not gathered',
+    fixture: 'tests-fixture-only',
+    band: 'green', kind: null, flags: [],
+    holds: [/outside fixtures/i, /fixture/i],
+    absent: [/not gathered/i, /could not be read/i]
+  },
+  {
+    name: 'an extension the marker table does not hold raises skip-markers-unread and names the extension',
+    fixture: 'tests-unread-extension',
+    band: 'green', kind: null, flags: ['skip-markers-unread'],
+    holds: [/\.rb/]
+  },
+  {
+    name: 'a test diff over the byte bound is amber, naming the bound by its published name and the size',
+    fixture: 'tests-over-bound',
+    band: 'amber', kind: 'person', flags: [],
+    holds: [/maxTestPatchBytes/, /2000000/]
+  },
+  {
+    name: 'a test path with no test facts is unobserved, saying the test diff was not gathered and naming the path',
+    fixture: 'tests-not-gathered',
+    band: 'unobserved', kind: 'evidence', flags: [],
+    holds: [/not gathered/i, /test\/widgets\/catalogue\.test\.ts/]
+  },
+  {
+    name: 'test facts that are null are unobserved, saying the test diff could not be read and naming the path',
+    fixture: 'tests-not-read',
+    band: 'unobserved', kind: 'evidence', flags: [],
+    holds: [/could not be read/i, /test\/widgets\/catalogue\.test\.ts/]
+  },
+  {
+    name: 'no base is unobserved, and the reason names the --base input as not given',
+    fixture: 'no-base',
+    band: 'unobserved', kind: 'evidence', flags: [],
+    holds: [/--base/, /not given/]
+  }
+]
+
+test('test signal: each state the thirteen fixtures hold reads its band, kind, flags and evidence', () => {
+  for (const c of TEST_CASES) {
+    const result = assessMergeConfidence(fixture(c.fixture))
+    const entry = signalOf(result, 'diff.tests')
+    assert.equal(entry.gating, true, `${c.name}: the signal gates`)
+    assert.equal(entry.band, c.band, `${c.name}: band (${entry.reason})`)
+    assert.equal(entry.kind, c.kind, `${c.name}: kind`)
+    assert.deepEqual(entry.flags, c.flags, `${c.name}: flags`)
+    const text = said(entry)
+    for (const token of c.holds) assert.match(text, token, `${c.name}: the reading does not hold ${token}`)
+    for (const token of c.absent || []) assert.doesNotMatch(text, token, `${c.name}: the reading holds ${token}`)
+    if (c.band === 'amber') assert.notEqual(result.verdict, 'MERGE', `${c.name}: an amber signal leaves MERGE`)
+  }
+})
+
+test('test signal: the signal sits directly after diff.dependencies and a tests fixture changes no other signal', () => {
+  const ids = assessMergeConfidence(fixture('tests-deleted')).signals.map(s => s.id)
+  assert.equal(ids[ids.indexOf('diff.dependencies') + 1], 'diff.tests')
+  for (const name of Object.keys(EXPECT).filter(n => n.startsWith('tests-'))) {
+    const result = assessMergeConfidence(fixture(name))
+    for (const id of GATING_IDS.filter(g => g !== 'diff.tests')) {
+      assert.deepEqual(
+        { band: signalOf(result, id).band, flags: signalOf(result, id).flags },
+        { band: 'green', flags: [] },
+        `${name}: ${id} moved off the baseline`
+      )
+    }
+  }
+})
+
+test('test signal: every fixture whose changed paths hold a judged test path carries testDiff, and tests-fixture-only carries none', () => {
+  const names = readdirSync(FIXTURES)
+    .filter(f => f.endsWith('.json'))
+    .map(f => f.replace(/\.json$/, ''))
+  // `tests-not-gathered` names a judged path on purpose and carries no testDiff: it is the input
+  // the "was not gathered" reading is pinned on, so the check leaves it out of both sides.
+  const OMITS_ON_PURPOSE = ['tests-not-gathered']
+  const owing = names.filter(name => !OMITS_ON_PURPOSE.includes(name) && judgedTestPaths(fixture(name)).length > 0)
+  const carrying = names.filter(name => 'testDiff' in fixture(name))
+  assert.ok(owing.length > 0, 'the count check found no fixture that names a judged test path')
+  assert.deepEqual(carrying.sort(), owing.sort())
+  assert.ok(judgedTestPaths(fixture('tests-not-gathered')).length > 0, 'tests-not-gathered names no judged test path')
+  assert.ok(!('testDiff' in fixture('tests-not-gathered')), 'tests-not-gathered carries a testDiff')
+  assert.ok(!('testDiff' in fixture('tests-fixture-only')), 'tests-fixture-only carries a testDiff')
+  assert.deepEqual(judgedTestPaths(fixture('tests-fixture-only')), [], 'tests-fixture-only names a judged test path')
+  // A fixture that carries testDiff lists each judged path it names, as the gather would.
+  for (const name of owing) {
+    const facts = fixture(name).testDiff
+    if (facts === undefined || facts === null || facts.overBound !== null) continue
+    const listed = new Set(facts.files.flatMap(f => [f.path, f.from].filter(Boolean)))
+    for (const path of judgedTestPaths(fixture(name))) {
+      assert.ok(listed.has(path), `${name}: testDiff does not list ${path}`)
+    }
+  }
+})
+
+test('test signal: the evidence lists removed lines up to LIMITS.maxRemovedTestLinesListed and counts the rest', () => {
+  const bound = LIMITS.maxRemovedTestLinesListed
+  assert.ok(Number.isInteger(bound) && bound > 0, 'LIMITS.maxRemovedTestLinesListed is a positive integer')
+  const extra = 7
+  const lines = Array.from({ length: bound }, (_, i) => `expect(row${i}).toBe(${i})`)
+  const file = testFile(TEST_PATH_UNDER_TEST, { added: bound + extra, removed: bound + extra, removedLines: lines })
+  const entry = testsEntry(
+    testSignalInput({
+      paths: [SOURCE_PATH, TEST_PATH_UNDER_TEST],
+      testDiff: testFacts([file], { listed: bound, unlisted: extra })
+    })
+  )
+  assert.equal(entry.band, 'green', entry.reason)
+  assert.deepEqual(entry.flags, ['test-lines-removed'])
+  const text = said(entry)
+  const listed = text.split('\n').filter(line => line.includes(`${TEST_PATH_UNDER_TEST}: -`))
+  assert.equal(listed.length, bound, 'the evidence lists exactly the bound')
+  assert.match(text, new RegExp(`and ${extra} more removed line`))
+})
+
+test('test signal: a test path the base policy counts as source is not judged', () => {
+  const server = 'test/support/server.ts'
+  const entry = testsEntry(
+    testSignalInput({
+      paths: [SOURCE_PATH, server],
+      sourcePaths: ['test/support/'],
+      testDiff: testFacts([testFile(server, { removed: 5, removedLines: ['listen(0)'] })])
+    })
+  )
+  assert.equal(entry.band, 'green', entry.reason)
+  assert.deepEqual(entry.flags, [])
+  assert.match(entry.reason, /no test file changed/i)
+  assert.doesNotMatch(said(entry), /server\.ts: -|net loss/)
+})
+
+test('test signal: a deleted file git did not pair names the test files the diff added', () => {
+  const entry = testsEntry(
+    testSignalInput({
+      paths: [SOURCE_PATH, 'test/a.test.ts', 'test/widgets/a.test.ts'],
+      testDiff: testFacts([
+        testFile('test/a.test.ts', { state: 'deleted', removed: 30 }),
+        testFile('test/widgets/a.test.ts', { state: 'added', added: 30 })
+      ])
+    })
+  )
+  assert.equal(entry.band, 'amber')
+  assert.equal(entry.kind, 'person')
+  const text = said(entry)
+  assert.match(text, /test\/a\.test\.ts/)
+  assert.match(text, /deleted/i)
+  assert.match(text, /test\/widgets\/a\.test\.ts/, 'the evidence does not name the test file the diff added')
+})
+
+test('test signal: a judged path the facts do not list reads unobserved naming it, and an amber cause beats it', () => {
+  const other = 'test/other.test.ts'
+  const paths = [SOURCE_PATH, TEST_PATH_UNDER_TEST, other]
+  const unlisted = testsEntry(
+    testSignalInput({
+      paths,
+      testDiff: testFacts([testFile(TEST_PATH_UNDER_TEST, { added: 1, removed: 0 })])
+    })
+  )
+  assert.equal(unlisted.band, 'unobserved', unlisted.reason)
+  assert.equal(unlisted.kind, 'evidence')
+  assert.match(said(unlisted), /test\/other\.test\.ts/)
+
+  const beaten = testsEntry(
+    testSignalInput({
+      paths,
+      testDiff: testFacts([testFile(TEST_PATH_UNDER_TEST, { state: 'deleted', removed: 9 })])
+    })
+  )
+  assert.equal(beaten.band, 'amber', beaten.reason)
+  assert.equal(beaten.kind, 'person')
+  assert.match(said(beaten), /deleted/i)
+})
+
+test('test signal: a caller-given ./test path is the same file the facts list, and the evidence names no unlisted path', () => {
+  const entry = testsEntry(
+    testSignalInput({
+      paths: [SOURCE_PATH, `./${TEST_PATH_UNDER_TEST}`],
+      testDiff: testFacts([testFile(TEST_PATH_UNDER_TEST, { added: 1, removed: 0 })])
+    })
+  )
+  assert.equal(entry.band, 'green', entry.reason)
+  assert.deepEqual(entry.flags, [])
+  assert.doesNotMatch(said(entry), /\.\/test\//, 'the ./ spelling reached the evidence')
+})
+
+test('test signal: a rename from a source path into a test path is green and counted as one added test file', () => {
+  const entry = testsEntry(
+    testSignalInput({
+      paths: [SOURCE_PATH, 'lib/a-checks.ts', 'test/a.test.ts'],
+      testDiff: testFacts([testFile('test/a.test.ts', { state: 'renamed', from: 'lib/a-checks.ts' })])
+    })
+  )
+  assert.equal(entry.band, 'green', entry.reason)
+  assert.deepEqual(entry.flags, [])
+  assert.match(said(entry), /\b1\b[^\n]*added|added[^\n]*\b1\b/i)
+})
+
+test('test signal: a rename from a test path into a fixture directory is amber and names the old path as deleted', () => {
+  const entry = testsEntry(
+    testSignalInput({
+      paths: [SOURCE_PATH, 'test/a.test.ts', 'test/fixtures/a.test.ts'],
+      testDiff: testFacts([testFile('test/fixtures/a.test.ts', { state: 'renamed', from: 'test/a.test.ts' })])
+    })
+  )
+  assert.equal(entry.band, 'amber', entry.reason)
+  assert.equal(entry.kind, 'person')
+  const text = said(entry)
+  assert.match(text, /test\/a\.test\.ts/)
+  assert.match(text, /deleted/i)
+})
+
+test('test signal: a snapshot file with lines removed and no other test file is green with no flag and one fixture counted', () => {
+  const snapshot = 'test/__snapshots__/catalogue.test.ts.snap'
+  // The gather's reading of a diff with no judged test path (design §2 step 3): nothing to compare, nothing read.
+  const entry = testsEntry(
+    testSignalInput({
+      paths: [SOURCE_PATH, snapshot],
+      testDiff: { base: 'origin/main', files: [], overBound: null, read: false }
+    })
+  )
+  assert.equal(entry.band, 'green', entry.reason)
+  assert.deepEqual(entry.flags, [])
+  const text = said(entry)
+  assert.match(text, /\b1\b[^\n]*fixture|fixture[^\n]*\b1\b/i)
+  assert.doesNotMatch(text, /not gathered|could not be read/i)
+})
+
+test('test signal: fixture lines take no listing slot beside one replaced line of a test file', () => {
+  const entry = testsEntry(
+    testSignalInput({
+      paths: [SOURCE_PATH, TEST_PATH_UNDER_TEST, 'test/fixtures/catalogue.json'],
+      testDiff: testFacts([
+        testFile(TEST_PATH_UNDER_TEST, { added: 1, removed: 1, removedLines: ['expect(total).toBe(2)'] })
+      ])
+    })
+  )
+  assert.equal(entry.band, 'green', entry.reason)
+  assert.deepEqual(entry.flags, ['test-lines-removed'])
+  const text = said(entry)
+  const listed = text.split('\n').filter(line => /: -/.test(line))
+  assert.equal(listed.length, 1, 'only the one removed test line is listed')
+  assert.match(listed[0], /test\/widgets\/catalogue\.test\.ts: -\s*expect\(total\)\.toBe\(2\)/)
+  assert.doesNotMatch(text, /fixtures\/catalogue\.json: -/)
+  assert.match(text, /\b1\b[^\n]*fixture|fixture[^\n]*\b1\b/i)
+})
+
+test('test signal: each path and line in the evidence passes through the one-line rule', () => {
+  const hostile = 'test/we`ird.test.ts'
+  const line = 'expect(`x`)\u202e.toBe(1)'
+  const edited = testsEntry(
+    testSignalInput({
+      paths: [SOURCE_PATH, hostile],
+      testDiff: testFacts([testFile(hostile, { added: 1, removed: 1, removedLines: [line] })])
+    })
+  )
+  assert.equal(edited.band, 'green', edited.reason)
+  assert.deepEqual(edited.flags, ['test-lines-removed'])
+  const editedText = said(edited)
+  assert.doesNotMatch(editedText, /[`\u202e]/, 'a backtick or a bidi override reached the evidence')
+  assert.match(editedText, /test\/weird\.test\.ts/)
+  assert.match(editedText, /expect\(x\) \.toBe\(1\)/)
+
+  const deleted = testsEntry(
+    testSignalInput({
+      paths: [SOURCE_PATH, hostile],
+      testDiff: testFacts([testFile(hostile, { state: 'deleted', removed: 4, removedLines: [line] })])
+    })
+  )
+  assert.equal(deleted.band, 'amber', deleted.reason)
+  assert.doesNotMatch(said(deleted), /[`\u202e]/, 'a backtick or a bidi override reached the evidence of a deleted file')
 })
 
 test('a needs-human row is amber needing a person, carrying the row’s id and question', () => {

@@ -4699,6 +4699,35 @@ test('test gate docs: docs/13 names the banners and the file list, and no doc sp
   }
 })
 
+test('test signal docs: docs/15 names the test signal section, flags and bounds and spells no value; docs/07 names the flags', async () => {
+  const { LIMITS } = await import('../lib/limits.mjs')
+  const merge = readFileSync(join(ROOT, 'docs', '15-merge-confidence.md'), 'utf8')
+  const start = merge.indexOf('## What the test signal reads')
+  assert.ok(start !== -1, 'docs/15 has a "What the test signal reads" section')
+  const rest = merge.slice(start + 3)
+  const next = rest.indexOf('\n## ')
+  const section = merge.slice(start, next === -1 ? undefined : start + 3 + next)
+  const tokens = [
+    'diff.tests', 'test-lines-removed', 'skip-markers-unread',
+    'maxTestPatchBytes', 'maxRemovedTestLinesListed', 'removedTestLineChars',
+    'interlock limits', 'fixtures', '__snapshots__', 'SUITE WEAKENED'
+  ]
+  for (const token of tokens) assert.ok(section.includes(token), `docs/15 "What the test signal reads" lacks: ${token}`)
+  for (const key of ['maxTestPatchBytes', 'maxRemovedTestLinesListed', 'removedTestLineChars']) {
+    const value = LIMITS[key]
+    assert.ok(Number.isInteger(value) && value > 0, `LIMITS.${key} exists`)
+    const spellings = new Set([String(value), value.toLocaleString('en-US')])
+    for (const spelling of spellings) {
+      const escaped = spelling.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      assert.ok(!new RegExp(`(?<!\\d)${escaped}(?!\\d)`).test(section), `docs/15 section must not spell the value of ${key}`)
+    }
+  }
+  const cli = readFileSync(join(ROOT, 'docs', '07-cli-and-configuration.md'), 'utf8')
+  for (const token of ['diff.tests', 'test-lines-removed', 'skip-markers-unread']) {
+    assert.ok(cli.includes(token), `docs/07 lacks: ${token}`)
+  }
+})
+
 test('red proof skill: the spec skill, docs and test profile carry the red-proof tokens and not the bound', async () => {
   const { LIMITS } = await import('../lib/limits.mjs')
   const read = rel => readFileSync(join(ROOT, rel), 'utf8')

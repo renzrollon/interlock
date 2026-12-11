@@ -1034,7 +1034,7 @@ Neither changes the exit code, which stays what the close already makes it: non-
 A run that completed prints one block between the identity rows and the archive reminder. It is the run's verdict, stated once, from facts the run observed:
 
 ```
-MERGE CONFIDENCE HUMAN — score 73 (amber range 40–79; 15 of 18 gating signals clean)
+MERGE CONFIDENCE HUMAN — score 73 (amber range 40–79; 16 of 19 gating signals clean)
   needs a fix: review.warnings
   needs a person: risk.class
   needs more evidence: ci.pipeline, conformance.delta

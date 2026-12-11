@@ -1268,3 +1268,163 @@ test('dependency manifests: a read that fails at the head names the head side in
   assert.doesNotMatch(notes[0].what, /files at the base/)
   rmSync(root, { recursive: true, force: true })
 })
+
+// --- the test diff (change `flag-weakened-tests-at-merge`, design §2) ---------------------
+//
+// The gather adds one key, `testDiff`: null, or { base, files, listed, unlisted, overBound, read }.
+// One `gitText(root, argv)` call reads the judged test paths' patch. The tests are RED until
+// the gather step exists.
+
+const PINNED = ['-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--src-prefix=a/', '--dst-prefix=b/']
+
+const MERGE_BASE = 'mbase00000000000000000000000000000000cc'
+
+const ONE_FILE_DIFF = [
+  'diff --git a/test/a.test.ts b/test/a.test.ts',
+  'index 1111111..2222222 100644',
+  '--- a/test/a.test.ts',
+  '+++ b/test/a.test.ts',
+  '@@ -1 +1 @@',
+  '-old',
+  '+new',
+  ''
+].join('\n')
+
+/** What a test diff test sees: the gathered input, the notes and every `gitText` diff call's argv. */
+function gatherTestDiff(root, { paths, renamed = [], text = ONE_FILE_DIFF, gitText, noGitText = false, shape = {} }) {
+  const argvs = []
+  const { deps, calls } = makeDeps()
+  deps.diffShape = () => ({
+    ...structuredClone(SHAPE),
+    mergeBase: MERGE_BASE,
+    paths,
+    renamedFrom: renamed.map(r => r[0]),
+    renamedTo: renamed.map(r => r[1]),
+    ...shape
+  })
+  if (!noGitText) {
+    deps.gitText = gitText || ((_root, argv) => {
+      if (!argv.includes('diff')) return ''
+      argvs.push(argv)
+      return text
+    })
+    if (gitText) {
+      const inner = gitText
+      deps.gitText = (r, argv, ...rest) => {
+        if (argv.includes('diff')) argvs.push(argv)
+        return inner(r, argv, ...rest)
+      }
+    }
+  }
+  const out = gatherMergeEvidence(root, {
+    change: CHANGE, changedPaths: [], base: BASE, headSha: HEAD, supplied: {}, deps
+  })
+  return { ...out, calls, argvs }
+}
+
+const testDiffOf = input => {
+  assert.ok('testDiff' in input, 'input.testDiff is missing')
+  return input.testDiff
+}
+
+const afterDashes = argv => argv.slice(argv.indexOf('--') + 1)
+
+test('test diff: one call whose argv names only the judged test paths', () => {
+  const root = repo()
+  const { input, argvs } = gatherTestDiff(root, { paths: ['lib/a.ts', 'test/a.test.ts'] })
+  assert.equal(argvs.length, 1, 'exactly one git diff call')
+  const [argv] = argvs
+  assert.deepEqual(argv.slice(0, 4), ['-c', 'core.quotePath=false', '--literal-pathspecs', 'diff'])
+  for (const flag of PINNED) assert.ok(argv.includes(flag), `argv holds ${flag}`)
+  assert.ok(argv.includes('-M'), 'rename detection is explicit')
+  assert.ok(argv.includes(MERGE_BASE), 'the merge base is the left side')
+  assert.ok(argv.includes(HEAD), 'the head is the right side')
+  assert.ok(argv.indexOf(MERGE_BASE) < argv.indexOf(HEAD))
+  assert.ok(argv.indexOf(HEAD) < argv.indexOf('--'))
+  assert.deepEqual(afterDashes(argv), ['test/a.test.ts'])
+  const testDiff = testDiffOf(input)
+  assert.equal(testDiff.base, BASE)
+  assert.equal(testDiff.read, true)
+  assert.equal(testDiff.overBound, null)
+  assert.equal(testDiff.files.length, 1)
+  assert.equal(testDiff.files[0].path, 'test/a.test.ts')
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('test diff: a fixture path is left out of the pathspec', () => {
+  const root = repo()
+  const { argvs } = gatherTestDiff(root, { paths: ['test/fixtures/a.json', 'test/a.test.ts'] })
+  assert.equal(argvs.length, 1)
+  assert.deepEqual(afterDashes(argvs[0]), ['test/a.test.ts'])
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('test diff: both sides of a rename with a judged side join the pathspec', () => {
+  const root = repo()
+  for (const pair of [
+    ['test/old.test.ts', 'test/new.test.ts'],
+    ['lib/a-checks.ts', 'test/a.test.ts'],
+    ['test/a.test.ts', 'test/fixtures/a.test.ts']
+  ]) {
+    const { argvs } = gatherTestDiff(root, { paths: [pair[1]], renamed: [pair] })
+    assert.equal(argvs.length, 1, `one call for ${pair.join(' -> ')}`)
+    const names = afterDashes(argvs[0])
+    assert.ok(names.includes(pair[0]) && names.includes(pair[1]), `both sides of ${pair.join(' -> ')} in ${JSON.stringify(names)}`)
+  }
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('test diff: no judged test path makes no call and reads false', () => {
+  const root = repo()
+  for (const paths of [['lib/a.ts'], ['test/fixtures/a.json', 'test/__snapshots__/a.test.ts.snap']]) {
+    const { input, argvs } = gatherTestDiff(root, { paths })
+    assert.equal(argvs.length, 0, `no git diff call for ${JSON.stringify(paths)}`)
+    const testDiff = testDiffOf(input)
+    assert.ok(testDiff, 'a diff with paths still carries a value')
+    assert.deepEqual(testDiff.files, [])
+    assert.equal(testDiff.read, false)
+    assert.equal(testDiff.overBound, null)
+  }
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('test diff: a gitText that throws gives testDiff null and one note naming the test diff', () => {
+  const root = repo()
+  const { input, notes } = gatherTestDiff(root, {
+    paths: ['test/a.test.ts'],
+    gitText: () => { throw new Error('fatal: bad revision') }
+  })
+  assert.equal(testDiffOf(input), null)
+  oneNote(notes, /the test diff/)
+  assert.match(notes[0].reason, /bad revision/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('test diff: a deps object with no gitText gives testDiff null and one note naming gitText', () => {
+  const root = repo()
+  const { input, notes } = gatherTestDiff(root, { paths: ['test/a.test.ts'], noGitText: true })
+  assert.equal(testDiffOf(input), null)
+  oneNote(notes, /the test diff/)
+  assert.match(notes[0].reason, /gitText/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('test diff: text over LIMITS.maxTestPatchBytes returns overBound with the byte count and no files', () => {
+  const root = repo()
+  const size = LIMITS.maxTestPatchBytes + 1
+  const { input, notes } = gatherTestDiff(root, { paths: ['test/a.test.ts'], text: 'x'.repeat(size) })
+  const testDiff = testDiffOf(input)
+  assert.equal(testDiff.overBound, size)
+  assert.deepEqual(testDiff.files, [])
+  assert.equal(testDiff.read, true)
+  assert.deepEqual(notes, [])
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('test diff: the gathered input carries the key', () => {
+  const root = repo()
+  const { input } = gatherTestDiff(root, { paths: ['test/a.test.ts'] })
+  assert.ok('testDiff' in input, 'input.testDiff is missing')
+  assert.ok(Object.keys(input).includes('dependencies'), 'it sits beside dependencies')
+  rmSync(root, { recursive: true, force: true })
+})
