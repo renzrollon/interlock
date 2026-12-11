@@ -4652,3 +4652,132 @@ test('state.failingNames survives advanceWave, so the next wave\'s check can rea
   const again = recordVerifyResult(recordBatchResult(advanced, allOk(nextStep(advanced))), { ok: true })
   assert.deepEqual(again.failingNames, failing, 'a result without failing does not clear it either')
 })
+
+// --- red proof ---------------------------------------------------------------
+//
+// The run program asks for the proof with `prove: true`; the standalone verb
+// does not (design §1, D33). Every test builds its state from the plan alone.
+
+const proofRecord = (over = {}) => ({
+  wave: 1,
+  files: [{ path: 'test/auth.test.ts', outcome: 'red', names: ['rejects a bad token'], complete: true }],
+  leftOut: [],
+  skipped: null,
+  ...over
+})
+
+/** A test-first run whose failing-test wave's last batch is recorded with the proof asked for. */
+function atRedProof(opts = { prove: true, changedPaths: ['test/auth.test.ts', 'src/a.ts'] }) {
+  const plan = planOf(tddTasks(), { redWave: 1 })
+  const start = createRunState(plan)
+  return recordBatchResult(start, allOk(nextStep(start)), opts)
+}
+
+test('red proof: the last batch of the failing-test wave, with prove, stops at the proof phase', () => {
+  const after = atRedProof()
+  assert.equal(after.cursor.phase, 'red-proof')
+  assert.equal(after.cursor.waveIndex, 0, 'the cursor stays on the failing-test wave')
+  assert.deepEqual(
+    after.skippedVerifications.map(s => ({ wave: s.wave, reason: s.reason })),
+    [{ wave: 1, reason: SKIP_VERIFY_RED }],
+    'the skip record is kept under its own reason'
+  )
+  assert.deepEqual(after.redProof.observed, ['test/auth.test.ts', 'src/a.ts'])
+  assert.equal(after.redProof.wave, 1)
+  assert.equal(after.verificationsUsed || 0, 0)
+  assert.equal(after.verifyFailures || 0, 0)
+})
+
+test('red proof: without prove the same record advances to the next wave, as before', () => {
+  const plan = planOf(tddTasks(), { redWave: 1 })
+  const start = createRunState(plan)
+  const after = recordBatchResult(start, allOk(nextStep(start)), { changedPaths: ['test/auth.test.ts'] })
+  assert.notEqual(after.cursor.phase, 'red-proof')
+  assert.equal(nextStep(after).action, 'run-batch')
+  assert.equal(nextStep(after).wave, 2)
+  assert.equal(after.redProof, undefined)
+})
+
+test('red proof: nextStep names the proof, its wave and its index, before a pending replan', () => {
+  const after = atRedProof()
+  const step = nextStep(after)
+  assert.equal(step.action, 'red-proof')
+  assert.equal(step.wave, 1)
+  assert.equal(step.waveIndex, 0)
+
+  const pending = { ...after, replanPending: true }
+  assert.equal(nextStep(pending).action, 'red-proof', 'a pending replan does not jump the proof')
+})
+
+test('red proof: formatRunState names the proof, not done', () => {
+  const text = formatRunState(atRedProof())
+  assert.match(text, /red[- ]proof/i)
+  assert.doesNotMatch(text, /\bdone\b/i)
+})
+
+test('red proof: recordRedProof stores the record, advances, and spends nothing', () => {
+  assert.equal(typeof wavesModule.recordRedProof, 'function', 'lib/waves.mjs exports recordRedProof')
+  for (const files of [
+    [{ path: 'test/auth.test.ts', outcome: 'red', names: ['a'], complete: true }],
+    [{ path: 'test/auth.test.ts', outcome: 'passes', names: [], complete: true }]
+  ]) {
+    const before = atRedProof()
+    const after = wavesModule.recordRedProof(before, proofRecord({ files }))
+    assert.equal(nextStep(after).action, 'run-batch')
+    assert.equal(nextStep(after).wave, 2, 'the following wave starts')
+    assert.equal(after.redProof.files[0].outcome, files[0].outcome)
+    assert.equal(after.verificationsUsed || 0, before.verificationsUsed || 0)
+    assert.equal(after.verifyFailures || 0, before.verifyFailures || 0)
+    assert.deepEqual(after.lastVerifyErrors, before.lastVerifyErrors)
+    assert.deepEqual(after.failingNames, before.failingNames, 'state.failingNames keeps one writer')
+  }
+})
+
+test('red proof: recordRedProof refuses a batch phase, a verify phase and a state it already advanced', () => {
+  assert.equal(typeof wavesModule.recordRedProof, 'function')
+  const batchPhase = createRunState(planOf(tddTasks(), { redWave: 1 }))
+  assert.throws(() => wavesModule.recordRedProof(batchPhase, proofRecord()))
+
+  const verifyPhase = createRunState(simplePlan([1, 2], 0))
+  const toVerify = recordBatchResult(verifyPhase, allOk(nextStep(verifyPhase)))
+  assert.equal(toVerify.cursor.phase, 'verify')
+  assert.throws(() => wavesModule.recordRedProof(toVerify, proofRecord()))
+
+  const advanced = wavesModule.recordRedProof(atRedProof(), proofRecord())
+  assert.throws(() => wavesModule.recordRedProof(advanced, proofRecord()), 'the wave is never advanced twice')
+})
+
+test('red proof: applyReplan at the proof phase refuses to revise the failing-test wave', () => {
+  const state = atRedProof()
+  assert.equal(state.cursor.phase, 'red-proof')
+  assert.throws(
+    () =>
+      applyReplan(state, [
+        { group: 1, tasks: [task({ id: '1.1', group: 1, isTestTask: true, paths: ['test/auth.test.ts'] })] }
+      ]),
+    /already executed|cannot replan/
+  )
+})
+
+test('red proof: recordVerifyResult refuses a result at the proof phase', () => {
+  const state = atRedProof()
+  assert.equal(state.cursor.phase, 'red-proof')
+  assert.throws(() => recordVerifyResult(state, { ok: true }), /not waiting on a check/)
+})
+
+test('red proof: a red wave that is the last wave goes to the final verification with no proof', () => {
+  const plan = planOf([task({ id: '1.1', group: 1, isTestTask: true, paths: ['test/a.test.ts'] })], {
+    redWave: 1
+  })
+  const start = createRunState(plan)
+  const after = recordBatchResult(start, allOk(nextStep(start)), { prove: true, changedPaths: ['test/a.test.ts'] })
+  assert.notEqual(after.cursor.phase, 'red-proof')
+  assert.notEqual(nextStep(after).action, 'red-proof')
+})
+
+test('red proof: a state written with no redProof field reads as before', () => {
+  const state = createRunState(planOf(tddTasks(), { redWave: 1 }))
+  assert.equal(state.redProof, undefined)
+  assert.equal(nextStep(state).action, 'run-batch')
+  assert.doesNotThrow(() => formatRunState(state))
+})

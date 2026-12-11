@@ -22,7 +22,7 @@
 // would start every run with no classification at all.
 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 
 /** Write a file relative to the agent's own working directory (its lane worktree). */
 export function write(rel, value) {
@@ -121,6 +121,79 @@ export function writeMeasured(root, results, timingsPath = VERIFY_TIMINGS_PATH) 
   mkdirSync(dirname(dest), { recursive: true })
   appendFileSync(dest, lines)
   return count
+}
+
+/** A shell line split the way `sh` splits the quoting the briefings use: bare words, '…' and \'. */
+function shellWords(line) {
+  const words = []
+  let cur = null
+  for (let i = 0; i < line.length; ) {
+    const c = line[i]
+    if (c === ' ' || c === '\t') {
+      if (cur !== null) words.push(cur)
+      cur = null
+      i++
+      continue
+    }
+    cur = cur === null ? '' : cur
+    if (c === "'") {
+      const end = line.indexOf("'", i + 1)
+      if (end < 0) break
+      cur += line.slice(i + 1, end)
+      i = end + 1
+    } else if (c === '\\') {
+      cur += line[i + 1] || ''
+      i += 2
+    } else {
+      cur += c
+      i++
+    }
+  }
+  if (cur !== null) words.push(cur)
+  return words
+}
+
+/**
+ * The red proof's answer: an agent that ran each line of its briefing and saw
+ * every file fail, as a leading failing test should before the implementation.
+ *
+ * It reads each `interlock verify exec` line off the briefing, appends to the
+ * line's `--record` the measured exit code 1 `verify exec` would have written,
+ * stamped now (after the plan), and reports each file red with one name. The
+ * file is the briefing's own list entry at the same position, so an ordinary
+ * test-first run raises no proof banner; only a test about one cans its own.
+ *
+ * @param {string} briefing the proof's assembled briefing
+ * @param {string} [root] where a relative record path resolves
+ * @returns {{files: Array<{path: string, exitCode: number, names: string[]}>}}
+ */
+export function redProofAnswer(briefing, root = process.cwd()) {
+  const text = String(briefing || '')
+  const listed = (/^The files:\n((?:[ \t]+- .+\n?)+)/m.exec(text) || [null, ''])[1]
+    .split('\n')
+    .map(l => l.replace(/^[ \t]+- /, '').trim())
+    .filter(Boolean)
+  const files = []
+  for (const raw of text.split('\n')) {
+    const found = /^\s*interlock verify exec\s+(.*)$/.exec(raw)
+    if (!found) continue
+    const argv = shellWords(found[1])
+    const flag = name => {
+      const at = argv.indexOf(`--${name}`)
+      return at >= 0 ? argv[at + 1] : undefined
+    }
+    const record = flag('record')
+    const command = flag('command')
+    if (!record || !command) continue
+    const dest = isAbsolute(record) ? record : join(root, record)
+    mkdirSync(dirname(dest), { recursive: true })
+    const at = new Date().toISOString()
+    appendFileSync(dest, JSON.stringify({ kind: 'unit', exitCode: 1, durationMs: 1, command, at }) + '\n')
+    const words = shellWords(command)
+    files.push({ path: listed[files.length] || words[words.length - 1], exitCode: 1, names: ['fixture red'] })
+  }
+  if (!files.length) process.stderr.write('fixture red proof: the briefing holds no verify exec line — measured nothing\n')
+  return { files }
 }
 
 /** The answer file a review or skeptic briefing names, or null when it names none. */
@@ -230,6 +303,8 @@ export function shipAnswer(text, { writePath = 'README.md', perLane = false, sch
   }
   if (/^Commit change /m.test(text)) return { ok: true, sha: 'fixture' }
   if (/classified\.json/.test(text)) return plannerAnswer()
+  // The red proof, told by its exec lines: a verify agent that records to a file of its own.
+  if (/^\s*interlock verify exec --kind unit --record /m.test(text)) return redProofAnswer(text)
   if (requires('results')) {
     // A test that needs a fix attempt names a marker file: the first verify
     // answer that finds it absent creates it and reports a red unit suite, so

@@ -618,7 +618,7 @@ while (step && step.then) {
   // A wave's measured span closes where the wave closes: at the step that
   // dispatches or verifies it. One place, so the boundary the script acted on
   // and the boundary the receipt reports cannot drift apart.
-  if (step.action === 'run-batch' || step.action === 'test-wave' || step.action === 'verify') {
+  if (['run-batch', 'test-wave', 'verify', 'red-proof'].includes(step.action)) {
     markWaveSpend(step.wave)
   }
 

@@ -3586,8 +3586,14 @@ test('a red-first run skips exactly one inter-wave check, and the green wave sti
   try {
     const { step } = toTddPlan(root, change)
 
-    // Wave 1 (red) → its check is skipped, so the next step is wave 2's batch.
-    const afterRed = run(root, [...step.then.argv], { results: laneOk(['1.1']) }).step
+    // Wave 1 (red) → its check is skipped, and its proof comes before wave 2's
+    // batch. Bounded pin rule: this now pins waves "Inter-wave verification is
+    // capped and skippable", scenario "Failing-test wave skips its own check".
+    const proof = run(root, [...step.then.argv], { results: laneOk(['1.1']) }).step
+    assert.equal(proof.action, 'red-proof', 'the proof, not a verify step, follows the red wave')
+    assert.equal(proof.wave, 1)
+    assert.deepEqual(proof.then.argv, ['run', 'judge', '--context', 'red-proof'])
+    const afterRed = run(root, [...proof.then.argv], { results: [{ files: [] }] }).step
     assert.equal(afterRed.action, 'run-batch', 'no verify step between red and green')
     assert.equal(afterRed.wave, 2)
 
@@ -4937,7 +4943,12 @@ test('a waiting wave advances to the next batch, with the owed-implementation re
     assert.equal(wave1.action, 'run-batch')
     assert.equal(wave1.wave, 1, 'the failing tests run first')
 
-    const wave2 = completeBatch(root, wave1)
+    // Bounded pin rule: waves "Inter-wave verification is capped and skippable",
+    // scenario "Failing-test wave skips its own check": the proof step comes
+    // first, and its continuation advances to wave 2.
+    const proof = completeBatch(root, wave1)
+    assert.equal(proof.action, 'red-proof', 'no verify step after the failing-test wave: its proof comes first')
+    const wave2 = run(root, [...proof.then.argv]).step
     assert.equal(wave2.action, 'run-batch', 'no verify step after the failing-test wave')
     assert.equal(wave2.wave, 2)
 
@@ -12423,6 +12434,682 @@ test('test gate: a leftover snapshot path that is a directory is named at run st
     assert.ok(!notCompared.some(b => /earlier release/.test(b)), JSON.stringify(notCompared))
     const judged = gateGreen(root, step)
     assert.equal(judged.action, 'commit', 'the banners halt nothing')
+  } finally {
+    cleanup(root)
+  }
+})
+
+// ============================================================================
+// The red proof of a test-first run, through the run subcommands
+// (prove-the-leading-tests-fail-first).
+//
+// The leading failing-test wave is followed by a `red-proof` step before the
+// implementation starts: one verify agent runs each test file the wave was
+// observed to change, through `interlock verify exec`, and `run judge --context
+// red-proof` holds each file to the exit code that wrapper measured. Every case
+// below drives the real CLI in a temporary git repository, with a stand-in for
+// the agent that does what its briefing says: it reads the commands, the record
+// path and the working directory off the briefing's exec lines, writes the
+// lines `verify exec` would have written, and reports `{ files: [{ path,
+// exitCode, names, passing }] }`. The fields the module's own tests pin
+// (`outcome`, `names`, `leftOut`) are read back from the state and the
+// trajectory. Tokens and fields are asserted, never whole sentences.
+// ============================================================================
+
+const RP_BANNERS = {
+  pass: 'LEADING TESTS ALREADY PASS:',
+  notShown: 'RED NOT SHOWN:',
+  skipped: 'RED PROOF SKIPPED:',
+  removed: 'PROVEN TESTS REMOVED:',
+  stillFailing: 'PROVEN TESTS STILL FAILING:',
+  notCompared: 'PROVEN TESTS NOT COMPARED:'
+}
+const RP_PROFILE = {
+  version: 1,
+  unit: { command: 'node --test', cwd: '.', single_file: 'node --test <path>' }
+}
+const RP_TESTS = ['test/a.test.mjs', 'test/b.test.mjs']
+const RP_VERIFY_EXEC = 'interlock verify exec'
+
+// Three waves: the failing tests, one implementation wave that claims source
+// files (so its check after it is a real inter-wave check), and a last wave that
+// claims only documentation (so nothing after wave 2 is owed implementation).
+const RP_THREE_TASKS =
+  '# Tasks\n\n' +
+  `## 1. ${RED_SECTION_MARKER}\n\n` +
+  '- [ ] 1.1 Cover the transform boundary in test/a.test.mjs\n\n' +
+  '## 2. Make §1 green\n\n' +
+  '- [ ] 2.1 Edit src/mod21.ts\n' +
+  '- [ ] 2.2 Edit src/mod21.ts again\n\n' +
+  '## 3. Document it\n\n' +
+  '- [ ] 3.1 Add the thing to docs/guide.md\n' +
+  '- [ ] 3.2 Note it in README.md\n'
+const RP_THREE_CLASSIFIED = {
+  tasks: [
+    { ...TDD_CLASSIFIED.tasks[0], description: 'Cover the transform boundary in test/a.test.mjs', paths: ['test/a.test.mjs'] },
+    { id: '2.1', group: 2, description: 'Edit src/mod21.ts', tier: 2, model: 'sonnet', isTestTask: false, paths: ['src/mod21.ts'] },
+    { id: '2.2', group: 2, description: 'Edit src/mod21.ts again', tier: 2, model: 'sonnet', isTestTask: false, paths: ['src/mod21.ts'] },
+    // The fixture's GIVEN is three waves. The planner puts independent groups in
+    // one wave and folds a one-task wave onto the one before it, so group 3 has
+    // two tasks that depend on 2.1. Group 2's two tasks share a path, so they are
+    // one lane, which `completeBatch`'s per-task report records as done; a failed
+    // 2.1 would skip group 3 as its dependents.
+    { id: '3.1', group: 3, description: 'Add the thing to docs/guide.md', tier: 2, model: 'sonnet', isTestTask: false, paths: ['docs/guide.md'], dependsOn: ['2.1'] },
+    { id: '3.2', group: 3, description: 'Note it in README.md', tier: 2, model: 'sonnet', isTestTask: false, paths: ['README.md'], dependsOn: ['2.1'] }
+  ]
+}
+
+const rpBanners = (step, prefix) => bannersOf(step).filter(b => String(b).startsWith(prefix))
+const rpNoBanner = (step, where = '') => {
+  for (const prefix of Object.values(RP_BANNERS)) {
+    assert.deepEqual(rpBanners(step, prefix), [], `${prefix} raised ${where}: ${JSON.stringify(bannersOf(step))}`)
+  }
+}
+/** The one banner of `prefix` on `step`, asserted to hold every token. */
+function rpBannerWith(step, prefix, ...tokens) {
+  const found = rpBanners(step, prefix)
+  assert.equal(found.length, 1, `${prefix} one time: ${JSON.stringify(bannersOf(step))}`)
+  for (const token of tokens) assert.ok(found[0].includes(token), `${token} missing from: ${found[0]}`)
+  return found[0]
+}
+
+/** What one lane that wrote `files` reports. */
+function rpLane(id, files) {
+  return {
+    tasks: [
+      {
+        id,
+        outcome: 'ok',
+        filesChanged: files,
+        handoff: {
+          schema: 'interlock.wave-handoff/1',
+          taskId: id,
+          status: 'ok',
+          summary: 'done',
+          evidence: [`${files[0]}:1`],
+          next: 'nothing',
+          blocker: null
+        }
+      }
+    ]
+  }
+}
+
+/**
+ * A test-first repo driven to the step after the failing-test wave's last
+ * batch, the wave having written `tests` (and no source file).
+ *
+ * @param {object} [opts]
+ * @param {object|null} [opts.profile] the test profile, or null for none
+ * @param {string[]} [opts.tests] the files the failing-test wave writes
+ * @param {string[]} [opts.flags] extra `run start` flags
+ * @param {string} [opts.tasks] tasks.md
+ * @param {object} [opts.classified] the classification
+ */
+function rpRun({ profile = RP_PROFILE, tests = RP_TESTS, flags = [], tasks = TDD_TASKS, classified = TDD_CLASSIFIED } = {}) {
+  const { root, change } = repo('tdd-thing', { tasks })
+  if (profile) file(root, PROFILE_PATH, profile)
+  const started = run(root, ['run', 'start', '--change', change, ...flags]).step
+  assert.equal(started.action, 'classify')
+  file(root, '.claude/ship/classified.json', classified)
+  const batch = run(root, [...started.then.argv]).step
+  assert.equal(batch.action, 'run-batch')
+  assert.equal(batch.wave, 1, 'the failing tests run first')
+  for (const path of tests) file(root, path, "import test from 'node:test'\ntest('x', () => {})\n")
+  const step = run(root, [...batch.then.argv], { results: [rpLane(batch.lanes[0][0].id, tests)] }).step
+  return { root, change, batch, step }
+}
+
+/** A spawn's briefing: inline, or by reference when the step is relayed slim. */
+const rpBriefing = (root, spawn) =>
+  typeof spawn.prompt === 'string' ? spawn.prompt : readFileSync(join(root, spawn.promptPath), 'utf8')
+
+/**
+ * The lines the proof's briefing tells its agent to run, split the way the
+ * agent's shell splits them: `{ path, command, record, cwd, kind }` each.
+ */
+function rpExecLines(root, step) {
+  assert.equal(step.action, 'red-proof', `the step is not the proof: ${step.action} ${step.reason || ''}`)
+  assert.equal(step.spawns.length, 1, 'the proof is one agent')
+  const lines = []
+  for (const raw of rpBriefing(root, step.spawns[0]).split('\n')) {
+    const found = /^\s*(?:[-*]\s+|\d+[.)]\s+)?`?interlock verify exec\s(.*?)`?\s*$/.exec(raw)
+    if (!found) continue
+    const argv = execFileSync(
+      'sh',
+      ['-c', `set -- ${found[1]}; for a in "$@"; do printf '%s\\0' "$a"; done`],
+      { encoding: 'utf8' }
+    )
+      .split('\0')
+      .slice(0, -1)
+    const flag = name => {
+      const at = argv.indexOf(`--${name}`)
+      return at >= 0 ? argv[at + 1] : undefined
+    }
+    lines.push({ kind: flag('kind'), record: flag('record'), cwd: flag('cwd'), command: flag('command') })
+  }
+  assert.ok(lines.length > 0, `the briefing holds no ${RP_VERIFY_EXEC} line`)
+  return lines
+}
+
+/** Append one measured line the way `verify exec` does, to the proof's record and to the shared timings. */
+function rpMeasure(root, line, exitCode, { offsetMs = 1000, durationMs = 7777, ...over } = {}) {
+  const plan = jsonAt(root, '.claude/ship/vplan-red-proof.json')
+  const base = Date.parse(plan.plannedAt)
+  assert.ok(Number.isFinite(base), 'the proof plan file carries plannedAt')
+  const written = {
+    kind: 'unit',
+    exitCode,
+    durationMs,
+    command: line.command,
+    at: new Date(base + offsetMs).toISOString(),
+    ...over
+  }
+  const record = line.record.startsWith('/') ? line.record : join(root, line.record)
+  for (const dest of [record, join(root, VERIFY_TIMINGS_PATH)]) {
+    mkdirSync(dirname(dest), { recursive: true })
+    appendFileSync(dest, JSON.stringify(written) + '\n')
+  }
+}
+
+/**
+ * Report the proof and run `run judge --context red-proof`. `outcomes` maps a
+ * file to `{ exit, reported, names, passing, measured }`: the exit code measured
+ * (default 1), the one the agent reports (default the same), the failing names
+ * and passing count it reports, and `measured: false` for a file whose command
+ * left no measured line.
+ */
+function rpJudge(root, step, outcomes = {}) {
+  const lines = rpExecLines(root, step)
+  const files = []
+  for (const line of lines) {
+    // The command names the file relative to the unit working directory, so match on the file's own name.
+    const known = [...new Set([...Object.keys(outcomes), ...RP_TESTS])]
+    const path = known.find(p => line.command.includes(basename(p)))
+    assert.ok(path, `no file in ${JSON.stringify(known)} matches ${line.command}`)
+    const { exit = 1, reported = exit, names = exit === 0 ? [] : ['adds two numbers'], passing, measured = true } =
+      outcomes[path] ?? {}
+    if (measured) rpMeasure(root, line, exit)
+    files.push({ path, exitCode: reported, names, ...(passing === undefined ? {} : { passing }) })
+  }
+  return run(root, [...step.then.argv], { results: [{ files }] }).step
+}
+
+const rpEvents = root =>
+  readFileSync(join(root, '.claude/ship/runs', `${manifestOf(root).runId}.jsonl`), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map(line => JSON.parse(line))
+
+const rpState = root => jsonAt(root, '.claude/ship/state.json')
+
+// --- the judge's context -----------------------------------------------------
+
+test('red proof: run judge --context nope exits non-zero and names the three contexts', () => {
+  const { root, step } = rpRun()
+  try {
+    assert.equal(step.action, 'red-proof')
+    const r = spawnSync(process.execPath, [BIN, 'run', 'judge', '--context', 'nope', '--json'], {
+      cwd: root,
+      encoding: 'utf8'
+    })
+    assert.equal(r.error, undefined)
+    assert.notEqual(r.status, 0, 'an unknown context is refused')
+    const said = `${r.stdout}\n${r.stderr}`
+    assert.match(said, /inter-wave\|final\|red-proof/, said)
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- the step after the failing-test wave ------------------------------------
+
+test('red proof: the failing-test wave\'s last batch is followed by one verify agent that runs each file', () => {
+  const { root, step } = rpRun()
+  try {
+    assert.equal(step.action, 'red-proof', 'not the implementation wave\'s first batch')
+    assert.equal(step.wave, 1)
+    assert.equal(step.spawns.length, 1)
+    assert.ok(step.spawns[0].label.startsWith('red-proof-'), step.spawns[0].label)
+    assert.match(step.spawns[0].title, /red proof of wave 1/)
+    assert.equal(
+      publishedIndex(step, 'fix-tests') >= 0,
+      true,
+      'the briefing publishes the fix-tests stage, so guard-tests denies a test-file edit'
+    )
+    assert.deepEqual(step.then.argv, ['run', 'judge', '--context', 'red-proof'])
+
+    const lines = rpExecLines(root, step)
+    assert.equal(lines.length, RP_TESTS.length, 'one line per test file the wave wrote')
+    for (const path of RP_TESTS) {
+      assert.ok(lines.some(l => l.command.includes(path) && l.command.startsWith('node --test')), path)
+    }
+    assert.equal(new Set(lines.map(l => l.record)).size, 1, 'one record for the proof')
+    assert.ok(lines.every(l => l.kind === 'unit'))
+    rpNoBanner(step, 'on the proof step')
+
+    // It spends nothing the fix loop counts, and the wave's skip is still on record.
+    const state = rpState(root)
+    assert.equal(state.verificationsUsed || 0, 0)
+    assert.equal(state.verifyFailures || 0, 0)
+    assert.deepEqual(
+      state.skippedVerifications.map(s => ({ wave: s.wave, reason: s.reason })),
+      [{ wave: 1, reason: SKIP_VERIFY_RED }]
+    )
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a plan whose failing-test wave is its last wave has no proof step', () => {
+  const { root, change } = repo('tdd-last', {
+    tasks: `# Tasks\n\n## 1. ${RED_SECTION_MARKER}\n\n- [ ] 1.1 Cover it in test/a.test.mjs\n`
+  })
+  try {
+    file(root, PROFILE_PATH, RP_PROFILE)
+    const started = run(root, ['run', 'start', '--change', change]).step
+    file(root, '.claude/ship/classified.json', { tasks: [RP_THREE_CLASSIFIED.tasks[0]] })
+    const batch = run(root, [...started.then.argv]).step
+    file(root, 'test/a.test.mjs', 'export {}\n')
+    const after = run(root, [...batch.then.argv], { results: [rpLane('1.1', ['test/a.test.mjs'])] }).step
+    assert.notEqual(after.action, 'red-proof')
+    assert.equal(after.action, 'verify-final', 'the final check is the one place it is checked')
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- judging the proof -------------------------------------------------------
+
+test('red proof: red measured lines record the proof and return the implementation wave\'s first batch', () => {
+  const { root, step } = rpRun()
+  try {
+    const next = rpJudge(root, step, {
+      'test/a.test.mjs': { names: ['adds two numbers'] },
+      'test/b.test.mjs': { names: ['rejects a string'] }
+    })
+    assert.equal(next.action, 'run-batch', next.reason)
+    assert.equal(next.wave, 2)
+    assert.ok(next.spawns.length >= 1)
+    rpNoBanner(next, 'when every file reads red')
+
+    // The state holds each file's outcome, apart from the inter-wave names.
+    const state = rpState(root)
+    assert.equal(state.redProof.wave, 1)
+    const byPath = Object.fromEntries(state.redProof.files.map(f => [f.path, f]))
+    assert.deepEqual(Object.keys(byPath).sort(), RP_TESTS)
+    assert.equal(byPath['test/a.test.mjs'].outcome, 'red')
+    assert.equal(byPath['test/a.test.mjs'].exitCode, 1)
+    assert.deepEqual(byPath['test/a.test.mjs'].names, ['adds two numbers'])
+    assert.deepEqual(byPath['test/b.test.mjs'].names, ['rejects a string'])
+    assert.equal(state.verificationsUsed || 0, 0, 'no check slot was spent')
+    assert.equal(state.verifyFailures || 0, 0, 'no fix attempt was spent')
+    assert.ok(!state.failingNames || state.failingNames.length === 0, 'the inter-wave names are not written')
+    assert.deepEqual(
+      state.skippedVerifications.map(s => ({ wave: s.wave, reason: s.reason })),
+      [{ wave: 1, reason: SKIP_VERIFY_RED }],
+      'the skip record stays'
+    )
+
+    // The trajectory: one proof event, the wave action under its own source, no judgement.
+    const events = rpEvents(root)
+    const proofs = events.filter(e => e.type === 'red-proof')
+    assert.equal(proofs.length, 1)
+    assert.equal(String(proofs[0].wave), '1')
+    assert.deepEqual(proofs[0].files.map(f => f.path).sort(), RP_TESTS)
+    assert.ok(proofs[0].files.every(f => f.outcome === 'red'))
+    assert.ok(!proofs[0].skipped, 'a proof that ran records no skip cause')
+    const written = JSON.stringify(proofs[0])
+    assert.ok(!written.includes('adds two numbers') && !written.includes('rejects a string'), 'no test name')
+    const actions = events.filter(e => e.type === 'wave-action' && e.source === 'record-red-proof')
+    assert.equal(actions.length, 1)
+    assert.equal(actions[0].action, 'red-proof')
+    assert.ok(
+      events.some(e => e.type === 'cli-exit' && String(e.command).includes('record-red-proof')),
+      'the paired cli-exit names the verb'
+    )
+    assert.deepEqual(events.filter(e => e.type === 'verify-judgement'), [], 'a proof is not a judged check')
+
+    // And the batch the state now names was logged as spawned, once.
+    assert.deepEqual(laneSpawnsLogged(root), ['1.1', ...next.lanes.map(l => l[0].id)])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a file measured 0 is named in LEADING TESTS ALREADY PASS and the run still advances', () => {
+  const { root, step } = rpRun()
+  try {
+    // The agent reported a failure the wrapper did not measure: the measured code decides.
+    const next = rpJudge(root, step, {
+      'test/a.test.mjs': { names: ['adds two numbers'] },
+      'test/b.test.mjs': { exit: 0, reported: 1, names: ['phantom failure'], passing: 3 }
+    })
+    assert.equal(next.action, 'run-batch', next.reason)
+    assert.equal(next.wave, 2)
+    const banner = rpBannerWith(next, RP_BANNERS.pass, 'wave 1', 'test/b.test.mjs', '3')
+    assert.ok(!banner.includes('test/a.test.mjs'), 'the red file is not named')
+    assert.deepEqual(rpBanners(next, RP_BANNERS.notShown), [])
+    const byPath = Object.fromEntries(rpState(root).redProof.files.map(f => [f.path, f]))
+    assert.equal(byPath['test/b.test.mjs'].outcome, 'passes')
+    assert.equal(byPath['test/a.test.mjs'].outcome, 'red')
+    const event = rpEvents(root).find(e => e.type === 'red-proof')
+    assert.equal(event.files.find(f => f.path === 'test/b.test.mjs').outcome, 'passes')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a file with no measured line is named in RED NOT SHOWN with its cause and the run advances', () => {
+  const { root, step } = rpRun()
+  try {
+    const next = rpJudge(root, step, { 'test/b.test.mjs': { measured: false } })
+    assert.equal(next.action, 'run-batch', next.reason)
+    const banner = rpBannerWith(next, RP_BANNERS.notShown, 'wave 1', 'test/b.test.mjs', 'no measured line')
+    assert.ok(!banner.includes('test/a.test.mjs'))
+    assert.deepEqual(rpBanners(next, RP_BANNERS.pass), [])
+    const byPath = Object.fromEntries(rpState(root).redProof.files.map(f => [f.path, f]))
+    assert.equal(byPath['test/b.test.mjs'].outcome, 'unproven')
+    assert.equal(byPath['test/a.test.mjs'].outcome, 'red')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a file outside the unit working directory is not run and is named in RED NOT SHOWN', () => {
+  const { root, step } = rpRun({
+    profile: { version: 1, unit: { command: 'node --test', cwd: 'web', single_file: 'node --test <path>' } },
+    tests: ['web/x.test.mjs', 'tools/check.test.mjs']
+  })
+  try {
+    assert.equal(step.action, 'red-proof')
+    const lines = rpExecLines(root, step)
+    assert.equal(lines.length, 1, 'only the file under the unit working directory is run')
+    assert.ok(lines[0].command.includes('x.test.mjs'))
+    assert.equal(lines[0].cwd, 'web')
+    const next = rpJudge(root, step, { 'web/x.test.mjs': {} })
+    assert.equal(next.action, 'run-batch', next.reason)
+    rpBannerWith(next, RP_BANNERS.notShown, 'wave 1', 'tools/check.test.mjs')
+    assert.match(rpBanners(next, RP_BANNERS.notShown)[0], /outside/)
+    const event = rpEvents(root).find(e => e.type === 'red-proof')
+    assert.equal(event.files.length, 1, 'the file that was not run is counted as left out, not listed as run')
+    assert.ok(JSON.stringify(event.leftOut).length > 2, 'the event says how many files were left out')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a test file changed between the proof step and its judgement is named in TESTS CHANGED IN A GUARDED STAGE', () => {
+  const { root, step } = rpRun()
+  try {
+    const lines = rpExecLines(root, step)
+    assert.ok(lines.length > 0)
+    writeFileSync(join(root, 'test/a.test.mjs'), "import test from 'node:test'\ntest('edited by the proof agent', () => {})\n")
+    const next = rpJudge(root, step)
+    assert.notEqual(next.action, 'halt', next.reason)
+    assert.equal(next.action, 'run-batch', 'the run goes on')
+    rpBannerWith(next, GATE_BANNERS.tests, 'test/a.test.mjs')
+    const banner = gateBanners(next, GATE_BANNERS.tests)[0]
+    assert.ok(!banner.includes('test/b.test.mjs'), banner)
+    // The first measured line decides, so the edit did not change the file's outcome.
+    const byPath = Object.fromEntries(rpState(root).redProof.files.map(f => [f.path, f]))
+    assert.equal(byPath['test/a.test.mjs'].outcome, 'red')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: an untouched tree raises no guarded-stage banner when the proof is judged', () => {
+  const { root, step } = rpRun()
+  try {
+    const next = rpJudge(root, step)
+    assert.deepEqual(gateBanners(next, GATE_BANNERS.tests), [])
+    assert.deepEqual(gateBanners(next, GATE_BANNERS.profile), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- a proof that cannot be planned ------------------------------------------
+
+test('red proof: a profile with no single-file form skips the proof, says why and advances', () => {
+  const { root, step } = rpRun({
+    profile: { version: 1, unit: { command: 'node --test', cwd: '.' } }
+  })
+  try {
+    assert.equal(step.action, 'red-proof')
+    assert.equal(step.spawns.length, 0, 'no agent is spawned for a proof that cannot be planned')
+    const banner = rpBannerWith(step, RP_BANNERS.skipped, 'wave 1')
+    assert.match(banner, /single[-_ ]file/)
+    assert.deepEqual(step.then.argv, ['run', 'judge', '--context', 'red-proof'], 'the continuation records the skip')
+
+    const next = run(root, [...step.then.argv]).step
+    assert.equal(next.action, 'run-batch', next.reason)
+    assert.equal(next.wave, 2, 'the continuation advances to the following wave')
+    const proofs = rpEvents(root).filter(e => e.type === 'red-proof')
+    assert.equal(proofs.length, 1)
+    assert.ok(proofs[0].skipped, 'the event carries the cause')
+    assert.deepEqual(proofs[0].files || [], [])
+    assert.ok(rpState(root).redProof, 'the skip is stored on the state')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a form the proof cannot fill skips the proof naming the placeholder', () => {
+  const { root, step } = rpRun({
+    profile: { version: 1, unit: { command: 'node --test', cwd: '.', single_file: 'node --test <pattern>' } }
+  })
+  try {
+    assert.equal(step.action, 'red-proof')
+    assert.equal(step.spawns.length, 0)
+    rpBannerWith(step, RP_BANNERS.skipped, 'wave 1', '<pattern>')
+    assert.equal(run(root, [...step.then.argv]).step.wave, 2)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a failing-test wave that changed no test file skips the proof naming that cause', () => {
+  const { root, step } = rpRun({ tests: ['src/helper.mjs'] })
+  try {
+    assert.equal(step.action, 'red-proof')
+    assert.equal(step.spawns.length, 0)
+    rpBannerWith(step, RP_BANNERS.skipped, 'wave 1', 'no test file observed')
+    const next = run(root, [...step.then.argv]).step
+    assert.equal(next.action, 'run-batch', next.reason)
+    assert.equal(next.wave, 2)
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- a run that stops at the proof -------------------------------------------
+
+test('red proof: a later run subcommand reading a state at the proof phase emits the same proof', () => {
+  const { root, step } = rpRun()
+  try {
+    assert.equal(step.action, 'red-proof')
+    // The step owes its continuation; a fresh process reads it again with `run next`,
+    // which the sequence guard admits once the manifest names none.
+    file(root, '.claude/ship/run.json', { ...manifestOf(root), lastThen: null })
+    const again = run(root, ['run', 'next']).step
+    assert.equal(again.action, 'red-proof')
+    assert.equal(again.wave, 1)
+    assert.deepEqual(again.then.argv, step.then.argv)
+    assert.deepEqual(
+      rpExecLines(root, again).map(l => l.command),
+      rpExecLines(root, step).map(l => l.command),
+      'the same files, with the same commands'
+    )
+    // And the re-emitted proof is the one that is judged, once.
+    const next = rpJudge(root, again)
+    assert.equal(next.action, 'run-batch', next.reason)
+    assert.equal(rpEvents(root).filter(e => e.type === 'red-proof').length, 1)
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- the proof leaves the inter-wave check's clock alone ---------------------
+
+test('red proof: the next inter-wave check holds none of the proof\'s measured lines or time', () => {
+  const { root, step } = rpRun({
+    tests: ['test/a.test.mjs'],
+    tasks: RP_THREE_TASKS,
+    classified: RP_THREE_CLASSIFIED
+  })
+  try {
+    assert.equal(step.action, 'red-proof')
+    // Each proof line carries 7777 ms; were they charged, the total would show it.
+    const wave2 = rpJudge(root, step, { 'test/a.test.mjs': {} })
+    assert.equal(wave2.action, 'run-batch', wave2.reason)
+    assert.equal(wave2.wave, 2)
+    assert.equal(existsSync(join(root, VERIFY_TIMINGS_PATH)), false, 'the proof\'s lines were cleared')
+
+    const check = completeBatch(root, wave2)
+    assert.equal(check.action, 'verify', 'wave 2 is a real inter-wave check')
+    assert.equal(check.context, 'inter-wave')
+    assert.equal(manifestOf(root).verifyElapsedMs || 0, 0, 'nothing was charged before the check')
+    const judged = measuredJudge(root, check, [measuredUnit()])
+    assert.notEqual(judged.action, 'halt', judged.reason)
+    assert.equal(manifestOf(root).verifyElapsedMs, 5, 'only the check\'s own measured line was charged')
+    for (const prefix of Object.values(MEASURED_PREFIXES)) {
+      assert.deepEqual(spokenWith(judged, prefix), [], `${prefix}: ${JSON.stringify(judged.banners)}`)
+    }
+    assert.equal(rpState(root).verificationsUsed, 1, 'the check spent its own slot, and the proof spent none')
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- the final check compares the proof --------------------------------------
+
+/** Drive a two-wave proof to its judged state and wave 2's recorded batch: the step after it is the final check. */
+function rpToFinal(over = {}, outcomes = {}) {
+  const run1 = rpRun(over)
+  assert.equal(run1.step.action, 'red-proof')
+  const wave2 = rpJudge(run1.root, run1.step, outcomes)
+  assert.equal(wave2.action, 'run-batch', wave2.reason)
+  const final = run(run1.root, [...wave2.then.argv], {
+    results: wave2.spawns.map((_, i) => laneOk(wave2.lanes[i].map(t => t.id)))
+  }).step
+  return { ...run1, final }
+}
+
+test('red proof: a proven file deleted from the tree is named in PROVEN TESTS REMOVED and the verdict is unchanged', () => {
+  const { root, final } = rpToFinal()
+  try {
+    assert.equal(final.action, 'verify-final')
+    assert.equal(final.skipped, false)
+    rmSync(join(root, 'test/a.test.mjs'))
+    const judged = measuredJudge(root, final, [measuredUnit()])
+    assert.equal(judged.action, 'commit', `a green final check commits: ${judged.reason}`)
+    const banner = rpBannerWith(judged, RP_BANNERS.removed, 'test/a.test.mjs')
+    assert.ok(!banner.includes('test/b.test.mjs'), 'the file still in the tree is not named')
+    assert.deepEqual(rpBanners(judged, RP_BANNERS.stillFailing), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a final check that planned no step still names a proven file deleted from the tree', () => {
+  const { root, final } = rpToFinal({
+    profile: { version: 1, unit: { cwd: '.', single_file: 'node --test <path>' } }
+  })
+  try {
+    assert.equal(final.action, 'verify-final')
+    assert.equal(final.skipped, true, 'the profile names no unit command, so the check plans no step')
+    rmSync(join(root, 'test/a.test.mjs'))
+    const judged = run(root, [...final.then.argv]).step
+    assert.equal(judged.action, 'commit', judged.reason)
+    rpBannerWith(judged, RP_BANNERS.removed, 'test/a.test.mjs')
+    // The names cannot be compared with a final result that never ran, and that is said.
+    rpBannerWith(judged, RP_BANNERS.notCompared, 'wave 1')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a proven name the final unit result reports failing is named in PROVEN TESTS STILL FAILING', () => {
+  const { root, final } = rpToFinal({}, { 'test/a.test.mjs': { names: ['adds two numbers'] } })
+  try {
+    assert.equal(final.action, 'verify-final')
+    const judged = measuredJudge(root, final, [
+      measuredUnit({ exitCode: 1, total: 3, passed: 2, failed: 1, failures: ['✕ adds two numbers'] })
+    ])
+    rpBannerWith(judged, RP_BANNERS.stillFailing, 'adds two numbers')
+    assert.deepEqual(rpBanners(judged, RP_BANNERS.removed), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a green final check with every proven file present raises no proof banner', () => {
+  const { root, final } = rpToFinal()
+  try {
+    assert.equal(final.action, 'verify-final')
+    rpNoBanner(final, 'on the final check\'s own step')
+    const judged = measuredJudge(root, final, [measuredUnit()])
+    assert.equal(judged.action, 'commit', judged.reason)
+    rpNoBanner(judged, 'when the final check was judged')
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- a test-first run with no proof of its own -------------------------------
+
+test('red proof: a solo test-first run says its proof was skipped, naming the solo plan, at its final check', () => {
+  const { root, change } = repo('tdd-thing', { tasks: TDD_TASKS })
+  try {
+    file(root, PROFILE_PATH, RP_PROFILE)
+    const started = run(root, ['run', 'start', '--change', change, '--mode', 'solo']).step
+    file(root, '.claude/ship/classified.json', TDD_CLASSIFIED)
+    const batch = run(root, [...started.then.argv]).step
+    assert.equal(batch.action, 'run-batch')
+    assert.equal(batch.lanes.length, 1, 'solo is one lane')
+    file(root, 'test/thing.test.mjs', 'export {}\n')
+    const final = run(root, [...batch.then.argv], {
+      results: batch.lanes.map(lane => ({ tasks: lane.map(t => rpLane(t.id, ['test/thing.test.mjs']).tasks[0]) }))
+    }).step
+    assert.equal(final.action, 'verify-final', final.reason)
+    assert.notEqual(final.action, 'red-proof')
+    const judged = measuredJudge(root, final, [measuredUnit()])
+    assert.equal(judged.action, 'commit', judged.reason)
+    rpBannerWith(judged, RP_BANNERS.skipped, 'solo')
+    assert.equal(rpEvents(root).filter(e => e.type === 'red-proof').length, 0, 'no proof was made, so none is recorded')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a proven run under --apply-only carries PROVEN TESTS NOT COMPARED on its close step', () => {
+  const { root, step } = rpRun({ flags: ['--apply-only'] })
+  try {
+    assert.equal(step.action, 'red-proof', '--apply-only still proves the failing tests before the implementation')
+    const wave2 = rpJudge(root, step)
+    assert.equal(wave2.action, 'run-batch', wave2.reason)
+    const closing = run(root, [...wave2.then.argv], {
+      results: wave2.spawns.map((_, i) => laneOk(wave2.lanes[i].map(t => t.id)))
+    }).step
+    assert.equal(closing.action, 'close', closing.reason)
+    rpBannerWith(closing, RP_BANNERS.notCompared, 'wave 1', '--apply-only')
+    assert.deepEqual(rpBanners(closing, RP_BANNERS.skipped), [], 'the proof ran, so it is not said to be skipped')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: an --apply-only run whose proof read no file red has nothing to compare and says nothing', () => {
+  const { root, step } = rpRun({ flags: ['--apply-only'], tests: ['test/a.test.mjs'] })
+  try {
+    const wave2 = rpJudge(root, step, { 'test/a.test.mjs': { exit: 0, names: [] } })
+    const closing = run(root, [...wave2.then.argv], {
+      results: wave2.spawns.map((_, i) => laneOk(wave2.lanes[i].map(t => t.id)))
+    }).step
+    assert.equal(closing.action, 'close', closing.reason)
+    assert.deepEqual(rpBanners(closing, RP_BANNERS.notCompared), [])
   } finally {
     cleanup(root)
   }

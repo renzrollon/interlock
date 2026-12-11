@@ -1290,3 +1290,12 @@ test('dependency names judged: positive, printed, and read by lib/merge-confiden
   const source = readFileSync(join(ROOT, 'lib', 'merge-confidence.mjs'), 'utf8')
   assert.ok(source.includes('LIMITS.maxDependencyNamesJudged'), 'lib/merge-confidence.mjs must read LIMITS.maxDependencyNamesJudged')
 })
+
+test('red proof bound: maxRedProofFiles is a positive integer, printed, and read by name', () => {
+  assert.ok(Number.isInteger(LIMITS.maxRedProofFiles), 'LIMITS.maxRedProofFiles is an integer')
+  assert.ok(LIMITS.maxRedProofFiles > 0)
+  assert.ok(formatLimits().includes(String(LIMITS.maxRedProofFiles)), 'formatLimits prints a row for it')
+  assert.match(formatLimits(), /red[- ]proof/i)
+  const source = readFileSync(join(ROOT, 'lib', 'run-red-proof.mjs'), 'utf8')
+  assert.ok(source.includes('maxRedProofFiles'), 'lib/run-red-proof.mjs reads the bound by name')
+})

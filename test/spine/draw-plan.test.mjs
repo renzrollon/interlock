@@ -439,3 +439,26 @@ test('a skip carrying its wave position is placed by it, with no ambiguity', () 
   const next = rows.find(r => r.key === 'verify:1').text
   assert.ok(!/skip/.test(next.replace('no skip recorded', '')), next)
 })
+
+test('red proof: the proof phase draws the same current-wave marker as verify', () => {
+  const task = (id, group) => ({ id, group, tier: 2, model: 'sonnet', description: `task ${id}` })
+  const waves = [
+    { group: 1, kind: 'impl', red: true, batches: [[[task('1.1', 1)]]] },
+    { group: 2, kind: 'impl', batches: [[[task('2.1', 2)]]] }
+  ]
+  const plan = { waves, testWave: null, deferred: [] }
+  const at = phase => ({
+    runId: 'r-proof',
+    waves,
+    cursor: { waveIndex: 0, batchIndex: 1, phase },
+    completed: ['1.1'],
+    failures: [],
+    skippedVerifications: [{ wave: 1, waveKind: 'impl', reason: 'red-wave-expected-failing' }],
+    unresolved: [],
+    halt: null
+  })
+  const board = phase => drawPlanBoard(plan, { columns: 400, state: at(phase) }).join('\n')
+  const proof = board('red-proof')
+  assert.equal(proof, board('verify'), 'the proof phase is marked as the verify phase is')
+  assert.notEqual(proof, board('batch'), 'and the marker is not the batch one')
+})

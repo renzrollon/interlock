@@ -372,3 +372,36 @@ test('the committed halted run, walked through both walkers', async () => {
   assert.equal(by[CLOSE].close, 'run-halt')
   assert.equal(by[CLOSE].receiptHalted, true)
 })
+
+// --- the red proof (spec: ship-run, red-proof event) ---------------------------
+
+test('red proof: a completed trajectory with red files passes halt-on-unit-red and known-actions', async () => {
+  const { walkTrajectory } = await load()
+  const records = run(
+    { type: 'run-start' },
+    action({ action: 'run-batch', source: 'create' }),
+    exit('wave-state create'),
+    action({ action: 'red-proof', source: 'record-red-proof', wave: '1' }),
+    exit('wave-state record-red-proof'),
+    {
+      type: 'red-proof',
+      wave: 1,
+      counts: { red: 2, passes: 0, notShown: 0, couldNotRun: 0, unproven: 0 },
+      files: [
+        { path: 'test/a.test.mjs', outcome: 'red' },
+        { path: 'test/b.test.mjs', outcome: 'red' }
+      ],
+      skipped: null
+    },
+    action({ action: 'verify', source: 'record-batch' }),
+    exit('wave-state record-batch'),
+    { type: 'verify-judgement', context: 'final', halt: false, unitStatus: 'green' },
+    { type: 'run-receipt' },
+    { type: 'run-complete' }
+  )
+  const by = Object.fromEntries(walkTrajectory(records).map(f => [f.id, f]))
+  assert.equal(by['trajectory-known-actions'].status, 'pass', by['trajectory-known-actions'].detail)
+  assert.equal(by['trajectory-halt-on-unit-red'].status, 'pass')
+  assert.equal(by['trajectory-halt-on-unit-red'].haltingJudgements, 0)
+  assert.equal(by['trajectory-required-event-types'].status, 'pass', by['trajectory-required-event-types'].detail)
+})

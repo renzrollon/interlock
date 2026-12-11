@@ -421,10 +421,13 @@ test('the spec skill states how ship treats the red wave, including the check it
     /own inter-wave check is skipped, by design/i,
     'the skipped check is the one surprising thing about the red wave'
   )
+  // Bounded pin rule: now pins ship/red-proof "The spec skill SHALL say what the
+  // proof observes and what it cannot". The proof names a file that already
+  // passes; what it cannot see is a passing test inside a failing file.
   assert.match(
     text,
-    /cannot tell a genuinely failing suite from one that already passed/i,
-    'and what that skip costs, since nothing downstream will say it'
+    /a passing test inside a failing file is not named/i,
+    'and what the proof cannot see, since nothing downstream will say it'
   )
   assert.match(
     text,
@@ -444,9 +447,12 @@ test('the spec skill states how ship treats the red wave, including the check it
   assert.ok(handoff !== -1, 'the handoff section must still exist for the report to live in')
   const closing = text.slice(handoff)
   assert.match(closing, /task shape/i, 'the handoff must report the shape it chose')
+  // Bounded pin rule: now pins ship/red-proof "The spec skill SHALL say what the
+  // proof observes and what it cannot", scenario "the hand-off still asks the reviewer".
+  assert.match(closing, /skip that wave's own check/i, 'the handoff still says the red wave is not checked')
   assert.match(
     closing,
-    /skip that wave's check/i,
+    /confirm the leading tests actually fail/i,
     'and hand the reviewer the one question the run cannot answer for them'
   )
 
@@ -4691,4 +4697,33 @@ test('test gate docs: docs/13 names the banners and the file list, and no doc sp
       assert.ok(!text.includes(digits), `${label} must not spell the value of ${key}`)
     }
   }
+})
+
+test('red proof skill: the spec skill, docs and test profile carry the red-proof tokens and not the bound', async () => {
+  const { LIMITS } = await import('../lib/limits.mjs')
+  const read = rel => readFileSync(join(ROOT, rel), 'utf8')
+  const spec = read('skills/spec/SKILL.md')
+  const docs10 = read('docs/10-agentic-workflow-ship-and-spec.md')
+  const docs06 = read('docs/06-why-it-works.md')
+  const profile = read('shared/TEST-PROFILE.md')
+  const start = spec.indexOf('Where the tests go')
+  assert.ok(start !== -1, 'skills/spec/SKILL.md has a "Where the tests go" text')
+  const tests = spec.slice(start, spec.indexOf('\n## ', start) === -1 ? undefined : spec.indexOf('\n## ', start))
+  for (const token of ['own inter-wave check is skipped, by design', 'proves', 'LEADING TESTS ALREADY PASS', 'passing test inside a failing file']) {
+    assert.ok(tests.includes(token), `spec skill "Where the tests go" lacks: ${token}`)
+  }
+  const h = spec.indexOf('## 6. Hand off to the human')
+  assert.ok(h !== -1, 'spec skill has a section 6')
+  const handoff = spec.slice(h)
+  for (const token of ['confirm', '(guard)', 'LEADING TESTS ALREADY PASS']) {
+    assert.ok(handoff.includes(token), `spec skill section 6 lacks: ${token}`)
+  }
+  for (const token of ['LEADING TESTS ALREADY PASS', 'red-proof']) assert.ok(docs10.includes(token), `docs/10 lacks: ${token}`)
+  assert.ok(docs06.includes('red-proof'), 'docs/06 lacks: red-proof')
+  for (const token of ['<file>', 'exact text']) assert.ok(profile.includes(token), `shared/TEST-PROFILE.md lacks: ${token}`)
+  const value = LIMITS.maxRedProofFiles
+  assert.ok(value !== undefined, 'LIMITS.maxRedProofFiles exists')
+  const bound = new RegExp(`(?<!\\d)${value}(?!\\d)`)
+  assert.ok(!bound.test(spec), 'skills/spec/SKILL.md must not spell the value of maxRedProofFiles')
+  assert.ok(!bound.test(docs10), 'docs/10 must not spell the value of maxRedProofFiles')
 })

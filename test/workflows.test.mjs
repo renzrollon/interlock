@@ -1916,6 +1916,20 @@ test('run-judge banner prefix: every banner prefix of the run judge has a docs/0
   assert.ok(!new RegExp(`^### .*\`?${first}\`?`, 'm').test(without))
 })
 
+test('RED_PROOF_BANNER_PREFIXES: every banner prefix of the red proof has a docs/04 heading', async () => {
+  // Imported inside the test so a missing module fails this test by name, not the whole file at link time.
+  const { RED_PROOF_BANNER_PREFIXES } = await import('../lib/run-red-proof.mjs')
+  const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  assert.equal(RED_PROOF_BANNER_PREFIXES.length, 6)
+  assert.ok(RED_PROOF_BANNER_PREFIXES.every(p => /^[A-Z][A-Z ]+:$/.test(p)), 'each prefix is capitals ending in a colon')
+  const missing = RED_PROOF_BANNER_PREFIXES.map(p => p.replace(/:$/, '')).filter(name => !new RegExp(`^### .*\`?${name}\`?`, 'm').test(docs))
+  assert.deepEqual(missing, [], `a banner prefix with no \`### \` heading in docs/04-when-it-stops.md: ${missing.join(', ')}`)
+  // The check itself: a doc without a heading for one is caught.
+  const first = RED_PROOF_BANNER_PREFIXES[0].replace(/:$/, '')
+  const without = docs.replace(new RegExp(`^### .*\`?${first}\`?.*$`, 'm'), '### something else')
+  assert.ok(!new RegExp(`^### .*\`?${first}\`?`, 'm').test(without))
+})
+
 test('TEST_GATE_BANNER_PREFIXES: every banner prefix of the test gate has a docs/04 heading', async () => {
   // The banner text lives in lib/test-gate.mjs, so the scan of lib/run.mjs above never sees it.
   const { TEST_GATE_BANNER_PREFIXES } = await import('../lib/test-gate.mjs')

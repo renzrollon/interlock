@@ -4548,6 +4548,10 @@ async function main() {
         }
       }
 
+      if (sub === 'judge' && !['inter-wave', 'final', 'red-proof'].includes(flags.context ?? 'final')) {
+        die(`--context must be inter-wave|final|red-proof (got "${flags.context}")`)
+      }
+
       // The sequence guard. The manifest records the argv the last step named as
       // its continuation; a driver that skipped a step, repeated one, or invented
       // a subcommand would otherwise advance the state machine twice or record a
@@ -4698,9 +4702,6 @@ async function main() {
         step = runRecordBatch(ctx, { results: resultList, hostRecords })
       } else if (sub === 'judge') {
         const context = flags.context === undefined ? 'final' : String(flags.context)
-        if (context !== 'inter-wave' && context !== 'final') {
-          die(`--context must be inter-wave|final (got "${context}")`)
-        }
         step = runJudge(ctx, { context, results: resultList, hostRecords })
       } else if (sub === 'verify-final') {
         step = runVerifyFinal(ctx)
