@@ -162,6 +162,21 @@ The pin at `test/skills.test.mjs:420-423` (`own inter-wave check is skipped, by 
   - Confirm with `git diff --stat` that `hooks/` and `.claude-plugin/plugin.json` are unchanged, and with `git diff cli/interlock` that only the `run judge` context lines changed.
   - Verify: every command above exits 0, and `npm test` reports no failure.
 
+## 4. Review answers (PR #55, 2026-12-11)
+
+- [x] 4.1 Say a skip found at the judgement (review M1, D40). `redProofJudge` in `lib/run-red-proof.mjs` raises `RED PROOF SKIPPED` on the step it returns when the plan file is gone or unreadable or the judgement failed, and stays silent for a skip the proof step planned.
+  - Verify: `node --test --test-name-pattern "red proof" test/spine/run.test.mjs` passes, with "a plan file gone or unreadable at the judgement" and "a skip the proof step already said is not said again" among its tests.
+- [x] 4.2 Hand the runner one filename (review M5 and its third open question, D41, D43). `planRedProof` fills a path that begins with `-` in absolute, and `formOf` replaces a quoted placeholder together with its quotes.
+  - Verify: `node --test test/spine/run-red-proof.test.mjs` passes on Node 18, 20, 22, 24 and 26; its real-run test executes the briefing's lines through `node cli/interlock verify exec`. `node --test --test-name-pattern "real verify exec" test/spine/run.test.mjs` passes: the same lines, run for real, judged by `run judge --context red-proof` (the blast radius review's note that no test ran a real `verify exec`).
+- [x] 4.3 Compare whole names at the final check (review M6, D42). `failingNamesOf` in `lib/verify.mjs` takes `{ whole: true }`, and `proofCompareBanners` passes it.
+  - Verify: `node --test --test-name-pattern "longer than the halt row" test/spine/run-red-proof.test.mjs` passes.
+- [x] 4.4 Make the two banner builders say a failure (review, first open question, D44).
+  - Verify: `node --test --test-name-pattern "cannot be" test/spine/run-red-proof.test.mjs` passes.
+- [x] 4.5 Correct the text (review M3, D45): `docs/10-agentic-workflow-ship-and-spec.md` step 6 says what does stop a run at the proof; `docs/04-when-it-stops.md` and `shared/TEST-PROFILE.md` carry 4.1 to 4.4; `CHANGELOG.md` names the path rule and the judged skip.
+  - Verify: `node --test test/skills.test.mjs test/workflows.test.mjs` passes.
+- [x] 4.6 Name the two new modules in a requirement of the delta spec, which is what the merge verdict's `spec.coverage` asked for.
+  - Verify: `openspec validate prove-the-leading-tests-fail-first --strict` passes.
+
 ## Workflow follow-up
 
 - Archive the change after its pull request merges: `openspec archive prove-the-leading-tests-fail-first`.

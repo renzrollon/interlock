@@ -93,6 +93,22 @@ Each settle record SHALL be written to the state home's `.claude/metrics/`: from
 - **WHEN** replies runs there with `--metrics x`
 - **THEN** standard error carries exactly one line, holding both `settle replies not recorded:` and `state home not resolved`, and no line says the record was written
 
+### Requirement: The settle records SHALL be built and written by one module that never throws
+
+The disposition rows, the two record writers, the check of the `merge-confidence` recording flags and the one line said about a write SHALL be held in `lib/settle-record.mjs`. Its writers SHALL return what happened and SHALL never throw. Recording a settle pass SHALL say one line beginning `settle pass not recorded:` for any error that stops it, and SHALL never throw.
+
+#### Scenario: Happy path — a writer returns what happened
+
+- **GIVEN** a state home whose `.claude/metrics/` cannot be written
+- **WHEN** a settle record is written
+- **THEN** the writer returns that nothing was written and the reason, and throws nothing
+
+#### Scenario: Failure — an error nobody expected is still said
+
+- **GIVEN** a state home whose path fails when it is read
+- **WHEN** a settle pass is recorded
+- **THEN** one line beginning `settle pass not recorded:` carries the error, and nothing is thrown
+
 ### Requirement: The settle skill SHALL pass the recording flags on its verdict line and every reply line when a change resolved
 
 When a change resolved, the §6b verdict line SHALL carry `--metrics <change>` and `--pr <n>` (`<iid>` on GitLab), and each of the three `settle replies` lines SHALL carry `--metrics <change>`, after `--result` where the line has one. With no change resolved, no line SHALL carry either flag. The `--label-names` line and both `--markdown` lines SHALL carry neither flag. A test SHALL pin each line by token.

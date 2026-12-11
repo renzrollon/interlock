@@ -4,7 +4,9 @@
 //
 // Pure over plain values throughout: every plan is built here from an observed
 // path list, a profile and an `exists` predicate this file passes, and every
-// measured line is written here. No repository, no spawn.
+// measured line is written here. No repository, no spawn. The one exception is
+// the last section but one, which runs a briefing's own lines through the real
+// `interlock verify exec` in a temporary directory and judges the record it wrote.
 //
 // The two modules do not exist until 2.1, so both are read through `await
 // import`, and a missing module fails each test by name, not the file at link.
@@ -20,13 +22,15 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { execSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execSync, spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { LIMITS } from '../../lib/limits.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const BIN = join(ROOT, 'cli', 'interlock')
 const load = () => import('../../lib/run-red-proof.mjs')
 const loadPrompt = () => import('../../lib/prompts/red-proof.mjs')
 
@@ -107,6 +111,32 @@ test('red proof module: a <path> form and an npx jest form get the quoted relati
   assert.equal(a.commands[0].command, "node --test 'test/my file.test.mjs'")
   const b = await plan(['test/a.test.mjs'], { profile: profileOf({ single_file: 'npx jest <file>' }) })
   assert.equal(b.commands[0].command, 'npx jest test/a.test.mjs')
+})
+
+test('red proof module: a path that begins with a dash is handed over absolute, so the runner reads a filename', async () => {
+  // Quoting alone does not do it: the shell strips the quotes and the runner still reads an option.
+  const p = await plan(['--require=./x.test.mjs', '-a b.test.mjs', 'test/-c.test.mjs'])
+  const byPath = Object.fromEntries(p.commands.map(c => [c.path, c.command]))
+  assert.equal(byPath['--require=./x.test.mjs'], 'node --test /repo/--require=./x.test.mjs')
+  assert.equal(byPath['-a b.test.mjs'], "node --test '/repo/-a b.test.mjs'")
+  assert.equal(byPath['test/-c.test.mjs'], 'node --test test/-c.test.mjs', 'a dash inside the path is no option')
+  // It is the path the runner would be handed that counts: the one relative to the unit directory.
+  const web = await plan(['web/-c.test.mjs', 'web/d.test.mjs'], { profile: profileOf({ cwd: 'web' }) })
+  assert.deepEqual(web.commands.map(c => c.command), ['node --test /repo/web/-c.test.mjs', 'node --test d.test.mjs'])
+  const appended = await plan(['-a.test.mjs'], { profile: profileOf({ single_file: 'npx vitest run' }) })
+  assert.equal(appended.commands[0].command, 'npx vitest run /repo/-a.test.mjs')
+})
+
+test('red proof module: a form that quotes its placeholder gives those quotes up to the path\'s own', async () => {
+  // Kept, they would make the proof's single quotes literal: the runner is handed a name no file has.
+  for (const form of ['node --test "<path>"', "node --test '<path>'", 'npx jest "<file>" --ci']) {
+    const tail = form.endsWith('--ci') ? ' --ci' : ''
+    const head = form.startsWith('npx') ? 'npx jest' : 'node --test'
+    const spaced = await plan(['test/my file.test.mjs'], { profile: profileOf({ single_file: form }) })
+    assert.equal(spaced.commands[0].command, `${head} 'test/my file.test.mjs'${tail}`, form)
+    const plain = await plan(['test/a.test.mjs'], { profile: profileOf({ single_file: form }) })
+    assert.equal(plain.commands[0].command, `${head} test/a.test.mjs${tail}`, form)
+  }
 })
 
 test('red proof module: a form with no placeholder and no path gets the path appended after a space', async () => {
@@ -333,6 +363,23 @@ test('red proof module: a skipped proof says RED PROOF SKIPPED with its cause', 
   assert.match(banners[0], /single-file/)
 })
 
+test('red proof module: a judged proof whose banners cannot be built says so under RED NOT SHOWN', async () => {
+  const { redProofBanners } = await load()
+  const broken = {
+    wave: 1,
+    get files() {
+      throw new Error('boom')
+    },
+    leftOut: [],
+    skipped: null
+  }
+  const banners = redProofBanners(broken)
+  assert.equal(banners.length, 1, JSON.stringify(banners))
+  assert.ok(banners[0].startsWith('RED NOT SHOWN:'), banners[0])
+  assert.match(banners[0], /wave 1/)
+  assert.match(banners[0], /boom/)
+})
+
 // --- the final compare -------------------------------------------------------
 
 const proven = (names = ['rejects a bad token'], over = {}) => ({
@@ -370,6 +417,34 @@ test('red proof module: PROVEN TESTS STILL FAILING names a proven name the final
   assert.equal(still.length, 1, banners.join('\n'))
   assert.match(still[0], /rejects a bad token/)
   assert.doesNotMatch(still[0], /another/, 'only a proven name is named')
+})
+
+test('red proof module: a proven name longer than the halt row\'s cut is still matched, whole', async () => {
+  const long = `rejects a token ${'whose description runs on and on '.repeat(6)}to the very end`
+  assert.ok(long.length > LIMITS.haltFailingNameChars, `${long.length} characters`)
+  const still = async failing => startsWith(await compare(stateOf(proven([long])), { status: 'red', failing }), 'PROVEN TESTS STILL FAILING:')
+  const [banner] = await still([`✕ ${long}`])
+  assert.ok(banner && banner.includes(long), 'the name is named, uncut')
+  // The first line of a failure's text is its name, as the halt row reads it.
+  assert.equal((await still([`✕ ${long}\n    AssertionError: expected 3`])).length, 1)
+  // Two names that differ only past the cut are two names.
+  const other = `${long.slice(0, LIMITS.haltFailingNameChars + 10)} and then ends another way`
+  assert.deepEqual(await still([`✕ ${other}`]), [])
+})
+
+test('red proof module: a compare that cannot be made says PROVEN TESTS NOT COMPARED for a run that holds a proof', async () => {
+  const broken = {
+    wave: 1,
+    get files() {
+      throw new Error('boom')
+    },
+    skipped: null
+  }
+  const banners = await compare(stateOf(broken), green)
+  assert.equal(banners.length, 1, JSON.stringify(banners))
+  assert.ok(banners[0].startsWith('PROVEN TESTS NOT COMPARED:'), banners[0])
+  assert.match(banners[0], /wave 1/)
+  assert.match(banners[0], /boom/)
 })
 
 test('red proof module: still failing prints at most the halt cap and counts the rest', async () => {
@@ -507,6 +582,79 @@ test('red proof module: a command with a space and a single quote comes back unc
   const tail = line.slice(line.indexOf('--command ') + '--command '.length)
   const back = execSync(`sh -c 'printf %s "$1"' _ ${tail}`, { encoding: 'utf8' })
   assert.equal(back, command)
+})
+
+// --- the planned lines through the real wrapper ------------------------------
+//
+// Every test above writes the measured lines itself. Here a shell runs the
+// briefing's own lines, as the proof's agent is told to, so the record judged is
+// the one `interlock verify exec` wrote for a real runner's exit code.
+
+const RED_FILE = "import test from 'node:test'\nimport assert from 'node:assert/strict'\ntest('adds two numbers', () => assert.equal(1 + 1, 3))\n"
+const GREEN_FILE = "import test from 'node:test'\ntest('a guard', () => {})\n"
+
+/** Plan `files` in `root`, run each briefing line in a shell, and judge the record: outcome by path. */
+async function proveForReal(root, files, profile) {
+  const { planRedProof, judgeRedProof } = await load()
+  const { assembleRedProofPrompt } = await loadPrompt()
+  const { quote } = await import('../../lib/prompts/verify.mjs')
+  const { readMeasured } = await import('../../lib/run-judge.mjs')
+  const made = planRedProof(files, {
+    profile,
+    plannedAt: new Date().toISOString(),
+    root,
+    exists: path => existsSync(join(root, path))
+  })
+  assert.equal(made.skipped, null)
+  const record = join(root, made.recordPath)
+  rmSync(record, { force: true })
+  const text = assembleRedProofPrompt({ change: 'demo', wave: 1, index: 1, cwd: made.cwd, recordPath: record, commands: made.commands })
+  const lines = text.split('\n').map(l => l.trim()).filter(l => l.startsWith('interlock verify exec '))
+  assert.equal(lines.length, made.commands.length, 'one line per planned file')
+  // A runner started inside this suite would take itself for one of its files.
+  const env = { ...process.env }
+  delete env.NODE_TEST_CONTEXT
+  for (const line of lines) {
+    const shell = line.replace(/^interlock /, `${quote(process.execPath)} ${quote(BIN)} `)
+    const ran = spawnSync('sh', ['-c', shell], { cwd: root, env, stdio: 'ignore' })
+    assert.equal(ran.error, undefined)
+  }
+  const judged = judgeRedProof(made, readMeasured(record), [])
+  return Object.fromEntries(judged.files.map(f => [f.path, f.outcome]))
+}
+
+test('red proof module: the briefing\'s lines, run for real, read each file by the exit code its own run gave', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'interlock-red-proof-real-'))
+  try {
+    const write = (path, body) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true })
+      writeFileSync(join(root, path), body)
+    }
+    write('test/red.test.mjs', RED_FILE)
+    write('test/green.test.mjs', GREEN_FILE)
+    write('test/my file.test.mjs', GREEN_FILE)
+    // Two passing files whose paths begin with a dash. Handed over bare, the first is
+    // read as `--require` (and the runner then finds every file, the red one among
+    // them) and the second as a bad option: both would read red. With `./` in front
+    // they still would on node 22 and later, whose runner drops it for its child.
+    write('--require=./opt.test.mjs', GREEN_FILE)
+    write('-dash.test.mjs', GREEN_FILE)
+    const files = ['--require=./opt.test.mjs', '-dash.test.mjs', 'test/green.test.mjs', 'test/my file.test.mjs', 'test/red.test.mjs']
+    assert.deepEqual(await proveForReal(root, files, profileOf()), {
+      '--require=./opt.test.mjs': 'passes',
+      '-dash.test.mjs': 'passes',
+      'test/green.test.mjs': 'passes',
+      'test/my file.test.mjs': 'passes',
+      'test/red.test.mjs': 'red'
+    })
+    // A form that quotes its placeholder: the passing file with a space in its name still passes.
+    assert.deepEqual(
+      await proveForReal(root, ['test/my file.test.mjs', 'test/red.test.mjs'], profileOf({ single_file: 'node --test "<path>"' })),
+      { 'test/my file.test.mjs': 'passes', 'test/red.test.mjs': 'red' }
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 // --- the exports -------------------------------------------------------------

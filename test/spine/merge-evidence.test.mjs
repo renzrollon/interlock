@@ -1421,6 +1421,48 @@ test('test diff: text over LIMITS.maxTestPatchBytes returns overBound with the b
   rmSync(root, { recursive: true, force: true })
 })
 
+test('test diff: the read is handed LIMITS.maxTestPatchBytes as its bound', () => {
+  const root = repo()
+  const options = []
+  gatherTestDiff(root, {
+    paths: ['test/a.test.ts'],
+    gitText: (_root, argv, opts) => {
+      if (argv.includes('diff')) options.push(opts)
+      return ONE_FILE_DIFF
+    }
+  })
+  assert.deepEqual(options, [{ maxBuffer: LIMITS.maxTestPatchBytes }])
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('test diff: a read stopped at the bound is over the bound, said as the least it can be, and not a failed read', () => {
+  const root = repo()
+  const { input, notes } = gatherTestDiff(root, {
+    paths: ['test/a.test.ts'],
+    gitText: () => { throw Object.assign(new Error('spawnSync git ENOBUFS'), { code: 'ENOBUFS' }) }
+  })
+  assert.deepEqual(testDiffOf(input), {
+    base: BASE,
+    files: [],
+    overBound: LIMITS.maxTestPatchBytes + 1,
+    overBoundAtLeast: true,
+    read: true
+  })
+  assert.deepEqual(notes, [], 'a patch past the bound is a fact about the change, not a read that failed')
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('test diff: any other error code is still a failed read with its note', () => {
+  const root = repo()
+  const { input, notes } = gatherTestDiff(root, {
+    paths: ['test/a.test.ts'],
+    gitText: () => { throw Object.assign(new Error('spawnSync git ENOENT'), { code: 'ENOENT' }) }
+  })
+  assert.equal(testDiffOf(input), null)
+  oneNote(notes, /the test diff/)
+  rmSync(root, { recursive: true, force: true })
+})
+
 test('test diff: the gathered input carries the key', () => {
   const root = repo()
   const { input } = gatherTestDiff(root, { paths: ['test/a.test.ts'] })

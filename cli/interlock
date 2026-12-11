@@ -2596,19 +2596,19 @@ function readAtRef(root, ref, path, { maxBytes } = {}) {
   return { text: git(['show', `${ref}:${path}`]) }
 }
 
-/** Run git in `root` (`input` on stdin); stdout on success, an Error carrying git's own words on failure. */
-function gitText(root, args, { input, encoding = 'utf8' } = {}) {
+/** Run git in `root` (`input` on stdin); stdout on success, an Error carrying git's own words (and its `code`) on failure. */
+function gitText(root, args, { input, encoding = 'utf8', maxBuffer = 256 * 1024 * 1024 } = {}) {
   try {
     return execFileSync('git', args, {
       cwd: root,
       encoding,
       input,
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-      maxBuffer: 256 * 1024 * 1024
+      maxBuffer
     })
   } catch (err) {
     const detail = (err.stderr && String(err.stderr).trim()) || err.message
-    throw new Error(detail)
+    throw Object.assign(new Error(detail), { code: err.code })
   }
 }
 

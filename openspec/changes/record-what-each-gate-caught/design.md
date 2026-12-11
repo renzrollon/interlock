@@ -170,7 +170,7 @@ These are not usage errors, because the resolution happens after the inputs are 
 - An assessment that ends on unreadable input dies before the write, as today.
 - `BLOCK` still exits 1 after the record is written.
 
-**Code placement.** The validation and the write live in `lib/settle-record.mjs` as two entry points: `settlePassFlags(flags)`, which returns `{error}` or `{change, pr, warnings}`, and `recordSettlePass(home, input, warn)`, whose `input` carries the resolved `name`. `cli/interlock` gains one call before reading inputs, one after the assessment, the two flag names in `cli-flags.mjs:69-80`, and three usage lines.
+**Code placement.** The validation and the write live in `lib/settle-record.mjs` as two entry points: `settlePassFlags(flags)`, which returns `{error}` or `{change, pr, warnings}`, and `recordSettlePass(home, input, warn)`, whose `input` carries the resolved `name`. `recordSettlePass` never throws and is never silent about a pass it did not record: an error it did not expect is one `settle pass not recorded:` line too (D39). `cli/interlock` gains one call before reading inputs, one after the assessment, the two flag names in `cli-flags.mjs:69-80`, and three usage lines.
 
 ### 4. Where settle records go and what a failure says (D2, D9, D19, D27, D29)
 

@@ -121,6 +121,13 @@ Every test builds what it reads in a temporary directory or from planted text, w
   - Confirm with `git diff --stat` that `cli/interlock` and `lib/run.mjs` are unchanged.
   - Verify: every command above exits 0 (`merge-confidence` exits 0 on a `HUMAN` verdict), and `npm test` reports no failure.
 
+## 4. Review answers (PR #55, 2026-12-11)
+
+- [x] 4.1 Stop the test diff read at `LIMITS.maxTestPatchBytes` (review M4, D37). `gatherTestDiff` reads through `gitThrough`'s `bounded`, `gitText` in `cli/interlock` takes `maxBuffer` and keeps the error's `code`, and `readTests` says a stopped read's size as that or more. `docs/15-merge-confidence.md` and `CHANGELOG.md` say it.
+  - Verify: `node --test --test-name-pattern "test diff|test signal|real test diff|stops the test diff" test/spine/merge-evidence.test.mjs test/spine/merge-confidence.test.mjs test/spine/cli.test.mjs` passes; `node --test test/spine/package.test.mjs` passes (the size pin).
+- [x] 4.2 Read a real patch through the binary (the blast radius review's note that no test ran a real `git diff`): a net loss reads amber with its lines, an equal swap reads green with `test-lines-removed`.
+  - Verify: `node --test --test-name-pattern "real test diff" test/spine/cli.test.mjs` passes.
+
 ## Workflow follow-up
 
 - Archive the change after its pull request merges: `openspec archive flag-weakened-tests-at-merge`.

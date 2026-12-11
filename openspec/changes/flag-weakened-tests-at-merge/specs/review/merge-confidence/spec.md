@@ -232,6 +232,29 @@ The gather SHALL parse no test diff longer than `LIMITS.maxTestPatchBytes`. A lo
 - **WHEN** the merge confidence is assessed
 - **THEN** `diff.tests` is amber, needing a person, and its reason names `LIMITS.maxTestPatchBytes`
 
+### Requirement: The test diff read SHALL stop at the byte bound
+
+The gather SHALL hand its git reader `LIMITS.maxTestPatchBytes` as the most bytes to return. A read stopped at that bound SHALL be recorded as a diff over the bound whose size is the least it can be, SHALL NOT be noted as a failed read, and SHALL make the test signal amber, its reason saying the size is that or more. A reader that returns a longer text SHALL still be measured and read as over the bound.
+
+#### Scenario: Happy path — a patch past the bound is never held
+
+- **GIVEN** a test file whose patch from the merge base is twice `LIMITS.maxTestPatchBytes`
+- **WHEN** `interlock merge-confidence <change> --base <base> --json` runs
+- **THEN** `diff.tests` is amber, needing a person, and its reason names `LIMITS.maxTestPatchBytes` and says the size is the bound plus one byte or more
+- **AND** standard error names no failed read of the test diff
+
+#### Scenario: Edge case — a reader that takes no bound is still measured
+
+- **GIVEN** a git reader that returns one byte more than `LIMITS.maxTestPatchBytes`
+- **WHEN** the test diff is gathered
+- **THEN** the test facts record that exact size and no file
+
+#### Scenario: Failure — any other git error is still a failed read
+
+- **GIVEN** a git reader that fails with an error other than the bound being reached
+- **WHEN** the test diff is gathered
+- **THEN** the test facts are null and one note names the test diff
+
 ### Requirement: The test signal SHALL be unobserved when it has nothing to compare
 
 The test signal SHALL be unobserved when no base is given, when the base is the head commit or a descendant of it, and when a test file is among the changed paths and the test diff was not gathered, could not be read, or does not list that file, the evidence naming it. Any cause that makes the signal amber SHALL win over these. An unobserved reading SHALL NOT be shown as green.

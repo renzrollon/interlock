@@ -74,13 +74,13 @@ The new module plans the proof from the observed paths that `recordBatchResult` 
 - **An unreadable tree (D36).** `observedChangedPaths` returns `[]` when git fails (`cli/interlock:2015-2025`), the same value as a clean tree. When the stored set is empty, the planner asks git once through `ctx.deps.gitText(root, ['status', '--porcelain', '-z', '--untracked-files=all'])`. A throw reads `RED PROOF SKIPPED` with the cause "the changed paths could not be observed" and git's reason. A clean answer reads "no test file observed".
 - **Order and bound.** It takes the proof files in path order, at most `LIMITS.maxRedProofFiles`. The planner takes its limits table as an option, defaulting to `LIMITS`, so a test passes a small one.
 - **Command (D23).** It builds each command from `unit.single_file`:
-  - A form holding `<path>` or `<file>` has every such token replaced by the shell-quoted path relative to `unit.cwd`.
+  - A form holding `<path>` or `<file>` has every such token replaced by the shell-quoted path relative to `unit.cwd`. A token the form wraps in quotes of its own (`"<path>"`) is replaced with them, so the proof's quoting is the only one (D43). A relative path that begins with `-` is filled in absolute: quoting does not stop a runner reading it as an option, and `./` in front is dropped by `node --test` from 22 on (D41).
   - A form holding any other `<name>` token is not run: the proof is skipped with the cause "the single-file form holds `<name>`, which the proof does not fill".
   - A form with no token whose last word looks like a path (it holds a `/`, or ends in a dot and one to five letters or digits) is not run: skipped with the cause "the single-file form names a path and has no placeholder". This is the documented example `node --test path/to/file.test.mjs` (`shared/TEST-PROFILE.md:29`).
   - Any other form gets the quoted path appended after a space (`npx vitest run`, `pytest`).
 - **Left out, with a cause.** A file outside `unit.cwd`, a file past the bound and a file not in the tree is not run. It is carried into the plan with its cause, for `RED NOT SHOWN`.
 
-**The plan file (D25).** `vplan-red-proof.json` in the run's work directory holds the files, the commands, the unit cwd, the `known_flaky` list read at planning time, the left-out files with their causes, `plannedAt`, and the record path `.claude/ship/red-proof-exec.jsonl`. Planning clears that record. The step and the judge read the same plan file. A step re-emitted after a stop re-plans from the same stored paths, with a new `plannedAt`, and clears the record again.
+**The plan file (D25).** `vplan-red-proof.json` in the run's work directory holds the files, the commands, the unit cwd, the `known_flaky` list read at planning time, the left-out files with their causes, `plannedAt`, and the record path `.claude/ship/red-proof-exec.jsonl`. Planning clears that record. The step and the judge read the same plan file. A plan file that is missing or unreadable at the judgement is a skip found there: the proof is recorded as skipped with that cause, and the step the judgement returns carries `RED PROOF SKIPPED`, because an all-red proof prints nothing and a silent skip would read as one. A skip the step itself planned is said on that step only (D40). A step re-emitted after a stop re-plans from the same stored paths, with a new `plannedAt`, and clears the record again.
 
 **Bound value, D21: `maxRedProofFiles = 32`.** Across the 40 archived changes that lead with `## 1. Failing tests first`, the section names a median of 6 distinct test files, p90 13 and at most 17. 32 is the next power of two above twice the largest.
 
@@ -111,7 +111,7 @@ The whole suite, compared by name against the run's baseline, was rejected (D3).
 1. Read the plan and the proof's record, and judge each file.
 2. `recordRedProof` (refused at any other phase), then `writeState`.
 3. Append the `red-proof` event, then the wave mutation through `ctx.deps.logWaveMutation` with the source `record-red-proof` (D37).
-4. Log the lanes of the batch the state now names through `logLaneSpawns`. A failed append halts with `LANE_SPAWN_APPEND_FAILED`, as `record-verify` does (`lib/run.mjs:3957-3960`). A failed event or wave append halts through `trajectoryHaltStep`, as every trajectory append does.
+4. Log the lanes of the batch the state now names through `logLaneSpawns`. A failed append halts with `LANE_SPAWN_APPEND_FAILED`, as `record-verify` does (`lib/run.mjs:3957-3960`). A failed event or wave append halts through `trajectoryHaltStep`, as every trajectory append does. Those appends, and a judge called when the run is not at the proof phase, are the only things that stop a run here: nothing a file reads does, and the ship doc says it in those words rather than "never halts" (D45).
 5. Clear the proof's record and `VERIFY_TIMINGS_PATH`, so the next check's measured lines and `verifyElapsedMs` hold nothing from the proof (D24).
 6. Return `finishStep(decorate(…))` for the following wave's first batch, with the proof's banners.
 
@@ -124,11 +124,11 @@ Each banner names its wave, so silence never means both "nothing found" and "not
 | Banner | When | Carried by |
 |---|---|---|
 | `LEADING TESTS ALREADY PASS` | a proof file reads passes; names each, with the agent's passing count when given | the step the proof's judgement returns |
-| `RED NOT SHOWN` | a file is unproven, could not run, is not shown (flaky), lies outside the unit cwd, is past the bound, or is not in the tree; each with its cause | the step the proof's judgement returns |
-| `RED PROOF SKIPPED` | the proof cannot be planned (no single-file form, a form the proof cannot fill, no test file observed, the changed paths unreadable), or a test-first run had no proof of its own (§6) | the `red-proof` step; the final check's step; the `--apply-only` close |
+| `RED NOT SHOWN` | a file is unproven, could not run, is not shown (flaky), lies outside the unit cwd, is past the bound, or is not in the tree; each with its cause. Also a judged result that could not be read out into banners, with the error (D44) | the step the proof's judgement returns |
+| `RED PROOF SKIPPED` | the proof cannot be planned (no single-file form, a form the proof cannot fill, no test file observed, the changed paths unreadable), it cannot be judged (the plan file gone or unreadable, a judgement that failed; D40), or a test-first run had no proof of its own (§6) | the `red-proof` step; the step the proof's judgement returns; the final check's step; the `--apply-only` close |
 | `PROVEN TESTS REMOVED` | a file the proof read red no longer exists | the final check's step; the `--apply-only` close |
 | `PROVEN TESTS STILL FAILING` | a proven name is in the final unit result's failing names | the final check's step |
-| `PROVEN TESTS NOT COMPARED` | the proof read red names and no final unit result ran to compare them with | the final check's step; the `--apply-only` close |
+| `PROVEN TESTS NOT COMPARED` | the proof read red names and no final unit result ran to compare them with, or the recorded proof could not be compared at all, with the error (D44) | the final check's step; the `--apply-only` close |
 
 None halts, and none changes a verdict (D1). The banners are raised in `lib/run-red-proof.mjs`, not `lib/run.mjs`, so `test/workflows.test.mjs:1855` does not scan them. Each still gets a `### \`NAME\`` section in `docs/04-when-it-stops.md`, and one docs test pins all six names against the module's source.
 
@@ -137,7 +137,7 @@ None halts, and none changes a verdict (D1). The banners are raised in `lib/run-
 `runJudge` calls the module's compare in its final branch, after the judgement, whether the check was skipped or not: `proofCompareBanners(root, state, verdict && verdict.unit)`. The `done` branch of `decorate` calls it with no unit result when the run is `--apply-only` (`lib/run.mjs:1431-1435`), and pushes the banners onto the manifest, so the close carries them. It is not called from `afterJudge`. That function runs only when the check was not skipped (`lib/run.mjs:3868-3873`) and returns early when the unit did not run (`lib/run-judge.mjs:411`). The compare binds an `exists(path)` predicate to the root and takes it as an option, so its tests pass their own. It returns banners only and writes nothing, as the final check writes no failing names today (`openspec/specs/waves/spec.md:737`). Two halts return before it: a planned step with no reported result, and a lost `cli-exit` record. Each says its own reason, and the run stops there.
 
 - **Removed.** A file the proof read red that no longer exists.
-- **Still failing.** A proven name equal to one of the final unit result's failing names, both after `normalizeFailureSignature`. The banner prints at most `LIMITS.haltFailingTests` names and says how many more. When the proof's list was cut (`complete: false`), it says the compare covered only the names kept.
+- **Still failing.** A proven name equal to one of the final unit result's failing names, both after `normalizeFailureSignature`. The final names are read whole, through `failingNamesOf(unit, { whole: true })`: the cut that function makes for the `failing:` row would keep a name longer than `LIMITS.haltFailingNameChars` from matching itself (D42). The banner prints at most `LIMITS.haltFailingTests` names and says how many more. When the proof's list was cut (`complete: false`), it says the compare covered only the names kept.
 - **Not compared.** The proof read red names, and the final unit result did not run: the final check was skipped, its unit was not run, or the run is `--apply-only`.
 - A test deleted inside a file that still exists is not seen, and the spec says so.
 

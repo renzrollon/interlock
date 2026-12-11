@@ -347,6 +347,23 @@ test('settle record — a null resolved name writes nothing and warns that no ch
   assert.ok(lines[0].includes('no change resolved'), lines[0])
 })
 
+test('settle record — a pass stopped by an error nobody expected still says one not-recorded line', async () => {
+  const { recordSettlePass } = await load()
+  const lines = []
+  const home = {
+    get home() {
+      throw new Error('boom')
+    },
+    resolvedFrom: 'git'
+  }
+  assert.doesNotThrow(() => recordSettlePass(home, passInput(), line => lines.push(line)))
+  assert.equal(lines.length, 1, JSON.stringify(lines))
+  assert.ok(lines[0].startsWith('settle pass not recorded:'), lines[0])
+  assert.match(lines[0], /boom/)
+  // A warn that throws is still swallowed.
+  assert.doesNotThrow(() => recordSettlePass(home, passInput(), () => { throw new Error('deaf') }))
+})
+
 test('settle record — recordSettlePass never throws, for a home it cannot use', async () => {
   const { recordSettlePass } = await load()
   assert.doesNotThrow(() => recordSettlePass(undefined, passInput(), () => {}))

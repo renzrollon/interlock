@@ -12545,8 +12545,9 @@ function rpLane(id, files) {
  * @param {string[]} [opts.flags] extra `run start` flags
  * @param {string} [opts.tasks] tasks.md
  * @param {object} [opts.classified] the classification
+ * @param {Record<string, string>} [opts.bodies] a test file's text, for a file that is not the passing default
  */
-function rpRun({ profile = RP_PROFILE, tests = RP_TESTS, flags = [], tasks = TDD_TASKS, classified = TDD_CLASSIFIED } = {}) {
+function rpRun({ profile = RP_PROFILE, tests = RP_TESTS, flags = [], tasks = TDD_TASKS, classified = TDD_CLASSIFIED, bodies = {} } = {}) {
   const { root, change } = repo('tdd-thing', { tasks })
   if (profile) file(root, PROFILE_PATH, profile)
   const started = run(root, ['run', 'start', '--change', change, ...flags]).step
@@ -12555,7 +12556,7 @@ function rpRun({ profile = RP_PROFILE, tests = RP_TESTS, flags = [], tasks = TDD
   const batch = run(root, [...started.then.argv]).step
   assert.equal(batch.action, 'run-batch')
   assert.equal(batch.wave, 1, 'the failing tests run first')
-  for (const path of tests) file(root, path, "import test from 'node:test'\ntest('x', () => {})\n")
+  for (const path of tests) file(root, path, bodies[path] ?? "import test from 'node:test'\ntest('x', () => {})\n")
   const step = run(root, [...batch.then.argv], { results: [rpLane(batch.lanes[0][0].id, tests)] }).step
   return { root, change, batch, step }
 }
@@ -12919,6 +12920,105 @@ test('red proof: a failing-test wave that changed no test file skips the proof n
     const next = run(root, [...step.then.argv]).step
     assert.equal(next.action, 'run-batch', next.reason)
     assert.equal(next.wave, 2)
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- the proof with its lines run for real ------------------------------------
+//
+// Every case above stands in for `verify exec` by writing its line. Here a shell
+// runs the briefing's lines, so the run program judges the record the wrapper
+// itself wrote from a real runner's exit code.
+
+test('red proof: the briefing\'s lines run through the real verify exec are judged file by file, and the run goes on', () => {
+  const { root, step } = rpRun({
+    bodies: {
+      'test/a.test.mjs':
+        "import test from 'node:test'\nimport assert from 'node:assert/strict'\ntest('adds two numbers', () => assert.equal(1 + 1, 3))\n"
+    }
+  })
+  try {
+    const lines = rpBriefing(root, step.spawns[0])
+      .split('\n')
+      .map(l => l.trim())
+      .filter(l => l.startsWith(`${RP_VERIFY_EXEC} `))
+    assert.equal(lines.length, RP_TESTS.length, 'one line per file')
+    // A runner started inside this suite would take itself for one of its files.
+    const env = { ...process.env }
+    delete env.NODE_TEST_CONTEXT
+    const sh = text => `'${String(text).replace(/'/g, `'\\''`)}'`
+    for (const line of lines) {
+      const ran = spawnSync('sh', ['-c', line.replace(/^interlock /, `${sh(process.execPath)} ${sh(BIN)} `)], {
+        cwd: root,
+        env,
+        stdio: 'ignore'
+      })
+      assert.equal(ran.error, undefined)
+    }
+    // The agent reports the opposite of what ran: the measured code decides.
+    const next = run(root, [...step.then.argv], {
+      results: [
+        {
+          files: [
+            { path: 'test/a.test.mjs', exitCode: 0, names: ['adds two numbers'] },
+            { path: 'test/b.test.mjs', exitCode: 1, names: [], passing: 1 }
+          ]
+        }
+      ]
+    }).step
+    assert.equal(next.action, 'run-batch', next.reason)
+    assert.equal(next.wave, 2, 'the implementation wave starts')
+    const state = rpState(root)
+    const byPath = Object.fromEntries(state.redProof.files.map(f => [f.path, f]))
+    assert.deepEqual(
+      { a: [byPath['test/a.test.mjs'].outcome, byPath['test/a.test.mjs'].exitCode], b: [byPath['test/b.test.mjs'].outcome, byPath['test/b.test.mjs'].exitCode] },
+      { a: ['red', 1], b: ['passes', 0] }
+    )
+    const banner = rpBannerWith(next, RP_BANNERS.pass, 'wave 1', 'test/b.test.mjs')
+    assert.ok(!banner.includes('test/a.test.mjs'), banner)
+    assert.equal(state.verificationsUsed || 0, 0, 'no check slot was spent')
+  } finally {
+    cleanup(root)
+  }
+})
+
+// --- a skip found when the proof is judged -----------------------------------
+
+test('red proof: a plan file gone or unreadable at the judgement is recorded as skipped and said on that step', () => {
+  for (const damage of ['gone', 'not an object', 'not JSON']) {
+    const { root, step } = rpRun()
+    try {
+      assert.equal(step.spawns.length, 1, 'the proof was planned and its agent spawned')
+      rpNoBanner(step, 'on the proof step')
+      const planFile = join(root, '.claude/ship/vplan-red-proof.json')
+      if (damage === 'gone') rmSync(planFile)
+      else writeFileSync(planFile, damage === 'not JSON' ? '{"commands": [' : '[]\n')
+
+      const next = run(root, [...step.then.argv], { results: [{ files: [] }] }).step
+      assert.equal(next.action, 'run-batch', `${damage}: ${next.reason}`)
+      assert.equal(next.wave, 2, 'the run goes on to the following wave')
+      // An all-red proof prints nothing, so a skip nobody said would read as one.
+      rpBannerWith(next, RP_BANNERS.skipped, 'wave 1', 'vplan-red-proof.json')
+      const proofs = rpEvents(root).filter(e => e.type === 'red-proof')
+      assert.equal(proofs.length, 1, damage)
+      assert.ok(proofs[0].skipped, 'the event carries the cause')
+      assert.ok(rpState(root).redProof.skipped, 'the skip is stored on the state')
+    } finally {
+      cleanup(root)
+    }
+  }
+})
+
+test('red proof: a skip the proof step already said is not said again when it is judged', () => {
+  const { root, step } = rpRun({
+    profile: { version: 1, unit: { command: 'node --test', cwd: '.' } }
+  })
+  try {
+    rpBannerWith(step, RP_BANNERS.skipped, 'wave 1')
+    const next = run(root, [...step.then.argv]).step
+    assert.equal(next.action, 'run-batch', next.reason)
+    assert.deepEqual(rpBanners(next, RP_BANNERS.skipped), [], 'said once, on the step that planned it')
   } finally {
     cleanup(root)
   }

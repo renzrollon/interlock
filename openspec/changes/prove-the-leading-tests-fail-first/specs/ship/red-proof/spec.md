@@ -100,6 +100,28 @@ Each proof command SHALL be the profile's unit single-file form with every `<pat
 - **WHEN** the next inter-wave check is judged
 - **THEN** that check's measured lines and the run's verify elapsed total hold nothing from the proof
 
+### Requirement: A proof path SHALL reach the runner as one filename
+
+A placeholder the single-file form wraps in quotes of its own SHALL be replaced together with those quotes, so the path's own quoting is the only one. A path that begins with `-`, read relative to the unit working directory, SHALL be filled in as its absolute path, so the runner reads a file and never an option.
+
+#### Scenario: Happy path — a form that quotes its placeholder
+
+- **GIVEN** a single-file form `node --test "<path>"` and a proof file `test/my file.test.mjs`
+- **WHEN** the proof step is planned
+- **THEN** the planned command is `node --test 'test/my file.test.mjs'`
+
+#### Scenario: Edge case — a path that begins with a dash
+
+- **GIVEN** a repository at `/repo`, a single-file form `node --test <path>` and a proof file `--require=./x.test.mjs`
+- **WHEN** the proof step is planned
+- **THEN** the planned command is `node --test /repo/--require=./x.test.mjs`
+
+#### Scenario: Edge case — a passing file with a dash-led name reads passes when its line is run
+
+- **GIVEN** a passing test file `-dash.test.mjs` beside a failing one, and the form `node --test <path>`
+- **WHEN** the briefing's lines are run through `interlock verify exec` and the record is judged
+- **THEN** `-dash.test.mjs` reads passes and the failing file reads red
+
 ### Requirement: A single-file form the proof cannot fill SHALL NOT be run
 
 A single-file form holding a `<name>` token other than `<path>` or `<file>`, or holding neither token while its last word looks like a path (it holds a `/` or ends in a short file extension), SHALL NOT be run for any file. The proof step SHALL spawn no agent and SHALL carry `RED PROOF SKIPPED` naming the wave and the cause.
@@ -295,6 +317,49 @@ When the test profile holds no unit single-file form, holds one the proof cannot
 - **WHEN** the proof step is planned
 - **THEN** the step spawns no agent and carries `RED PROOF SKIPPED` naming the cause that the changed paths could not be observed, not that no test file was observed
 
+### Requirement: A proof that cannot be judged SHALL be recorded as skipped and said on its judgement's step
+
+When the plan file the proof step wrote is missing or cannot be read at the judgement, or the judgement itself fails, the proof SHALL be recorded as skipped with that cause, and the step the judgement returns SHALL carry `RED PROOF SKIPPED` naming the wave and the cause. The run SHALL advance. A skip the proof step already said SHALL NOT be said again at the judgement.
+
+#### Scenario: Failure — the plan file is gone at the judgement
+
+- **GIVEN** a proof step that spawned its agent, and a plan file removed before the judgement
+- **WHEN** `interlock run judge --context red-proof` runs
+- **THEN** the next step is the following wave's first batch and carries `RED PROOF SKIPPED` naming wave 1 and the plan file
+- **AND** the run state and the `red-proof` event record the skip
+
+#### Scenario: Edge case — a planned skip is said once
+
+- **GIVEN** a proof step that carried `RED PROOF SKIPPED` for a profile with no single-file form
+- **WHEN** its continuation is judged
+- **THEN** the step the judgement returns carries no `RED PROOF SKIPPED`
+
+### Requirement: A proof banner that cannot be built SHALL be said, never dropped
+
+When a judged proof's result cannot be read out into its banners, the judgement's step SHALL carry `RED NOT SHOWN` naming the wave and the error. When a recorded proof cannot be compared at the final check, the step SHALL carry `PROVEN TESTS NOT COMPARED` naming the wave and the error. Neither SHALL halt the run or change a verdict.
+
+#### Scenario: Failure — a result that cannot be read out
+
+- **GIVEN** a judged proof record whose file list fails when it is read
+- **WHEN** its banners are built
+- **THEN** one `RED NOT SHOWN` banner names the wave and the error
+
+#### Scenario: Failure — a compare that cannot be made
+
+- **GIVEN** a run state holding a proof whose file list fails when it is read
+- **WHEN** the final compare is made
+- **THEN** one `PROVEN TESTS NOT COMPARED` banner names the wave and the error
+
+### Requirement: The proof SHALL be held in two modules of its own
+
+The planning, the judging, the banners, the fields of the trajectory event and the final compare SHALL be held in `lib/run-red-proof.mjs`, and the proof agent's briefing and its result schema in `lib/prompts/red-proof.mjs`. `lib/run-red-proof.mjs` SHALL NOT import `lib/run.mjs`.
+
+#### Scenario: Happy path — the run program hands its helpers over
+
+- **GIVEN** the proof step and the proof judge
+- **WHEN** `lib/run.mjs` calls them
+- **THEN** it passes the helpers they need in one object, and `lib/run-red-proof.mjs` imports nothing from `lib/run.mjs`
+
 ### Requirement: The number of files proven SHALL be bounded by a published limit
 
 The proof SHALL run at most `LIMITS.maxRedProofFiles` files, the first in path order. `interlock limits` SHALL print the bound. Each file past it SHALL be named in `RED NOT SHOWN` with the bound's name as the cause.
@@ -328,7 +393,7 @@ Recording a proof SHALL store on the run state, apart from the failing-name list
 
 ### Requirement: The final check SHALL compare the recorded proof
 
-At the final check, whether or not it was skipped, a file the proof read red that no longer exists SHALL be named in `PROVEN TESTS REMOVED`. A recorded failing name that the final unit result reports failing, both normalised as the judge normalises names, SHALL be named in `PROVEN TESTS STILL FAILING`. Neither SHALL change the final verdict. A test removed from a file that still exists is not seen.
+At the final check, whether or not it was skipped, a file the proof read red that no longer exists SHALL be named in `PROVEN TESTS REMOVED`. A recorded failing name that the final unit result reports failing, both normalised as the judge normalises names and neither cut to the halt row's width, SHALL be named in `PROVEN TESTS STILL FAILING`. Neither SHALL change the final verdict. A test removed from a file that still exists is not seen.
 
 #### Scenario: Happy path — a proven file was deleted
 
@@ -341,6 +406,12 @@ At the final check, whether or not it was skipped, a file the proof read red tha
 - **GIVEN** a proof that recorded `adds two numbers` failing and a final unit result that reports `✕ adds two numbers` failing
 - **WHEN** the final check is judged
 - **THEN** the step carries `PROVEN TESTS STILL FAILING` naming `adds two numbers`
+
+#### Scenario: Edge case — a name longer than the halt row's cut still matches
+
+- **GIVEN** a proof that recorded a failing name longer than `LIMITS.haltFailingNameChars`, and a final unit result that reports the same name failing
+- **WHEN** the final check is judged
+- **THEN** the step carries `PROVEN TESTS STILL FAILING` naming it, and a name that differs only past the cut is not named
 
 #### Scenario: Edge case — a green final with every proven file present raises nothing
 
@@ -372,7 +443,7 @@ When the proof read red names and no final unit result ran, because the final ch
 
 ### Requirement: A test-first run with no proof of its own SHALL say so at the end
 
-When a run is test-first by its plan and holds no recorded proof, the final check, or the close of an `--apply-only` run, SHALL raise `RED PROOF SKIPPED` naming the first cause that applies: a solo plan; the failing-test wave is the plan's last wave; the failing-test wave was recorded by a CLI that had no proof; or a reused plan whose failing-test wave completed in an earlier run. A proof skipped at its own step SHALL NOT be said again.
+When a run is test-first by its plan and holds no recorded proof, the final check, or the close of an `--apply-only` run, SHALL raise `RED PROOF SKIPPED` naming the first cause that applies: a solo plan; the failing-test wave is the plan's last wave; the failing-test wave was recorded by a CLI that had no proof; or a reused plan whose failing-test wave completed in an earlier run. A proof skipped at its own step or at its judgement SHALL NOT be said again.
 
 #### Scenario: Happy path — a solo run
 

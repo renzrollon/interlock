@@ -1946,6 +1946,22 @@ test('test signal: each state the thirteen fixtures hold reads its band, kind, f
   }
 })
 
+test('test signal: a read stopped at the bound says the size is that or more, and stays amber for a person', () => {
+  const input = fixture('tests-over-bound')
+  const least = LIMITS.maxTestPatchBytes + 1
+  input.testDiff = { ...input.testDiff, overBound: least, overBoundAtLeast: true }
+  const result = assessMergeConfidence(input)
+  const entry = signalOf(result, 'diff.tests')
+  assert.equal(entry.band, 'amber', entry.reason)
+  assert.equal(entry.kind, 'person')
+  assert.match(entry.reason, /maxTestPatchBytes/)
+  assert.ok(entry.reason.includes(`${least} bytes or more`), entry.reason)
+  assert.match(entry.reason, /stopped at the bound/)
+  assert.notEqual(result.verdict, 'MERGE')
+  // A measured size is said as it was.
+  assert.doesNotMatch(signalOf(assessMergeConfidence(fixture('tests-over-bound')), 'diff.tests').reason, /or more/)
+})
+
 test('test signal: the signal sits directly after diff.dependencies and a tests fixture changes no other signal', () => {
   const ids = assessMergeConfidence(fixture('tests-deleted')).signals.map(s => s.id)
   assert.equal(ids[ids.indexOf('diff.dependencies') + 1], 'diff.tests')

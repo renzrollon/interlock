@@ -834,11 +834,11 @@ A test-first run proves its failing-test wave before the implementation starts: 
 
 ### `RED NOT SHOWN`
 
-The proof could not show some leading test files red. The banner names the wave and each file with its cause: no measured line for its command (the record is absent, holds no line for it, or is unreadable, said apart), could not run (a measured 126, 127, or 128 and above), a `known_flaky` entry names the file or every failing name it reported, it lies outside the unit working directory, it is past the `red proof files` row of `interlock limits`, or it is no longer in the tree (a deleted file, or the old side of a rename). None of them counts as red, and the run goes on.
+The proof could not show some leading test files red. The banner names the wave and each file with its cause: no measured line for its command (the record is absent, holds no line for it, or is unreadable, said apart), could not run (a measured 126, 127, or 128 and above), a `known_flaky` entry names the file or every failing name it reported, it lies outside the unit working directory, it is past the `red proof files` row of `interlock limits`, or it is no longer in the tree (a deleted file, or the old side of a rename). None of them counts as red, and the run goes on. The same banner, naming the wave and the error, is raised when a judged proof's result could not be read out to build its banners: no banner is what an all-red proof prints, so that case is said.
 
 ### `RED PROOF SKIPPED`
 
-The proof was not made, and the banner names the wave and the cause. At the proof's own step: the test profile has no `unit.single_file`, its form holds a `<name>` other than `<path>` or `<file>`, its form has no placeholder and names an example path, no test file was observed in the wave, or the changed paths could not be read from git. That step spawns no agent and its continuation advances. At the final check, or at the close of an `--apply-only` run, a test-first run that holds no proof of its own says why, naming the first cause that applies: a solo plan, a failing-test wave that is the plan's last wave, a failing-test wave recorded by an older CLI that had no proof, or a reused plan whose failing-test wave completed in an earlier run. A proof skipped at its own step is not said again. The run goes on.
+The proof was not made, and the banner names the wave and the cause. At the proof's own step: the test profile has no `unit.single_file`, its form holds a `<name>` other than `<path>` or `<file>`, its form has no placeholder and names an example path, no test file was observed in the wave, or the changed paths could not be read from git. That step spawns no agent and its continuation advances. At the proof's judgement: the plan file the step wrote (`.claude/ship/vplan-red-proof.json`) is gone or cannot be read, or the judgement itself failed. The proof is recorded as skipped and the step the judgement returns carries the banner, because a proof whose every file read red prints nothing and a silent skip would read as one. At the final check, or at the close of an `--apply-only` run, a test-first run that holds no proof of its own says why, naming the first cause that applies: a solo plan, a failing-test wave that is the plan's last wave, a failing-test wave recorded by an older CLI that had no proof, or a reused plan whose failing-test wave completed in an earlier run. A proof skipped at its own step or at its judgement is said there, once, and not again. The run goes on.
 
 ### `PROVEN TESTS REMOVED`
 
@@ -846,11 +846,11 @@ At the final check, whether or not it ran, or at an `--apply-only` close, a test
 
 ### `PROVEN TESTS STILL FAILING`
 
-At the final check, a failing name the proof recorded is among the final unit result's failing names, both compared after the judge's name normalisation. The banner names the wave and the names, at most the `halt failing: row tests` figure of `interlock limits`, and counts the rest. When the proof kept only part of its names, it says the compare covered only the names kept. It changes no verdict: the final check's own result decides, and a red final unit still halts the run.
+At the final check, a failing name the proof recorded is among the final unit result's failing names, both compared after the judge's name normalisation and whole: the cut the `failing:` row makes to a long name is not applied to either side. The banner names the wave and the names, at most the `halt failing: row tests` figure of `interlock limits`, and counts the rest. When the proof kept only part of its names, it says the compare covered only the names kept. It changes no verdict: the final check's own result decides, and a red final unit still halts the run.
 
 ### `PROVEN TESTS NOT COMPARED`
 
-The proof read failing names and no final unit result ran to compare them with: the final check was skipped, its unit did not run, or the run is `--apply-only`. The banner names the wave, how many names, and the cause. The run goes on; nobody checked whether the proven tests now pass.
+The proof read failing names and no final unit result ran to compare them with: the final check was skipped, its unit did not run, or the run is `--apply-only`. The banner names the wave, how many names, and the cause. It is also raised, with the error, when the recorded proof could not be compared at all. The run goes on; nobody checked whether the proven tests now pass.
 
 ### `HANDOFF REJECTED`
 

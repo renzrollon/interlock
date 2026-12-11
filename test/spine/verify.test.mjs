@@ -1303,3 +1303,18 @@ test('failingNamesOf is exported and reads the names of a unit judgement', () =>
   assert.ok(names.every(n => n.length <= LIMITS.haltFailingNameChars))
   assert.deepEqual(verifyModule.failingNamesOf({ ...judgement, failing: [] }), [])
 })
+
+test('failingNamesOf keeps a long name whole when asked, and cuts it for the halt row otherwise', () => {
+  const long = `rejects a token ${'whose description runs on and on '.repeat(6)}to the very end`
+  assert.ok(long.length > LIMITS.haltFailingNameChars)
+  const unit = { status: 'red', failing: [`${long}\n    AssertionError: expected 3`, 'short name'] }
+  const cut = verifyModule.failingNamesOf(unit)
+  assert.equal(cut[0].length, LIMITS.haltFailingNameChars, 'the row form is cut')
+  assert.ok(cut[0].endsWith('…'))
+  // Whole: still the first line only, with nothing taken off its end.
+  assert.deepEqual(verifyModule.failingNamesOf(unit, { whole: true }), [long, 'short name'])
+  // Anything but the option object reads as the row form.
+  for (const other of [undefined, null, true, 'whole', []]) {
+    assert.deepEqual(verifyModule.failingNamesOf(unit, other), cut, JSON.stringify(other))
+  }
+})

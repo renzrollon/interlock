@@ -226,3 +226,8 @@ These stay true and are not moved:
   - `node cli/interlock validate record-what-each-gate-caught`;
   - `node --test test/spine/package.test.mjs`;
   - `wc -c cli/interlock lib/run.mjs`, which shows both within design §6's ceilings.
+
+## 5. Review answers (PR #55, 2026-12-11)
+
+- [x] 5.1 Make `recordSettlePass` say an error it did not expect (the review's second open question, D39), and name `lib/settle-record.mjs` in a requirement of the settle-loop delta spec (the merge verdict's `spec.coverage`). `docs/07-cli-and-configuration.md` no longer says `merge-confidence` writes nothing when `--metrics` is given (review M2).
+  - Verify: `node --test test/spine/settle-record.test.mjs` passes; `openspec validate record-what-each-gate-caught --strict` passes.
