@@ -314,6 +314,7 @@ Usage:
   interlock run start --change <name>        The ship loop, as a program. Each
                       [--tdd|--no-tdd]       (--tdd/--no-tdd override the task
                                              shape read from tasks.md)
+                      [--max-spend-usd <n>]
   interlock run classified --classified <f>  subcommand returns one step record
   interlock run record-batch --results <f>   (interlock.run-step/1): the agents
   interlock run judge --context <ctx> --results <f>
@@ -4667,6 +4668,8 @@ async function main() {
             ...(probed.reason ? { versionReason: probed.reason } : {})
           }
         }
+        const maxSpendUsd = num(flags, 'max-spend-usd') ?? null
+        if (maxSpendUsd !== null && !(maxSpendUsd > 0)) die('--max-spend-usd requires a number above zero')
         step = runStart(ctx, {
           change: name,
           host: hostId,
@@ -4684,6 +4687,7 @@ async function main() {
             laneMode: laneMode || null,
             tddMode: tddFlag(flags),
             maxParallel: num(flags, 'max-parallel') ?? null,
+            maxSpendUsd,
             mode: flags.continue === true ? 'continue' : 'checkpoint',
             review: flags.review !== undefined || flags.strict !== undefined,
             handoff: flags.handoff !== undefined || flags.strict !== undefined,
