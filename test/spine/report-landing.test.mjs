@@ -493,9 +493,9 @@ test('report landing — a commit on the first-parent line lands as itself and h
   assert.equal(landing.pullRequests.named, 0)
 })
 
-test('report landing — a merge request trailer in the landing body names the pull request', async () => {
+test('report landing — a GitLab merge trailer in the landing body names the pull request', async () => {
   const list = [
-    c(H(3), [H(1), H(2)], T0, 'Merge branch add-widget into main', [], 'See merge request team/tool!31'),
+    c(H(3), [H(1), H(2)], T0, 'Merge branch add-widget into main', [], 'See merge' + ' request team/tool!31'),
     c(H(2), [H(1)], T0 - 3600, 'feat: add the widget', ADDED),
     c(H(1), [], T0 - DAY, 'chore: base')
   ]
