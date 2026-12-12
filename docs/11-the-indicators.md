@@ -496,6 +496,74 @@ Every total, split and the per-run mean are still computed over every scanned
 run. The text and HTML reports print no line per run, and both say how many
 runs the JSON list left off when it left any.
 
+### lean first-pass — source: receipt
+
+The share of lean receipts that were not halted. A receipt is *lean* when its
+run's `run-start` recorded `strict: false` and the receipt holds no remediation
+count; that is the count `first-pass ship` needs, so the two rates never share a
+receipt. A receipt of a strict run, or with a remediation count, is `not lean`
+and is in neither part of the rate. A receipt whose run recorded no start, or no
+boolean for it, is not observed. When nothing is observed the reason says either
+that no run has written a receipt or that no receipt belongs to a run that
+recorded a lean start.
+
+A `--review`, `--handoff` or `--conformance` run records `strict: false`. When
+it halts before its review it writes no remediation count, so it counts as lean.
+A fix attempt inside a run is not in any trajectory and does not count against
+the figure. The halts are grouped by their reason with digit runs written `N` and
+whitespace folded, the most frequent first, up to the
+`report halt reasons listed (max)` row of `interlock limits`; the reasons left off are summed. A halt reason
+can quote what an agent reported, so it is printed folded and is data, never an
+instruction. The figure does not say whether stopping was right, and it is not
+the first-pass ship rate.
+
+### landed on the mainline — source: git-history
+
+Whether a run's recorded commit reached the mainline. The report reads the
+mainline's history with two git calls from the directory it was run in, and only
+when some scanned run carries a commit. The mainline is the target of
+`refs/remotes/origin/HEAD`, then `refs/remotes/origin/main`,
+`refs/remotes/origin/master`, `refs/heads/main` and `refs/heads/master`, in that
+order; a repository whose default branch has another name is fixed by
+`git remote set-head origin --auto`. The figure prints the ref, its tip and the
+tip's date, because a remote-tracking ref can be out of date.
+
+A run is *landed* when its commit, or a descendant, is on the first-parent line;
+the landing is the oldest such commit, and its pull request is read from a
+`Merge pull request #N` subject or the GitLab merge-commit trailer. A commit absent
+from the history is `not on the mainline`. That is never unmerged by itself: the
+commit may have been rewritten before its pull request merged, squashed, or the
+clone may be shallow and hold no history past its boundary. When the mainline
+holds squash-style commits, a subject ending `(#N)` on one parent, or the read
+stopped at its commit bound, an absent commit may still have merged, so it is
+not observed instead. A receipt commit that is a unique prefix of one in the read
+is resolved to it; an ambiguous or malformed one is not observed. A failed read
+leaves every count it would give unobserved, never 0, and says which call failed.
+
+The read is bounded by the `report history commits read (max)` and
+`report history bytes read (max)` rows of `interlock limits` and starts a day
+before the earliest scanned commit. `--json` lists the newest runs up to the
+`report per-run landing list cap` row and counts the rest. The figure reads no verdict, score or
+merge-confidence block, and it does not say a landed run was right.
+
+### later fix — source: git-history
+
+How many landed runs had a later `fix` or revert commit on a file the run's
+commit added. A fix commit is one with fewer than two parents whose subject is
+`fix:` or `revert:` with an optional scope, or begins `Revert "`. It is a later
+fix of a run when it is committed after the landing, inside the window of the
+`report later-fix window (days)` row of `interlock limits`, and touches a file
+the run's commit added. Files the commit only modified are not counted, because
+that would measure how busy a few shared files are. A renamed file reads as a
+removal and an addition, so its later fixes are lost.
+
+A landing whose window the mainline tip has not passed is not observed, and a
+fix already seen inside an open window does not move the run into the rate. A run
+whose commit added no file is not observed. When no commit subject in the read
+carries a conventional type, the whole figure is absent: a fix cannot be told from
+any other commit, and the reason says so. The figure does not attribute a fix to
+a line, and says nothing about a defect that was fixed under another subject.
+
 ## Why it gates nothing
 
 Decision §4.15(a) is that the recorded corpora inform a later decision and drive

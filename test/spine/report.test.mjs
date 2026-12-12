@@ -17,7 +17,8 @@
 
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   chmodSync,
   existsSync,
@@ -914,6 +915,11 @@ test('the three surfaces cannot disagree about a value or a denominator', () => 
       // absences, worded identically on every surface.
       readingOf(i.spend.usd, 'plain'),
       readingOf(i.spend.usdPerRun, 'plain'),
+      // The three rows after spend: the lean first-pass rate, the landing rate
+      // and the later-fix rate, each worded identically on every surface.
+      readingOf(i.leanFirstPass.rate, 'pct'),
+      readingOf(i.landing.rate, 'pct'),
+      readingOf(i.laterFixes.rate, 'pct'),
       // The fourth corpus. This fixture writes no outcome-eval history, so the
       // reading is the absence — and the two surfaces must word it identically,
       // which is exactly the property being defended here.
@@ -3086,5 +3092,447 @@ test('tally figures — the new tallies never reach the older four counts or the
     assert.equal(rf.fromReceipts.severity, undefined, 'a receipt figure carries no tally')
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// --- lean first pass and landing figures --------------------------------------
+//
+// The three figures join-a-run-to-what-merged-and-stop-at-a-spend-ceiling adds
+// after `spend` (design §1 to §5): `leanFirstPass`, `landing` and `laterFixes`.
+// The first reads receipts. The other two read the git history of the
+// repository the report was run in, through the same injected `exec` the
+// worktree scan uses, so every git test here either builds a scratch
+// repository (with the file's own git environment, commit times set through
+// the date variables, never by waiting) or answers the calls itself.
+
+const LEAN_START = { type: 'run-start', strict: false }
+const LEAN_RECEIPT = { ...RECEIPT, remediationRounds: null }
+const EPOCH = iso => Math.floor(Date.parse(iso) / 1000)
+const FIRST_TS = '2026-08-21T00:00:00.000Z'
+
+function gitAt(cwd, args, date) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...GIT_ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } })
+  assert.equal(r.status, 0, `git ${args.join(' ')} failed: ${r.stderr}`)
+  return r.stdout.trim()
+}
+
+/**
+ * A repository whose history is: a base, a branch commit that adds
+ * `src/widget.js`, the merge of that branch as pull request 7, a later `fix`
+ * commit that changes the added file, and a tip a month on, so the 14-day
+ * window after the merge is closed at the tip.
+ */
+function landingRepo() {
+  const tmp = root()
+  const dir = join(tmp, 'repo')
+  mkdirSync(dir)
+  gitIn(dir, ['init', '-q', '-b', 'main'])
+  gitIn(dir, ['config', 'user.email', 'test@example.invalid'])
+  gitIn(dir, ['config', 'user.name', 'Test'])
+  writeFileSync(join(dir, 'README.md'), 'fixture\n')
+  gitIn(dir, ['add', 'README.md'])
+  gitAt(dir, ['commit', '-qm', 'chore: base'], '2026-08-20T12:00:00Z')
+  gitIn(dir, ['checkout', '-q', '-b', 'add-widget'])
+  mkdirSync(join(dir, 'src'))
+  writeFileSync(join(dir, 'src', 'widget.js'), 'export const widget = 1\n')
+  gitIn(dir, ['add', 'src/widget.js'])
+  gitAt(dir, ['commit', '-qm', 'feat(widget): add the widget'], '2026-08-22T12:00:00Z')
+  const commit = gitIn(dir, ['rev-parse', 'HEAD'])
+  gitIn(dir, ['checkout', '-q', 'main'])
+  gitAt(dir, ['merge', '--no-ff', '-q', '-m', 'Merge pull request #7 from team/add-widget', 'add-widget'], '2026-08-23T12:00:00Z')
+  writeFileSync(join(dir, 'src', 'widget.js'), 'export const widget = 2\n')
+  gitIn(dir, ['add', 'src/widget.js'])
+  gitAt(dir, ['commit', '-qm', 'fix(widget): stop the crash'], '2026-08-25T12:00:00Z')
+  gitAt(dir, ['commit', '-q', '--allow-empty', '-m', 'chore: tip'], '2026-09-20T12:00:00Z')
+  const real = realpathSync(dir)
+  return { tmp, dir: real, commit, given: { home: real, surface: 'main', reason: null, resolvedFrom: 'git' } }
+}
+
+/** An `exec` that records every call and delegates to the real git. */
+function recordingExec(calls) {
+  return (file, args, opts = {}) => {
+    calls.push({ file, args, cwd: opts.cwd, maxBuffer: opts.maxBuffer })
+    return execFileSync(file, args, { cwd: opts.cwd, maxBuffer: opts.maxBuffer, encoding: 'utf8', env: GIT_ENV, stdio: ['ignore', 'pipe', 'ignore'] })
+  }
+}
+const verbOf = call => call.args.find(a => ['worktree', 'for-each-ref', 'log'].includes(a))
+
+const missingGit = () => {
+  throw Object.assign(new Error('spawnSync git ENOENT'), { code: 'ENOENT' })
+}
+
+function leanRun(dir, runId, over = {}, receipt = {}) {
+  trajectory(dir, runId, [{ ...LEAN_START, ts: FIRST_TS }, { ...LEAN_RECEIPT, ...receipt }], over)
+}
+
+// -- lean first pass --
+
+test('lean first pass — four lean runs, three not halted, read 0.75 and leave firstPassShip unobserved', () => {
+  const dir = root()
+  try {
+    leanRun(dir, 'l1')
+    leanRun(dir, 'l2')
+    leanRun(dir, 'l3')
+    leanRun(dir, 'l4', {}, { halted: true, haltReason: 'unit suite red: 3 failing' })
+    const report = buildReport(dir)
+    const lean = report.indicators.leanFirstPass
+    assert.equal(lean.rate.source, 'receipt')
+    assert.equal(lean.rate.value, 0.75)
+    assert.equal(lean.rate.observedOf, 4)
+    assert.equal(report.indicators.firstPassShip.rate.value, null)
+    assert.match(report.indicators.firstPassShip.rate.reason, /\S/)
+    const text = formatReport(report)
+    assert.ok(text.includes('lean first-pass'))
+    assert.ok(text.includes('unit suite red: N failing'), 'the folded reason of the halted run')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('lean first pass — a receipt with no run-start is not observed, and a strict or counted receipt is not lean', () => {
+  const dir = root()
+  try {
+    leanRun(dir, 'lean')
+    trajectory(dir, 'no-start', [{ ...LEAN_RECEIPT }])
+    trajectory(dir, 'strict', [{ type: 'run-start', strict: true }, { ...LEAN_RECEIPT }])
+    trajectory(dir, 'counted', [{ ...LEAN_START }, { ...RECEIPT, remediationRounds: 0 }])
+    const lean = buildReport(dir).indicators.leanFirstPass
+    assert.equal(lean.rate.observedOf, 1)
+    assert.equal(lean.rate.notObserved, 1)
+    assert.equal(lean.notLean, 2)
+    assert.ok(formatReport(buildReport(dir)).includes('not lean:'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('lean first pass — the new keys follow spend in order and shipOutcomeEval stays last', () => {
+  const dir = root()
+  try {
+    const keys = Object.keys(buildReport(dir).indicators)
+    const from = keys.indexOf('spend')
+    assert.ok(from !== -1)
+    assert.deepEqual(keys.slice(from), ['spend', 'leanFirstPass', 'landing', 'laterFixes', 'shipOutcomeEval'])
+    assert.equal(keys[keys.length - 1], 'shipOutcomeEval')
+    assert.equal(REPORT_SCHEMA, 'interlock.report/1')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('lean first pass — a halt reason with a control character prints folded, with no escape byte', () => {
+  const dir = root()
+  try {
+    leanRun(dir, 'esc', {}, { halted: true, haltReason: '\u001b[31mred suite is failing' })
+    const text = formatReport(buildReport(dir))
+    assert.ok(!text.includes('\u001b'), 'no escape byte reaches the text surface')
+    assert.ok(text.includes('red suite is failing'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('lean first pass — two corpora that differ only in the merge-confidence block read the same', () => {
+  const dir = root()
+  try {
+    const plant = block => {
+      leanRun(dir, 'm1', {}, { mergeConfidence: block })
+      leanRun(dir, 'm2', {}, { halted: true, haltReason: 'unit suite red: 3 failing', mergeConfidence: block })
+    }
+    plant({ verdict: 'ready', score: 95, counts: {}, driving: [], flags: [] })
+    const a = buildReport(dir)
+    const aDoc = renderReportHtml(a)
+    plant({ verdict: 'blocked', score: 12, counts: {}, driving: ['x'], flags: [] })
+    const b = buildReport(dir)
+    const bDoc = renderReportHtml(b)
+    assert.deepEqual(a.indicators, b.indicators)
+    assert.equal(formatReport(a), formatReport(b))
+    assert.deepEqual(readings(aDoc), readings(bDoc))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// -- landing, over a scratch repository --
+
+test('landing figures — a run whose receipt carries a merged commit reads landed with its pull request', () => {
+  const fx = landingRepo()
+  try {
+    trajectory(fx.dir, 'run-a', [
+      { ...LEAN_START, ts: FIRST_TS },
+      { ...LEAN_RECEIPT, commit: fx.commit, ts: '2026-08-24T00:00:00.000Z' }
+    ])
+    const report = buildReport(fx.dir, { stateHome: fx.given, exec: recordingExec([]) })
+    const { landing } = report.indicators
+    assert.equal(landing.rate.source, 'git-history')
+    assert.equal(landing.rate.value, 1)
+    assert.equal(landing.rate.observedOf, 1)
+    assert.equal(landing.mainline.ref, 'refs/heads/main')
+    assert.equal(landing.perRun[0].state, 'landed')
+    assert.equal(landing.perRun[0].pr, 7)
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('landing figures — a receipt that carries the first 7 characters of the commit lands the same way', () => {
+  const fx = landingRepo()
+  try {
+    trajectory(fx.dir, 'run-a', [{ ...LEAN_START, ts: FIRST_TS }, { ...LEAN_RECEIPT, commit: fx.commit, ts: '2026-08-24T00:00:00.000Z' }])
+    trajectory(fx.dir, 'run-b', [
+      { ...LEAN_START, ts: '2026-08-21T01:00:00.000Z' },
+      { ...LEAN_RECEIPT, commit: fx.commit.slice(0, 7), ts: '2026-08-24T01:00:00.000Z' }
+    ])
+    const { landing } = buildReport(fx.dir, { stateHome: fx.given, exec: recordingExec([]) }).indicators
+    assert.equal(landing.rate.value, 1)
+    assert.equal(landing.rate.observedOf, 2)
+    const short = landing.perRun.find(r => r.runId === 'run-b')
+    assert.equal(short.state, 'landed')
+    assert.equal(short.pr, 7)
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('landing figures — a later fix on the file the commit added reads 1 once the window is closed at the tip', () => {
+  const fx = landingRepo()
+  try {
+    trajectory(fx.dir, 'run-a', [{ ...LEAN_START, ts: FIRST_TS }, { ...LEAN_RECEIPT, commit: fx.commit, ts: '2026-08-24T00:00:00.000Z' }])
+    const { laterFixes } = buildReport(fx.dir, { stateHome: fx.given, exec: recordingExec([]) }).indicators
+    assert.equal(laterFixes.rate.source, 'git-history')
+    assert.equal(laterFixes.rate.value, 1)
+    assert.equal(laterFixes.rate.observedOf, 1)
+    assert.equal(laterFixes.windowDays, REPORT_CAPS.laterFixWindowDays)
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+// -- the git calls --
+
+test('landing figures — a corpus with a commit makes three git calls, bounded by the caps and the corpus start', () => {
+  const fx = landingRepo()
+  try {
+    trajectory(fx.dir, 'run-a', [{ ...LEAN_START, ts: FIRST_TS }, { ...LEAN_RECEIPT, commit: fx.commit, ts: '2026-08-24T00:00:00.000Z' }])
+    const calls = []
+    buildReport(fx.dir, { stateHome: fx.given, exec: recordingExec(calls) })
+    assert.deepEqual(calls.map(verbOf), ['worktree', 'for-each-ref', 'log'])
+    const log = calls[2]
+    assert.ok(log.args.includes(`--max-count=${REPORT_CAPS.maxHistoryCommitsRead}`), log.args.join(' '))
+    assert.ok(log.args.includes(`--since=@${EPOCH(FIRST_TS) - 86400}`), log.args.join(' '))
+    assert.equal(log.cwd, fx.dir)
+    assert.equal(log.maxBuffer, REPORT_CAPS.maxHistoryBytesRead)
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+/** A trajectory whose records hold no `ts` at all, written by hand. */
+function untimedRun(dir, runId, commit) {
+  const runs = join(dir, '.claude', 'ship', 'runs')
+  mkdirSync(runs, { recursive: true })
+  const lines = [{ ...LEAN_START }, { ...LEAN_RECEIPT, commit }].map(event =>
+    JSON.stringify({ schema: 'interlock.ship-run/1', runId, change: 'add-widget', seq: ++seq, ...event })
+  )
+  writeFileSync(join(runs, `${runId}.jsonl`), lines.join('\n') + '\n')
+}
+
+test('landing figures — a run with no recorded time leaves the since bound unchanged, or off when it is the only one', () => {
+  const fx = landingRepo()
+  try {
+    trajectory(fx.dir, 'run-a', [{ ...LEAN_START, ts: FIRST_TS }, { ...LEAN_RECEIPT, commit: fx.commit, ts: '2026-08-24T00:00:00.000Z' }])
+    untimedRun(fx.dir, 'run-untimed', fx.commit)
+    const calls = []
+    buildReport(fx.dir, { stateHome: fx.given, exec: recordingExec(calls) })
+    const log = calls.find(call => verbOf(call) === 'log')
+    assert.ok(log, 'a log call is made')
+    assert.ok(log.args.includes(`--since=@${EPOCH(FIRST_TS) - 86400}`), log.args.join(' '))
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+
+  const alone = landingRepo()
+  try {
+    untimedRun(alone.dir, 'run-untimed', alone.commit)
+    const calls = []
+    buildReport(alone.dir, { stateHome: alone.given, exec: recordingExec(calls) })
+    const log = calls.find(call => verbOf(call) === 'log')
+    assert.ok(log, 'a log call is made')
+    assert.ok(!log.args.some(a => String(a).startsWith('--since')), log.args.join(' '))
+  } finally {
+    rmSync(alone.tmp, { recursive: true, force: true })
+  }
+})
+
+test('landing figures — a change filter that leaves no receipt with a commit makes only the worktree call', () => {
+  const fx = landingRepo()
+  try {
+    trajectory(fx.dir, 'run-a', [{ ...LEAN_START, ts: FIRST_TS }, { ...LEAN_RECEIPT, commit: fx.commit }])
+    const calls = []
+    buildReport(fx.dir, { stateHome: fx.given, exec: recordingExec(calls), change: 'some-other-change' })
+    assert.deepEqual(calls.map(verbOf), ['worktree'])
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+// -- a git that fails --
+
+test('landing figures — a git that fails leaves both figures unobserved with a reason naming git, and never throws', () => {
+  const fx = landingRepo()
+  try {
+    trajectory(fx.dir, 'run-a', [{ ...LEAN_START, ts: FIRST_TS }, { ...LEAN_RECEIPT, commit: fx.commit }])
+    const report = buildReport(fx.dir, { stateHome: fx.given, exec: missingGit })
+    const { landing, laterFixes, leanFirstPass } = report.indicators
+    assert.equal(landing.rate.value, null)
+    assert.match(landing.rate.reason, /git/)
+    assert.equal(laterFixes.rate.value, null)
+    assert.match(laterFixes.rate.reason, /git/)
+    assert.equal(leanFirstPass.rate.value, 1, 'the receipt figure does not depend on git')
+    const text = formatReport(report)
+    assert.ok(!/landed on the mainline[^\n]*0\.0%/.test(text), 'unobserved is never printed as 0')
+    assert.match(text, /landed on the mainline[^\n]*unobserved \(/)
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('landing figures — interlock report exits 0 against a corpus with a commit when git cannot run', () => {
+  const fx = landingRepo()
+  try {
+    trajectory(fx.dir, 'run-a', [{ ...LEAN_START, ts: FIRST_TS }, { ...LEAN_RECEIPT, commit: fx.commit }])
+    const r = spawnSync(process.execPath, [BIN, 'report', '--root', fx.dir, '--json'], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: '', [STATE_HOME_ENV]: fx.dir }
+    })
+    assert.equal(r.status, 0, r.stderr)
+    const payload = JSON.parse(r.stdout)
+    assert.equal(payload.indicators.landing.rate.value, null)
+    assert.equal(payload.indicators.leanFirstPass.rate.value, 1)
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+// -- a history built by the test --
+
+const RS = '\x1e'
+const US = '\x1f'
+const sha = n => createHash('sha1').update(`landing-${n}`).digest('hex')
+
+function historyRecord(n, { parent = n + 1, at = 1_800_000_000 - n, subject = `chore: commit ${n}` } = {}) {
+  const parents = parent === null ? '' : sha(parent)
+  return `${RS}${sha(n)}${US}${parents}${US}${at}${US}${subject}${US}${US}\n`
+}
+
+/** An exec that answers the three calls from text built here; the worktree list fails, which is a stated reason. */
+function historyExec(historyText, tip = sha(0)) {
+  return (file, args) => {
+    const verb = args.find(a => ['worktree', 'for-each-ref', 'log'].includes(a))
+    if (verb === 'for-each-ref') return `refs/heads/main\0\0${tip}\n`
+    if (verb === 'log') return historyText
+    throw new Error('not a repository')
+  }
+}
+
+test('landing figures — the per-run list is capped, the rate reads every run, and the omitted runs are said so on every surface', () => {
+  const dir = root()
+  try {
+    const total = REPORT_CAPS.maxPerRunLandingListed + 2
+    let history = ''
+    for (let n = 0; n < total; n++) {
+      history += historyRecord(n, { parent: n === total - 1 ? null : n + 1 })
+      trajectory(dir, `run-${String(n).padStart(3, '0')}`, [
+        { ...LEAN_START, ts: FIRST_TS },
+        { ...LEAN_RECEIPT, commit: sha(n) }
+      ])
+    }
+    const report = buildReport(dir, { exec: historyExec(history) })
+    const { landing } = report.indicators
+    assert.equal(landing.perRun.length, REPORT_CAPS.maxPerRunLandingListed)
+    assert.equal(landing.perRunOmitted, 2)
+    assert.equal(landing.rate.observedOf, total)
+    assert.equal(landing.rate.value, 1)
+    assert.ok(formatReport(report).includes('run(s) not listed'))
+    assert.ok(renderReportHtml(report).includes('run(s) not listed'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('landing figures — a truncated history with a cut record and a squash-style commit says so on text and HTML', () => {
+  const dir = root()
+  try {
+    const bound = REPORT_CAPS.maxHistoryCommitsRead
+    let history = historyRecord(0, { subject: 'feat(widget): tip commit (#12)' })
+    for (let n = 1; n < bound; n++) history += historyRecord(n, { parent: n === bound - 1 ? null : n + 1 })
+    history += `${RS}${sha(bound + 1)}${US}${sha(bound + 2)}`
+    leanRun(dir, 'run-a', {}, { commit: sha(5) })
+    trajectory(dir, 'run-strict', [{ type: 'run-start', strict: true }, { ...RECEIPT }])
+    const report = buildReport(dir, { exec: historyExec(history) })
+    const text = formatReport(report)
+    const doc = renderReportHtml(report)
+    for (const [surface, body] of [['text', text], ['html', doc]]) {
+      for (const token of [
+        'commit bound',
+        '1 history record(s) skipped',
+        '1 squash-style commit(s)',
+        'window open:',
+        'subjects:',
+        'not lean:'
+      ]) {
+        assert.ok(body.includes(token), `the ${surface} surface lacks ${token}`)
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// -- the three surfaces --
+
+test('landing figures — text, JSON and HTML carry the same values and denominators for the three figures', () => {
+  const fx = landingRepo()
+  try {
+    leanRun(fx.dir, 'run-a', {}, { commit: fx.commit })
+    leanRun(fx.dir, 'run-b', {}, { halted: true, haltReason: 'unit suite red: 3 failing' })
+    const report = buildReport(fx.dir, { stateHome: fx.given, exec: recordingExec([]) })
+    const cli = spawnSync(process.execPath, [BIN, 'report', '--root', fx.dir, '--json'], {
+      encoding: 'utf8',
+      env: { ...process.env, [STATE_HOME_ENV]: fx.dir }
+    })
+    assert.equal(cli.status, 0, cli.stderr)
+    const json = JSON.parse(cli.stdout).indicators
+    const text = formatReport(report)
+    const shown = readings(renderReportHtml(report)).map(r => JSON.stringify(r))
+    for (const [key, kind] of [['leanFirstPass', 'pct'], ['landing', 'pct'], ['laterFixes', 'pct']]) {
+      const ind = report.indicators[key]
+      assert.deepEqual(json[key].rate.value, ind.rate.value, `${key}: JSON and report agree on the value`)
+      assert.equal(json[key].rate.observedOf, ind.rate.observedOf, `${key}: and the denominator`)
+      const [headline, basis] = readingOf(ind.rate, kind)
+      assert.ok(shown.includes(JSON.stringify([headline, basis])), `${key}: the HTML lacks ${headline} ${basis}`)
+      assert.ok(text.includes(headline.replace('%', '%')) && text.includes(basis), `${key}: the text lacks ${headline} ${basis}`)
+    }
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('landing figures — an absent figure and a null count read unobserved on every surface, never 0', () => {
+  const fx = landingRepo()
+  try {
+    trajectory(fx.dir, 'run-a', [{ ...LEAN_START, ts: FIRST_TS }, { ...LEAN_RECEIPT, commit: fx.commit }])
+    const report = buildReport(fx.dir, { stateHome: fx.given, exec: missingGit })
+    const { landing, laterFixes } = report.indicators
+    for (const key of ['landed', 'notOnMainline']) assert.equal(landing[key], null, key)
+    for (const key of ['runsWithALaterFix', 'fixCommits', 'windowOpen', 'noFileAdded']) assert.equal(laterFixes[key], null, key)
+    const text = formatReport(report)
+    assert.match(text, /later fix[^\n]*unobserved \(/)
+    assert.match(text, /landed on the mainline[^\n]*unobserved \(/)
+    const doc = renderReportHtml(report)
+    const unobserved = readings(doc).filter(([headline, basis]) => headline === 'UNOBSERVED' && /git/.test(basis))
+    assert.ok(unobserved.length >= 2, 'the landing and later-fix rows both read UNOBSERVED, naming git')
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
   }
 })

@@ -2274,7 +2274,8 @@ test('every flag the runner tests pass is one its USAGE documents', () => {
     'verbose',
     'solo',
     'waves',
-    'continue'
+    'continue',
+    'max-spend-usd'
   ]) {
     assert.ok(documented.has(flag), `--${flag} is used but USAGE no longer documents it`)
   }
@@ -5249,3 +5250,102 @@ test(
     }
   }
 )
+
+// --- the spend ceiling at the drivers, and its banners -------------------------
+//
+// `--max-spend-usd <n>` (design §6, §8 of
+// join-a-run-to-what-merged-and-stop-at-a-spend-ceiling). The Workflow script
+// refuses an unusable value itself, because the CLI's refusal goes to standard
+// error and the Workflow relay copies standard output only; the runner forwards
+// what it was given and refuses a bare flag. Tokens and fields, not sentences.
+
+const startOf = commands => commands.find(argv => argv[0] === 'run' && argv[1] === 'start')
+const valueAfter = (argv, flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined)
+
+test('spend ceiling drivers — the Workflow script forwards a ceiling from the object field to run start', async () => {
+  const { commands } = await runShip({ args: { change: DEMO_CHANGE, maxSpendUsd: 12.5 } })
+  const start = startOf(commands)
+  assert.ok(start, 'the run called run start')
+  assert.equal(valueAfter(start, '--max-spend-usd'), '12.5', start.join(' '))
+})
+
+test('spend ceiling drivers — the Workflow script refuses a ceiling that is not above zero before run start', async () => {
+  for (const value of ['ten', 0, -3]) {
+    const { output, commands } = await runShip({ args: { change: DEMO_CHANGE, maxSpendUsd: value } })
+    assert.equal(startOf(commands), undefined, `run start was called with a ceiling of ${value}`)
+    assert.ok(output.includes('--max-spend-usd'), `${value}: the summary does not name the flag: ${output}`)
+    assert.ok(output.includes(String(value)), `${value}: the summary does not name the value: ${output}`)
+    assert.ok(output.includes('a number above zero'), `${value}: the summary does not say what is needed: ${output}`)
+  }
+})
+
+test('spend ceiling drivers — the string and array forms carry the ceiling and never take its value for the change name', async () => {
+  const text = await runShip({ args: `${DEMO_CHANGE} --max-spend-usd 12` })
+  const fromText = startOf(text.commands)
+  assert.ok(fromText, 'the string form called run start')
+  assert.equal(valueAfter(fromText, '--max-spend-usd'), '12', fromText.join(' '))
+  assert.ok(fromText.includes(DEMO_CHANGE), fromText.join(' '))
+  assert.ok(!fromText.includes('12') || fromText.indexOf('12') === fromText.indexOf('--max-spend-usd') + 1)
+
+  const list = await runShip({ args: ['--max-spend-usd', '12', DEMO_CHANGE] })
+  const fromList = startOf(list.commands)
+  assert.ok(fromList, 'the array form called run start')
+  assert.equal(valueAfter(fromList, '--max-spend-usd'), '12', fromList.join(' '))
+  assert.ok(fromList.includes(DEMO_CHANGE), fromList.join(' '))
+})
+
+test('spend ceiling drivers — a --max-spend-usd token with nothing after it stops the run before run start', async () => {
+  const { output, commands } = await runShip({ args: `${DEMO_CHANGE} --max-spend-usd` })
+  assert.equal(startOf(commands), undefined)
+  assert.ok(output.includes('--max-spend-usd'), output)
+})
+
+test('spend ceiling drivers — no ceiling asked for means none is passed', async () => {
+  const { commands } = await runShip({})
+  const start = startOf(commands)
+  assert.ok(start)
+  assert.ok(!start.includes('--max-spend-usd'), start.join(' '))
+})
+
+test('spend ceiling drivers — the runner takes the flag as a value flag, documents it, forwards it as given, and refuses it bare', () => {
+  const driver = readFileSync(RUNNER_DRIVER, 'utf8')
+  assert.match(driver, /VALUE_FLAGS = new Set\(\[[^\]]*'max-spend-usd'/, 'max-spend-usd is not in VALUE_FLAGS')
+  const usage = /const USAGE = `([\s\S]*?)\n`/.exec(driver)[1]
+  assert.ok(/^ {2}--max-spend-usd/m.test(usage), 'USAGE does not document --max-spend-usd')
+  const start = driver.indexOf("'run',\n  'start',")
+  const end = driver.indexOf('--host-capabilities', start)
+  assert.ok(start !== -1 && end !== -1)
+  assert.ok(driver.slice(start, end).includes('--max-spend-usd'), 'the run start argv does not forward --max-spend-usd')
+
+  const bare = spawnRunner(['--max-spend-usd', '--host', 'acp'])
+  assert.equal(bare.status, 2, `expected exit 2, got ${bare.status}: ${bare.stderr}`)
+  assert.ok(bare.stderr.includes('--max-spend-usd requires a number above zero'), bare.stderr)
+})
+
+test('spend ceiling banners — each banner prefix of the ceiling has a docs/04 heading, and the document says what it must', async () => {
+  const { SPEND_CEILING_BANNER_PREFIXES } = await import('../lib/run-ceiling.mjs')
+  const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  assert.equal(SPEND_CEILING_BANNER_PREFIXES.length, 2)
+  assert.ok(SPEND_CEILING_BANNER_PREFIXES.every(p => /^[A-Z][A-Z ]+:$/.test(p)), 'each prefix is capitals ending in a colon')
+  const missing = SPEND_CEILING_BANNER_PREFIXES.map(p => p.replace(/:$/, '')).filter(
+    name => !new RegExp(`^### .*\`?${name}\`?`, 'm').test(docs)
+  )
+  assert.deepEqual(missing, [], `a banner prefix with no \`### \` heading in docs/04-when-it-stops.md: ${missing.join(', ')}`)
+  const first = SPEND_CEILING_BANNER_PREFIXES[0].replace(/:$/, '')
+  const without = docs.replace(new RegExp(`^### .*\`?${first}\`?.*$`, 'm'), '### something else')
+  assert.ok(!new RegExp(`^### .*\`?${first}\`?`, 'm').test(without), 'a document without a heading is caught')
+
+  for (const token of [
+    '--max-spend-usd',
+    'spend ceiling reached',
+    'before each batch',
+    'one-batch run',
+    'never counted',
+    'lands late',
+    'a higher ceiling or none'
+  ]) {
+    assert.ok(docs.includes(token), `docs/04-when-it-stops.md lacks ${token}`)
+  }
+  const flow = readFileSync(join(ROOT, 'docs', '10-agentic-workflow-ship-and-spec.md'), 'utf8')
+  assert.ok(flow.includes('--max-spend-usd'), 'docs/10 does not name --max-spend-usd')
+})
