@@ -69,7 +69,7 @@ the profile.
 |-------|---------|
 | `unit.command` / `e2e.command` | Full shell command that runs the suite (as in CI / `package.json`) |
 | `filter_syntax` | How to run a subset by name/pattern (string with `<pattern>` placeholder) |
-| `single_file` | How to run one file (string with path implied, or template) |
+| `single_file` | How to run one file (string with path implied, or template). A ship run's red proof fills `<path>` or `<file>` with each leading test file's path, relative to `unit.cwd`, and appends the path to a form with neither. It quotes the path itself, so a placeholder the form already wraps in quotes (`"<path>"`) gives those quotes up, and a path that begins with `-` is filled in absolute so the runner reads a file and not an option. It does not run a form that holds any other `<name>`, or one with no placeholder whose last word names an example path (`node --test path/to/file.test.mjs`): the proof is skipped and says why |
 | `env` | Extra env vars required for a green run (not secrets — names/placeholders only) |
 | `prerequisites` | Human-readable setup steps (dev server, seeded DB, installing the Playwright browsers, …) |
 | `timeout_ms` | Soft budget for one full suite run, and a floor for the shell tool's timeout when an agent runs the suite (never shorter than the tool's default); do not raise to mask races. The ship run's inter-wave verify budget is derived from `unit.timeout_ms` (floored at the published budget); `interlock verify plan --context inter-wave --json` prints the result |
@@ -81,7 +81,7 @@ the profile.
 | `lint.command` | Full shell command that lints the project (e.g. `npm run lint`). `null` = none found; the step is skipped with a reason, never guessed |
 | `build.command` | Full shell command that builds the project (e.g. `npm run build`). `null` = none found; the step is skipped with a reason, never guessed. The build is planned at the final gate only; between waves it is skipped as `final-gate-only` |
 | `build.timeout_ms` | Time allowance for the build step, written by a person: set it when the build outlasts the unit suite. `null` = no allowance is stated for the build: a ship run's verify briefing names none, so its agent's shell tool ends the build at the tool's default timeout, and settle's final verification runs it under `unit.timeout_ms` |
-| `known_flaky` | Paths or test-name patterns that flip on re-run (recorded, not "fixed") |
+| `known_flaky` | Paths or test-name patterns that flip on re-run (recorded, not "fixed"). The red proof reads each entry as exact text, never as a pattern: an entry equal to a leading test file's path (a leading `./` removed, from the root or from `unit.cwd`) or, after the judge's name normalisation, to a failing name keeps that file or name from counting as red |
 | `notes` | Short freeform caveats (≤5 lines total) |
 
 `e2e.enabled` defaults to `false`. The skill never runs e2e unless the user

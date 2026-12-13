@@ -3,7 +3,7 @@ name: ship
 description: Launch the Interlock ship workflow — take a reviewed OpenSpec change from tasks to commit in one uninterrupted run (waves, verify, commit). Default is lean; pass --strict for review, handoff and conformance. Use when the user ran /interlock:ship, asked to ship a reviewed change, or spec --continue passed the readiness gate. Never invoke after spec unless they asked.
 license: MIT
 compatibility: Requires Claude Code v2.1.154+ with dynamic workflows enabled. Node.js >= 18 for the bundled interlock CLI.
-argument-hint: "[<change-name>] [--apply-only] [--no-commit] [--skip-e2e] [--skip-coverage] [--solo] [--waves] [--tdd] [--no-tdd] [--review] [--handoff] [--conformance] [--strict]"
+argument-hint: "[<change-name>] [--apply-only] [--no-commit] [--skip-e2e] [--skip-coverage] [--solo] [--waves] [--tdd] [--no-tdd] [--review] [--handoff] [--conformance] [--strict] [--max-spend-usd N]"
 disallowed-tools: AskUserQuestion
 allowed-tools: Read
 metadata:
@@ -32,6 +32,7 @@ From `$ARGUMENTS` (or the Skill `args` payload) build an **object**. Prefer `{ c
 | `--tdd` | `flags: ["tdd"]` — run the change's leading failing-test section first |
 | `--no-tdd` | `flags: ["no-tdd"]` — never run a leading failing-test wave |
 | `--max-parallel N` | `maxParallel: N` |
+| `--max-spend-usd N` | `maxSpendUsd: N` — halt before a batch once the run's counted spend at list price reaches N dollars |
 
 Pass a shape flag only when the user asked for one. Absent both, the classifier recommends a shape and the planner honours it inside a published envelope; the plan preview names the mode and why before a single implementer is spawned, so there is nothing to decide here. `--solo` and `--waves` together is a halt, not a preference to resolve.
 

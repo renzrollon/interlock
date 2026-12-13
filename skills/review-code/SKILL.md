@@ -199,7 +199,7 @@ interlock review --rerun-of <last draft> --changed <the changed files> --base <b
 
 `[--carry <file>]` is a placeholder: write `--carry <file>` there, with the file this skill was given, when it was given `--carry`, and write nothing otherwise. A `LEDGER REJECTED:` line on standard error names a dimension whose ledger was malformed. `recorded unproven` means the proof line names it for a re-run. `the first ledger was kept` means a re-run appended onto a dimension that was not unproven: the first ledger stays, and the proof line names that dimension only for a gap that remains.
 
-`--metrics <change>` is not optional either. It writes the four counts this review produced to `.claude/metrics/` in the schema `interlock report` recognizes; drop it and the review-finding indicators read `unobserved` however many reviews ran. It is bookkeeping only and cannot change the verdict or the exit status.
+`--metrics <change>` is not optional either. It writes the four counts this review produced, and the `severity`, `dimension` and `votes` tallies, to `.claude/metrics/` in the schema `interlock report` recognizes; drop it and the review-finding indicators read `unobserved` however many reviews ran. It is bookkeeping only and cannot change the verdict or the exit status.
 
 Voting a finding *real* needs no evidence: that direction already resolves toward a human reading it, which is the cheap error. Only the dismissing direction is gated, because a dismissed finding is invisible — nobody can catch the mistake.
 

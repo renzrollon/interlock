@@ -80,6 +80,8 @@ Flags:
   --root <dir>           repo root (default: cwd)
   --timeout-ms <ms>      per-spawn timeout handed to the adapter
   --max-parallel <n>     cap the planner's batch width
+  --max-spend-usd <n>    halt before a batch once the counted spend reaches n
+                         US dollars at list price (default: no ceiling)
   --solo                 plan the whole change as one lane (mutually exclusive
                          with --waves; neither lets the classifier recommend)
   --waves                force the waves shape even for a small change
@@ -123,7 +125,7 @@ Exit codes:
 
 // --- invocation -------------------------------------------------------------
 
-const VALUE_FLAGS = new Set(['change', 'host', 'acp-command', 'root', 'max-parallel', 'timeout-ms'])
+const VALUE_FLAGS = new Set(['change', 'host', 'acp-command', 'root', 'max-parallel', 'max-spend-usd', 'timeout-ms'])
 
 function parseArgv(argv) {
   const flags = {}
@@ -187,6 +189,10 @@ function refuse(message) {
 for (const name of Object.keys(flags)) {
   if (!KNOWN_FLAGS.has(name)) refuse(`unknown flag --${name}`)
 }
+
+// A bare ceiling flag is refused with the CLI's own message; a value is forwarded
+// as given, and the CLI refuses one it cannot use.
+if (flags['max-spend-usd'] === true) refuse('--max-spend-usd requires a number above zero')
 
 // Two contradictory shape flags is a question only the operator can answer, and
 // this run has nobody to ask. Refused HERE, before the host is created and
@@ -556,6 +562,7 @@ let step = await cli([
   ...(laneMode ? ['--mode', laneMode] : []),
   ...(tddMode === 'tdd' ? ['--tdd'] : tddMode === 'no-tdd' ? ['--no-tdd'] : []),
   ...(Number.isInteger(maxParallel) ? ['--max-parallel', String(maxParallel)] : []),
+  ...(typeof flags['max-spend-usd'] === 'string' ? ['--max-spend-usd', flags['max-spend-usd']] : []),
   ...(continueRun ? ['--continue'] : []),
   ...(review ? ['--review'] : []),
   ...(handoff ? ['--handoff'] : []),

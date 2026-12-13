@@ -130,7 +130,7 @@ import {
   readReviewPolicy,
   formatReviewPolicy
 } from '../lib/review-core.mjs'
-import { writeReviewMetrics, recordFieldsOf } from '../lib/metrics.mjs'
+import { writeReviewMetrics, recordFieldsOf, gateSeverity } from '../lib/metrics.mjs'
 import { snapshotForGate } from '../lib/artifact-snapshot.mjs'
 import {
   planVerification,
@@ -198,8 +198,10 @@ import { dependsCommand } from '../lib/depends-cli.mjs'
 import { agentsMdCommand } from '../lib/agents-md-cli.mjs'
 import { batchCommand } from '../lib/batch-cli.mjs'
 import { runLogFollow } from '../lib/run-follow-cli.mjs'
+import { runLogCriteria } from '../lib/run-criteria-cli.mjs'
 import { openspecCommand } from '../lib/openspec-cli.mjs'
 import { SETTLE_HELP, settleCommand } from '../lib/settle-cli.mjs'
+import { recordSettlePass, settlePassFlags } from '../lib/settle-record.mjs'
 import { domainContextCommand, reviewCommand } from '../lib/review-cli.mjs'
 import { firstUnknownFlag, helpFor } from '../lib/cli-flags.mjs'
 import { INDEX, helpCommand, unknownCommand } from '../lib/help-cli.mjs'
@@ -280,6 +282,7 @@ Usage:
                   [--run <f>]
                   [--base <ref>] [--require-merge]
                   [--markdown]
+                  [--metrics <change> [--pr <n>]]
   interlock pipeline --github <file|->      Turn a platform's own check output
                   [--required <name>]...    into the pipeline input "merge-
                   [--exclude <name>]...     confidence --pipeline" reads. Offline:
@@ -311,6 +314,7 @@ Usage:
   interlock run start --change <name>        The ship loop, as a program. Each
                       [--tdd|--no-tdd]       (--tdd/--no-tdd override the task
                                              shape read from tasks.md)
+                      [--max-spend-usd <n>]
   interlock run classified --classified <f>  subcommand returns one step record
   interlock run record-batch --results <f>   (interlock.run-step/1): the agents
   interlock run judge --context <ctx> --results <f>
@@ -472,6 +476,9 @@ Usage:
                                             recorded end is given up on after
                                             "launch ledger max age (ms)" of
                                             interlock limits, exit 1
+  interlock run-log criteria [--run <id>] [--change <name>] [--json]
+                                            Count recorded runs against the run
+                                            criteria; reads only, exit 0
   interlock checkpoint [change] [--json]    Print the spec checkpoint card; reads
                                             only, exit 0 when the change resolves
   interlock depends add <change> --on <base> --why "<why>" [--again]
@@ -781,6 +788,8 @@ pipeline:
   glab's documentation; see docs/15-merge-confidence.md.
 
 merge-confidence:
+  --metrics <change>     Record the pass for the report; <change> must be the one
+                         assessed. Not with --markdown. --pr <n> names the PR.
   [change]               The change under assessment (or --change <name>); with
                          none named, the single active change. Its artifacts,
                          decision ledger, delta-spec scenario count and
@@ -1123,6 +1132,12 @@ run-log:
                          after the last run-start. Unparseable and
                          foreign-schema lines are set aside, and the line says
                          how many.
+  criteria [--run <id>] [--change <name>]
+                         Walk the recorded runs (newest first, under the
+                         report's scan cap) against the process and run-contract
+                         criteria; per criterion: pass, fail, unobserved, of the
+                         runs it applies to, and not applicable. Reads only;
+                         exit 0 whatever it counts.
   Session-query (list/show/query) is read-only and never-throws, like
   "outcomes list": a missing run, a torn final line, or an unreadable log is
   reported, never an exception. Always exits 0 — reading the trajectory is
@@ -1269,10 +1284,11 @@ verify exec:
   --record <file>        Also append the same line to <file> (a failed write is a stderr warning)
   Runs the command with its stdout, stderr and exit code passed through
   unchanged, and appends { kind, exitCode, durationMs, command, at } to
-  .claude/ship/verify-timings.jsonl. \`run judge\` folds those durations into
-  the inter-wave verify budget, so the budget counts the checks themselves
-  rather than the relay and agent time around them. A failed append is a
-  stderr warning; the exit code is always the command's.
+  .claude/ship/verify-timings.jsonl. \`run judge\` holds each reported exit
+  code to the last line for its planned kind and command (a measured failure
+  replaces a reported pass), and folds the durations into the inter-wave
+  verify budget. A failed append is a stderr warning; the exit code is always
+  the command's.
 
 plan:
   fingerprint [change]   Hash the inputs a plan for this change is derived from:
@@ -2581,19 +2597,19 @@ function readAtRef(root, ref, path, { maxBytes } = {}) {
   return { text: git(['show', `${ref}:${path}`]) }
 }
 
-/** Run git in `root` (`input` on stdin); stdout on success, an Error carrying git's own words on failure. */
-function gitText(root, args, { input, encoding = 'utf8' } = {}) {
+/** Run git in `root` (`input` on stdin); stdout on success, an Error carrying git's own words (and its `code`) on failure. */
+function gitText(root, args, { input, encoding = 'utf8', maxBuffer = 256 * 1024 * 1024 } = {}) {
   try {
     return execFileSync('git', args, {
       cwd: root,
       encoding,
       input,
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-      maxBuffer: 256 * 1024 * 1024
+      maxBuffer
     })
   } catch (err) {
     const detail = (err.stderr && String(err.stderr).trim()) || err.message
-    throw new Error(detail)
+    throw Object.assign(new Error(detail), { code: err.code })
   }
 }
 
@@ -3052,7 +3068,8 @@ function headShaOf(root) {
  * The diff shape against a base: `git diff --numstat -z <base>...HEAD`. A
  * binary row (`-\t-\tpath`) counts as one file and no lines; a rename counts
  * as git reports it, and both of its paths are changed paths, its source also
- * listed in `renamedFrom` for a reader that wants the post-image. A base that is
+ * listed in `renamedFrom` and its destination at the same index of `renamedTo`.
+ * `mergeBase` is the commit the diff runs from. A base that is
  * HEAD or a descendant of it diffs empty by construction, so it carries
  * `nothingToDiff` instead of counts — an empty diff there proves nothing about
  * the change. Throws when git cannot diff the base against HEAD.
@@ -3086,6 +3103,7 @@ function diffShape(root, base, headSha) {
   let binaryFiles = 0
   const paths = []
   const renamedFrom = []
+  const renamedTo = []
   // One row per file, by its path after the change, for the size signal's classes.
   const files = []
   const tokens = out.split('\0')
@@ -3097,8 +3115,8 @@ function diffShape(root, base, headSha) {
       paths.push(path)
     } else {
       paths.push(...tokens.slice(i + 1, i + 3).filter(Boolean))
-      if (tokens[i + 1]) renamedFrom.push(tokens[i + 1])
       after = tokens[i + 2] || tokens[i + 1]
+      if (tokens[i + 1]) renamedFrom.push(tokens[i + 1]), renamedTo.push(after)
       i += 2
     }
     changedFiles += 1
@@ -3108,7 +3126,7 @@ function diffShape(root, base, headSha) {
     if (binary) binaryFiles += 1
     changedLines += lines
   }
-  return { base, changedLines, changedFiles, binaryFiles, paths, renamedFrom, files }
+  return { base, mergeBase, changedLines, changedFiles, binaryFiles, paths, renamedFrom, renamedTo, files }
 }
 
 /**
@@ -3336,6 +3354,7 @@ async function main() {
             droppedByQuality: result.droppedByQuality,
             surviving
           },
+          severity: gateSeverity(result),
           ...recordFieldsOf(flags, warn, root)
         })
         if (!metrics.written) warn(`metrics not written: ${metrics.reason}`)
@@ -3464,6 +3483,9 @@ async function main() {
       // Two output forms and one stdout: asking for both is a usage error.
       const markdown = flags.markdown === true
       if (markdown && json) die('--markdown and --json cannot be given together: one prints the description block, the other the assessment')
+      const pass = settlePassFlags(flags)
+      if (pass.error) die(pass.error)
+      for (const w of pass.warnings) warn(w)
       // How to recognise the labels, and nothing else. It is asked for when an
       // assessment stopped: a pull request may still carry the labels of an
       // earlier one, and there is no verdict to read their names from. So it
@@ -3609,6 +3631,9 @@ async function main() {
           { change: input.change ? input.change.name : null, ...result, head: assessedHead, base: assessedBase },
           formatMergeConfidence(result)
         )
+      }
+      if (flags.metrics !== undefined && !markdown) {
+        recordSettlePass(corpusHome(root, flags), { ...result, change: pass.change, name, pr: pass.pr, head: headSha, base: assessedBase }, warn)
       }
       // HUMAN exits 0: a change that needs a reviewer is not a failed command.
       const failed = flags['require-merge'] === true ? result.verdict !== 'MERGE' : result.verdict === 'BLOCK'
@@ -3977,7 +4002,7 @@ async function main() {
       break
 
     case 'settle':
-      settleCommand(cliIo, root, positional, flags, json)
+      settleCommand({ ...cliIo, warn, home: () => corpusHome(root, flags) }, root, positional, flags, json)
       break
 
     case 'openspec':
@@ -4132,6 +4157,8 @@ async function main() {
         emit(json, result, formatRunLog(result))
       } else if (sub === 'follow') {
         await runLogFollow(cliIo, logHome, flags, json)
+      } else if (sub === 'criteria') {
+        runLogCriteria(cliIo, logHome, flags, json)
       } else if (sub === 'check') {
         const runId = runIdFromFlags(flags)
         if (!runId) die('run-log check requires --state <file> (with a runId) or --run-id <id>')
@@ -4139,7 +4166,7 @@ async function main() {
         emit(json, result, formatRunLogCheck(result))
         if (!result.ok) process.exit(1)
       } else {
-        die(`unknown run-log subcommand: ${sub || '(none)'} — expected append|list|show|query|check|follow`)
+        die(`unknown run-log subcommand: ${sub || '(none)'} — expected append|list|show|query|check|follow|criteria`)
       }
       break
     }
@@ -4533,6 +4560,10 @@ async function main() {
         }
       }
 
+      if (sub === 'judge' && !['inter-wave', 'final', 'red-proof'].includes(flags.context ?? 'final')) {
+        die(`--context must be inter-wave|final|red-proof (got "${flags.context}")`)
+      }
+
       // The sequence guard. The manifest records the argv the last step named as
       // its continuation; a driver that skipped a step, repeated one, or invented
       // a subcommand would otherwise advance the state machine twice or record a
@@ -4637,6 +4668,8 @@ async function main() {
             ...(probed.reason ? { versionReason: probed.reason } : {})
           }
         }
+        const maxSpendUsd = num(flags, 'max-spend-usd') ?? null
+        if (maxSpendUsd !== null && !(maxSpendUsd > 0)) die('--max-spend-usd requires a number above zero')
         step = runStart(ctx, {
           change: name,
           host: hostId,
@@ -4654,6 +4687,7 @@ async function main() {
             laneMode: laneMode || null,
             tddMode: tddFlag(flags),
             maxParallel: num(flags, 'max-parallel') ?? null,
+            maxSpendUsd,
             mode: flags.continue === true ? 'continue' : 'checkpoint',
             review: flags.review !== undefined || flags.strict !== undefined,
             handoff: flags.handoff !== undefined || flags.strict !== undefined,
@@ -4683,9 +4717,6 @@ async function main() {
         step = runRecordBatch(ctx, { results: resultList, hostRecords })
       } else if (sub === 'judge') {
         const context = flags.context === undefined ? 'final' : String(flags.context)
-        if (context !== 'inter-wave' && context !== 'final') {
-          die(`--context must be inter-wave|final (got "${context}")`)
-        }
         step = runJudge(ctx, { context, results: resultList, hostRecords })
       } else if (sub === 'verify-final') {
         step = runVerifyFinal(ctx)
