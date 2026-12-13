@@ -537,8 +537,12 @@ clone may be shallow and hold no history past its boundary. When the mainline
 holds squash-style commits, a subject ending `(#N)` on one parent, or the read
 stopped at its commit bound, an absent commit may still have merged, so it is
 not observed instead. A receipt commit that is a unique prefix of one in the read
-is resolved to it; an ambiguous or malformed one is not observed. A failed read
-leaves every count it would give unobserved, never 0, and says which call failed.
+is resolved to it; an ambiguous or malformed one is not observed. A run that
+recorded no start time is left out of the read's start bound, so its commit can
+be older than the read: when the read does not hold it, the run is not observed,
+never `not on the mainline`, and the figure prints how many such runs there are.
+A failed read leaves every count it would give unobserved, never 0, and says
+which call failed.
 
 The read is bounded by the `report history commits read (max)` and
 `report history bytes read (max)` rows of `interlock limits` and starts a day

@@ -157,6 +157,40 @@ A commit the history read does not hold SHALL be reported as not on the mainline
 - **WHEN** the report is built
 - **THEN** that receipt is counted as not observed, with a reason that names the bound
 
+### Requirement: A run with no start time SHALL NOT be called off the mainline by a read bounded by start time
+
+When the history read was bounded by a start time, a receipt whose run recorded no parseable start and whose commit the read does not hold SHALL be counted as not observed by the landing rate, with a reason that names the missing start time. It SHALL NOT be reported as not on the mainline. The figure SHALL count such runs, and each surface SHALL say the count when it is above zero.
+
+#### Scenario: Failure — a merged commit older than the bound, from a run with no start time
+
+- **GIVEN** two receipts that carry a commit, one from a run whose records hold no parseable time
+- **AND** a history read bounded by the other run's start, which does not hold the first receipt's commit
+- **WHEN** the report is built
+- **THEN** the first receipt is counted as not observed, with a reason that names the missing start time
+- **AND** the count of receipts not on the mainline reads 0
+- **AND** the text and the HTML each print that 1 run with no start time was not placed, and the JSON carries that count as 1
+
+#### Scenario: Edge case — a run with a start time is still read as not on the mainline
+
+- **GIVEN** the same bounded read, and a receipt from a run that recorded its start whose commit the read does not hold
+- **WHEN** the report is built
+- **THEN** that run's state reads not on the mainline
+- **AND** the count of runs with no start time that were not placed reads 0
+
+#### Scenario: Edge case — a read with no start bound places a run with no start time
+
+- **GIVEN** a corpus in which no run that carries a commit has a parseable time, so the read is bounded by the commit bound alone
+- **AND** a receipt whose commit is in no part of the mainline's history
+- **WHEN** the report is built
+- **THEN** the run's state reads not on the mainline
+
+#### Scenario: Edge case — the commit bound and the squash-style commits are named first
+
+- **GIVEN** a bounded read that stopped at its commit bound, and a receipt from a run with no start time whose commit the read does not hold
+- **WHEN** the report is built
+- **THEN** the reason names the commit bound
+- **AND** the count of runs with no start time that were not placed reads 0
+
 ### Requirement: The landing figure SHALL name pull requests and count those that hold more than one run
 
 A landing commit's pull request number SHALL be read from its subject when the subject begins `Merge pull request #N`, or from a body line `See merge request <path>!N`. A landing that names neither SHALL count as landed with no pull request named. The figure SHALL give the landed runs that name a pull request, the distinct pull requests, and how many of those hold more than one run. A run SHALL have at most one landing.

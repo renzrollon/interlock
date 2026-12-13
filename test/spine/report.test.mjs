@@ -36,6 +36,7 @@ import { fileURLToPath } from 'node:url'
 import {
   buildReport,
   formatReport,
+  landingLines,
   NO_EVAL_RESULT,
   REPORT_SCHEMA,
   SOURCES,
@@ -3361,6 +3362,40 @@ test('landing figures — a run with no recorded time leaves the since bound unc
     assert.ok(!log.args.some(a => String(a).startsWith('--since')), log.args.join(' '))
   } finally {
     rmSync(alone.tmp, { recursive: true, force: true })
+  }
+})
+
+test('landing figures — a merged commit older than the since bound, from a run with no recorded time, is not observed', () => {
+  const fx = landingRepo()
+  try {
+    // The timed run starts after the merge, so the read begins one day before
+    // it and leaves out the branch commit, which did merge as pull request 7.
+    const late = '2026-08-25T00:00:00.000Z'
+    const fix = gitIn(fx.dir, ['rev-parse', 'main~1'])
+    trajectory(fx.dir, 'run-late', [{ ...LEAN_START, ts: late }, { ...LEAN_RECEIPT, commit: fix, ts: '2026-08-26T00:00:00.000Z' }])
+    untimedRun(fx.dir, 'run-untimed', fx.commit)
+    const calls = []
+    const report = buildReport(fx.dir, { stateHome: fx.given, exec: recordingExec(calls) })
+    const log = calls.find(call => verbOf(call) === 'log')
+    assert.ok(log.args.includes(`--since=@${EPOCH(late) - 86400}`), log.args.join(' '))
+
+    const { landing } = report.indicators
+    const untimed = landing.perRun.find(e => e.runId === 'run-untimed')
+    assert.equal(untimed.state, 'not-observed', JSON.stringify(untimed))
+    assert.match(untimed.reason, /no start time/)
+    assert.equal(landing.perRun.find(e => e.runId === 'run-late').state, 'landed')
+    assert.equal(landing.landed, 1)
+    assert.equal(landing.notOnMainline, 0, 'a merged commit is never counted as off the mainline')
+    assert.equal(landing.rate.observedOf, 1)
+    assert.equal(landing.rate.notObserved, 1)
+    assert.equal(landing.history.noStart, 1)
+    // Said on the three surfaces, from the one function they share.
+    const line = '1 run(s) with no start time not placed'
+    assert.ok(landingLines(report.indicators).landing.some(l => l.startsWith(line)))
+    assert.ok(formatReport(report).includes(line))
+    assert.ok(renderReportHtml(report).includes(line))
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
   }
 })
 

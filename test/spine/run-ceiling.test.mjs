@@ -353,3 +353,153 @@ test('run ceiling — a cause with a backtick, a quote and a dollar sign reaches
   assert.ok(reason.includes('could not be counted'), reason)
   assert.doesNotMatch(reason, FORBIDDEN)
 })
+
+// --- overCeiling and ceilingStep: one verdict for one emitted step --------------
+//
+// The run program asks twice for a batch: the lane log first, then the emitted
+// step, through `ceilingStep`. The helpers here are stubs in the shape
+// `lib/run.mjs` hands over, `joinAgentUsage` counts its calls, and `rows` is
+// swapped between two asks to stand for a recorder file that landed late.
+
+function helpersOf(home, rows) {
+  const h = {
+    rows,
+    joins: 0,
+    stateHomeOf: () => home,
+    joinAgentUsage: () => {
+      h.joins++
+      return joinedOf(h.rows)()
+    },
+    haltStep: (reason, extra = {}) => ({
+      action: 'halt',
+      reason,
+      then: { argv: ['run', 'close', '--halt', reason] },
+      ...extra
+    })
+  }
+  return h
+}
+// The wave-state step the lane log is asked with, and the step the run program
+// emits for it: another object that carries the same action, wave and batch index.
+const rawBatch = (over = {}) => ({ action: 'run-batch', wave: 2, batchIndex: 1, ...over })
+const emitted = (raw, over = {}) => ({ action: raw.action, wave: raw.wave, batchIndex: raw.batchIndex, spawns: [], ...over })
+
+test('run ceiling — two asks for one step on one context reach one verdict, whatever lands between them', async t => {
+  const { overCeiling, ceilingStep } = await mod()
+  const home = stateHome(t)
+
+  // Under at the lane log, above by the time the step is emitted: the batch runs.
+  const under = helpersOf(home, [OPUS_FOUR()])
+  const ctxA = { root: home }
+  const mA = manifestOf({ dispatched: spawnsOf(1) })
+  const rawA = rawBatch()
+  assert.equal(overCeiling(under, ctxA, mA, rawA), null)
+  under.rows = [SONNET_TEN()]
+  const stepA = emitted(rawA)
+  assert.equal(ceilingStep(under, ctxA, mA, stepA), stepA, 'the lane log logged the lanes, so the batch is emitted')
+  assert.equal(under.joins, 1, 'the second ask read nothing')
+  assert.equal(mA.halted, undefined)
+
+  // Above at the lane log, under by the time the step is emitted: the batch stops.
+  const above = helpersOf(home, [SONNET_TEN()])
+  const ctxB = { root: home }
+  const mB = manifestOf({ dispatched: spawnsOf(1) })
+  const rawB = rawBatch()
+  const first = overCeiling(above, ctxB, mB, rawB)
+  assert.ok(first && first.reason.includes('spend ceiling reached'))
+  above.rows = [OPUS_FOUR()]
+  const halt = ceilingStep(above, ctxB, mB, emitted(rawB))
+  assert.equal(halt.action, 'halt', 'the lane log logged no lane, so the batch is not emitted')
+  assert.equal(halt.reason, first.reason)
+  assert.equal(above.joins, 1, 'the second ask read nothing')
+})
+
+test('run ceiling — a verdict kept for one step is never read for another step or another context', async t => {
+  const { overCeiling } = await mod()
+  const home = stateHome(t)
+  const h = helpersOf(home, [SONNET_TEN()])
+  const ctx = { root: home }
+  const manifest = manifestOf({ dispatched: spawnsOf(1) })
+  // Asked and never ended: no last ask follows this one.
+  assert.ok(overCeiling(h, ctx, manifest, rawBatch({ batchIndex: 0 })), 'the first step is over the ceiling')
+  h.rows = [OPUS_FOUR()]
+
+  for (const other of [rawBatch({ batchIndex: 1 }), rawBatch({ batchIndex: 0, wave: 3 }), rawBatch({ batchIndex: 0, action: 'test-wave' })]) {
+    const before = h.joins
+    assert.equal(overCeiling(h, ctx, manifest, other), null, JSON.stringify(other))
+    assert.equal(h.joins, before + 1, `a step of its own is counted for itself: ${JSON.stringify(other)}`)
+  }
+
+  // The same step under another context is counted for that context.
+  const joins = h.joins
+  h.rows = [SONNET_TEN()]
+  assert.ok(overCeiling(h, { root: home }, manifest, rawBatch({ batchIndex: 0, action: 'test-wave' })))
+  assert.equal(h.joins, joins + 1)
+})
+
+test('run ceiling — the last ask forgets the verdict, whatever step it is asked with', async t => {
+  const { overCeiling, ceilingStep } = await mod()
+  const home = stateHome(t)
+
+  // Ended by the step the verdict was reached for.
+  const h = helpersOf(home, [SONNET_TEN()])
+  const ctx = { root: home }
+  const manifest = manifestOf({ dispatched: spawnsOf(1) })
+  const raw = rawBatch()
+  assert.ok(overCeiling(h, ctx, manifest, raw))
+  assert.equal(ceilingStep(h, ctx, manifest, emitted(raw)).action, 'halt')
+  h.rows = [OPUS_FOUR()]
+  assert.equal(overCeiling(h, ctx, manifest, raw), null, 'the next ask on this context counts again')
+  assert.equal(h.joins, 2)
+
+  // Ended by a step that is not a batch: a lane append that failed emits a halt of its own.
+  const g = helpersOf(home, [SONNET_TEN()])
+  const ctx2 = { root: home }
+  const m2 = manifestOf({ dispatched: spawnsOf(1) })
+  assert.ok(overCeiling(g, ctx2, m2, raw))
+  const own = { action: 'halt', reason: 'an implementer lane spawn did not land' }
+  assert.equal(ceilingStep(g, ctx2, m2, own), own, 'a step that dispatches no lane is emitted as given')
+  assert.equal(m2.halted, undefined)
+  g.rows = [OPUS_FOUR()]
+  assert.equal(overCeiling(g, ctx2, m2, raw), null, 'and the verdict it ended is not read again')
+  assert.equal(g.joins, 2)
+})
+
+test('run ceiling — ceilingStep puts the halt in the place of a stopped batch and carries what the batch recorded', async t => {
+  const { ceilingStep } = await mod()
+  const home = stateHome(t)
+  const h = helpersOf(home, [SONNET_TEN()])
+  const manifest = manifestOf({ dispatched: spawnsOf(1) })
+  const banners = ['RELAY RETRIED: once']
+  const recorded = { ok: ['1.1'], failed: ['1.2'], notAttempted: [] }
+  const halt = ceilingStep(h, { root: home }, manifest, emitted(rawBatch(), { banners, recorded }))
+  assert.equal(halt.action, 'halt')
+  assert.match(halt.reason, /spend ceiling reached/)
+  assert.deepEqual(halt.then.argv, ['run', 'close', '--halt', halt.reason])
+  assert.equal(halt.banners, banners)
+  assert.equal(halt.recorded, recorded)
+  assert.equal(halt.spawns, undefined, 'the halt dispatches nothing')
+  assert.equal(manifest.halted, halt.reason)
+})
+
+test('run ceiling — with no ceiling set neither helper reads the join, and a step that is not an object is given back', async t => {
+  const { overCeiling, ceilingStep } = await mod()
+  const home = stateHome(t)
+  const h = helpersOf(home, [SONNET_TEN()])
+  const ctx = { root: home }
+  const manifest = manifestOf({ flags: { maxSpendUsd: null } })
+  const raw = rawBatch()
+  assert.equal(overCeiling(h, ctx, manifest, raw), null)
+  const step = emitted(raw)
+  assert.equal(ceilingStep(h, ctx, manifest, step), step)
+  assert.equal(h.joins, 0)
+  assert.deepEqual(manifest.notes, [])
+  assert.deepEqual(manifest.banners, [])
+
+  const on = manifestOf()
+  for (const odd of [null, undefined, 'run-batch']) {
+    assert.equal(overCeiling(h, ctx, on, odd), null)
+    assert.equal(ceilingStep(h, ctx, on, odd), odd)
+  }
+  assert.equal(h.joins, 0)
+})

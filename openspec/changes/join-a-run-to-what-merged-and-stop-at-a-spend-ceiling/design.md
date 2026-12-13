@@ -115,7 +115,7 @@ git -c log.showSignature=false log -z --no-renames --name-status
 ```
 
 - `since` is passed as `--since=@<epoch seconds>`, a form git reads with no date guessing (checked on git 2.54; a text git cannot parse exits 0 with no commit, which would read as a good, empty history). Its value is one day (86,400 seconds) before the earliest start among scanned runs that carry a commit. A run's commit and all its descendants are newer than the run's start; the day absorbs a skewed clock.
-- A start is taken from `Date.parse(startedAt)`. A run whose `startedAt` is `null` or does not parse is left out of the minimum. When no run that carries a commit has a parseable start, `--since` is left off and the read is bounded by the two caps alone. Nothing in this arithmetic can throw.
+- A start is taken from `Date.parse(startedAt)`. A run whose `startedAt` is `null` or does not parse is left out of the minimum. Its commit can therefore be older than the bound, so the read returns the bound it asked with as `since`, and the join never calls such a commit off the mainline (decision 3, rule 5; D36). When no run that carries a commit has a parseable start, `--since` is left off and the read is bounded by the two caps alone. Nothing in this arithmetic can throw.
 - `maxCommits` is `REPORT_CAPS.maxHistoryCommitsRead` and `maxBytes` is `REPORT_CAPS.maxHistoryBytesRead`, passed to `exec` as `maxBuffer`. The default exec in `lib/report.mjs` gains that pass-through.
 - `parseHistory(text, maxCommits)` splits records on `\x1e` and fields on `\x1f`. The sixth field is the name-status list: it is split on NUL, each token is trimmed and empty tokens are dropped, which leaves status and path in turn. A record without a 40-character sha, with a field missing or with an odd number of tokens is skipped and counted in `skipped`.
 
@@ -134,6 +134,7 @@ git -c log.showSignature=false log -z --no-renames --name-status
 { ok: false, reason: <string> }
 { ok: true,
   mainline: { ref: <string>, tip: <sha>, tipAt: <ISO string> | null },   // tip from call 1; tipAt null when the read holds no commit
+  since: <epoch seconds> | null, // the start bound the log was asked with; null when --since was left off
   commits: Map<sha, { parents: sha[], at: <seconds>, subject, body, files: [ { status, path } ] }>,
   firstParent: sha[],            // from the tip, following the first parent while it is in the read
   truncated: <boolean>,          // the read returned exactly maxCommits records
@@ -169,10 +170,11 @@ Why prefix resolution in the join and not a third git call: the read already hol
 
 **Placing a commit.** For a run whose resolved commit is `C`:
 
-1. `C` is not a key of `commits`: the run is `not-on-mainline`, unless rule 4 applies.
+1. `C` is not a key of `commits`: the run is `not-on-mainline`, unless rule 4 or rule 5 applies.
 2. Collect `C` and every commit that descends from it, walking the read's parent links backwards.
 3. The landing is the member of that set that is on `firstParent` and furthest from the tip. The run is `landed`.
 4. When `C` is not in the read and either `truncated` is true or `squashStyle` is above zero, the run is `not-observed`. The reason is `the history read stopped at its commit bound (<maxCommits>)`, or `the mainline holds <n> squash-style commit(s), so a commit absent from its history may still have merged`. The bound is named first when both hold.
+5. When `C` is not in the read, rule 4 does not apply, the read's `since` is a number and the run has no parseable start, the run is `not-observed`. The reason is `the run recorded no start time, and the history read starts one day before the earliest recorded start, so a commit absent from it may still have merged`. A run with a parseable start is never under this rule: its commit is newer than its start, and so newer than the bound. Added 2026-12-13 for a review finding on pull request 56 (D36).
 
 Why this rule and not a per-merge range check: testing each merge's `M^1..M^2` range placed 28 of the 30 commits here, because two came in on a stacked branch. The oldest first-parent descendant placed 30.
 
@@ -192,7 +194,7 @@ landing: {
   notOnMainline: <integer>,
   withoutCommit: <integer, receipts with no commit>,
   pullRequests: { named: <integer>, distinct: <integer>, withMoreThanOneRun: <integer>, unnamed: <integer> },
-  history: { truncated: <boolean>, skipped: <integer>, squashStyle: <integer> } | null,
+  history: { truncated: <boolean>, skipped: <integer>, squashStyle: <integer>, noStart: <integer, runs rule 5 left not observed> } | null,
   perRun: [ { runId, change, commit, state, landing, landedAt, pr, laterFixes } ],
   perRunOmitted: <integer>,
   note: <string>
@@ -252,9 +254,9 @@ laterFixes: {
 - **Text.** Three blocks after the spend block, labelled `lean first-pass`, `landed on the mainline` and `later fix`. No line is printed per run. Each block prints these lines, a degraded line only when its condition holds:
   - every block: the rate with `observedOf` and `notObserved`, or `unobserved — <reason>`; a `null` count prints `unobserved`, never 0.
   - `lean first-pass`: `not lean: <n>`; one line per listed halt reason, folded, with its runs; `<n> more reason(s), <m> run(s)` when any is omitted.
-  - `landed on the mainline`: `mainline: <ref> at <short tip>, <tipAt>`; `pull requests: <named> named, <distinct> distinct, <withMoreThanOneRun> with more than one run, <unnamed> landed with none named`; `without a commit: <n>`; `the history read stopped at its commit bound` when `history.truncated`; `<n> history record(s) skipped` when `history.skipped` is above 0; `<n> squash-style commit(s) on the mainline` when `history.squashStyle` is above 0; `<n> run(s) not listed` when `perRunOmitted` is above 0.
+  - `landed on the mainline`: `mainline: <ref> at <short tip>, <tipAt>`; `pull requests: <named> named, <distinct> distinct, <withMoreThanOneRun> with more than one run, <unnamed> landed with none named`; `without a commit: <n>`; `the history read stopped at its commit bound` when `history.truncated`; `<n> history record(s) skipped` when `history.skipped` is above 0; `<n> squash-style commit(s) on the mainline` when `history.squashStyle` is above 0; `<n> run(s) with no start time not placed: the history read starts a day before the earliest recorded start` when `history.noStart` is above 0; `<n> run(s) not listed` when `perRunOmitted` is above 0.
   - `later fix`: `window: <windowDays> days`; `fix commits: <n>`; `window open: <n>`; `no file added: <n>`; `subjects: <read> read, <typed> typed`.
-- **HTML.** Rows `12`, `13` and `14` in `lib/report-html.mjs`, after the two spend rows, each carrying the same lines as its text block. The outcome-eval rows number on from `15`. No test pins a row number today.
+- **HTML.** Rows `12`, `13` and `14` in `lib/report-html.mjs`, after the two spend rows, each carrying the same lines as its text block. The outcome-eval rows number on from `15`. `test/spine/report-html.test.mjs` pins rows `12` to `14` by number and name, and the first outcome-eval row at `15`.
 - **Limits.** Five `REPORT_CAPS` keys, each with an `interlock limits` row:
 
 | key | value | row label |
@@ -284,27 +286,42 @@ laterFixes: {
 
 Why only lane steps: a halt before a batch leaves that batch's tasks unticked, so the next run reuses the stored plan narrowed to them (`resolvePlanReuse`, `lib/plan-fingerprint.mjs:589-602`) and carries on. A halt after the last batch would leave every task ticked. The plan fingerprint ignores tick marks (`lib/plan-fingerprint.mjs:14-18`), so the next `run start` would take the `NO REMAINING WORK` close (`lib/run.mjs:3119-3128`), with `commitSkipped` set: it would neither verify nor commit, and the work would stay uncommitted (`test/workflows.test.mjs:3291-3303` pins that such a run makes no commit). The ceiling therefore stops new implementation work and never the checking or committing of work already done. What the tail can still spend is bounded by the published step and remediation caps, and docs/04 says so.
 
-**Where it is decided (D18).** `lib/run.mjs` gains one helper and two call sites:
+**Where it is decided (D18, D37).** `lib/run-ceiling.mjs` holds the two helpers, and `lib/run.mjs` hands them its own functions in one record and calls them at two sites:
 
 ```
-// decided once per emitted step, so the lane log and the emitted step agree
-function overCeiling(ctx, m, step) {
-  if (!('ceiling' in ctx)) ctx.ceiling = spendCeilingHalt(m, step, stateHomeOf(ctx, m), () => joinAgentUsage(ctx.root, m))
-  return ctx.ceiling
+// lib/run-ceiling.mjs — the verdict for one emitted step, reached one time
+const kept = new WeakMap()   // ctx -> { key, verdict }
+export function overCeiling(h, ctx, manifest, step, last = false) {
+  const was = kept.get(ctx)
+  if (last) kept.delete(ctx)
+  if (!CEILING_ACTIONS.has(step.action)) return null
+  const key = `${step.action} ${step.wave} ${step.batchIndex}`
+  if (was && was.key === key) return was.verdict
+  const verdict = spendCeilingHalt(manifest, step, h.stateHomeOf(ctx, manifest), () => h.joinAgentUsage(ctx.root, manifest))
+  if (!last) kept.set(ctx, { key, verdict })
+  return verdict
+}
+export function ceilingStep(h, ctx, manifest, step) {
+  const over = overCeiling(h, ctx, manifest, step, true)
+  if (!over) return step
+  manifest.halted = over.reason
+  return h.haltStep(over.reason, { banners: step.banners, recorded: step.recorded })
 }
 
-// logLaneSpawns: a batch the ceiling stops logs no lane
-lanes: dispatching && !overCeiling(ctx, manifest, step) ? lanesOf(step) : [],
+// lib/run.mjs
+const CE = { stateHomeOf, joinAgentUsage, haltStep }
 
-// finishStep, first lines, before banners are carried
-const over = CEILING_ACTIONS.has(step.action) && overCeiling(ctx, manifest, step)
-delete ctx.ceiling
-if (over) step = haltStep((manifest.halted = over.reason), { banners: step.banners, recorded: step.recorded })
+// logLaneSpawns: a batch the ceiling stops logs no lane
+lanes: dispatching && !overCeiling(CE, ctx, manifest, step) ? lanesOf(step) : [],
+
+// finishStep, first line, before banners are carried
+step = ceilingStep(CE, ctx, manifest, step)
 ```
 
 - `spendCeilingHalt(manifest, step, home, joined)` returns `null` at once, reading nothing, when the ceiling is off or when `step.action` is not in `CEILING_ACTIONS`. The ceiling is off unless `manifest.flags.maxSpendUsd` is a finite number above zero: absent, `null`, `undefined`, a string, and a manifest with no `flags` all read as off. A run in flight when the plugin updates has a manifest the earlier release wrote, with no such key, and reads nothing.
-- Every site that emits a batch calls `logLaneSpawns` before it builds the step and then `finishStep` (`lib/run.mjs:3226`, `:3695`, `:3968`, `:4283`, `:4307`, `:4334`, and `RP.logLaneSpawns` in `lib/run-red-proof.mjs`). The first of the two calls decides; the second reads `ctx.ceiling`. A late recorder file landing between them cannot split the verdict, and a stopped batch leaves no implementer `agent-spawn` row.
-- `finishStep` clears `ctx.ceiling` whatever the step, so the kept verdict never outlives the step it was reached for. That holds where a test reuses one `ctx` across several calls; the CLI builds a `ctx` per call anyway (`cli/interlock:4526`).
+- Every site that emits a batch calls `logLaneSpawns` before it builds the step and then `finishStep` (seven sites: six in `lib/run.mjs` and `RP.logLaneSpawns` in `lib/run-red-proof.mjs`). The first of the two asks decides; the second reads the kept verdict. A late recorder file landing between them cannot split the verdict, and a stopped batch leaves no implementer `agent-spawn` row.
+- The verdict is kept under the call's `ctx` with the step it was reached for: its action, wave and batch index, the three fields `decorate` carries from the wave-state step onto the emitted one (`PASS_THROUGH`). An ask for any other step reads nothing kept. The last ask, in `finishStep`, forgets it whatever the step, so the verdict never outlives the step it was reached for. That holds where a test reuses one `ctx` across several calls, and where a caller of `logLaneSpawns` returned without reaching `finishStep`; the CLI builds a `ctx` per call anyway (`cli/interlock:4526`). `test/spine/run-ceiling.test.mjs` asks twice on one `ctx`, for one step and for two.
+- Why in `lib/run-ceiling.mjs` and not inline (D37): the first build put the helper and the three `finishStep` lines in `lib/run.mjs`, which left that file 753 bytes under its size pin. Moved on 2026-12-13 for the review of pull request 56, the wiring costs `lib/run.mjs` one import, one record and two call sites.
 - `recordDispatched` and `logSpawns` run after the replacement and see the halt, which has no spawns. So the trajectory holds no `agent-spawn` row, implementer or other, for a batch the ceiling stopped.
 - `banners` and `recorded` are copied from the replaced step. `recorded` is the field `run record-batch` sets for the ship meter (`lib/run.mjs:3759-3770`, read at `hooks/mod.mjs:1803-1815`), so the batch that just finished still reaches the board. A key the replaced step lacks is `undefined` and leaves the step's JSON.
 

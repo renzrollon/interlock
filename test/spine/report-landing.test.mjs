@@ -299,6 +299,17 @@ test('report landing — readHistory leaves --since off when the bound is null',
   assert.ok(!calls[1].args.some(a => String(a).startsWith('--since')))
 })
 
+test('report landing — readHistory says which start bound it asked with, or null for none', async () => {
+  const { readHistory } = await mod()
+  const bounded = await readHistory(stubExec([REF_TEXT, HISTORY_TEXT]).exec, '/r', { since: T0 - DAY + 0.9, maxCommits: 10, maxBytes: 1000 })
+  assert.equal(bounded.since, T0 - DAY, 'the whole second the log was asked with')
+  for (const since of [null, undefined, Number.NaN]) {
+    const open = await readHistory(stubExec([REF_TEXT, HISTORY_TEXT]).exec, '/r', { since, maxCommits: 10, maxBytes: 1000 })
+    assert.equal(open.ok, true)
+    assert.equal(open.since, null, String(since))
+  }
+})
+
 test('report landing — readHistory names a missing git on the refs call and never throws', async () => {
   const { readHistory } = await mod()
   const { exec } = stubExec([Object.assign(new Error('spawnSync git ENOENT'), { code: 'ENOENT' })])
@@ -529,6 +540,49 @@ test('report landing — an absent commit is not observed when the mainline hold
 
   const both = await figures([run('a', H(99))], readOf(world(), { truncated: true, squashStyle: 2 }))
   assert.match(both.landing.rate.reason, /commit bound/, 'the bound is named first when both hold')
+})
+
+test('report landing — a run with no start time, absent from a read bounded by start time, is not observed and never off the mainline', async () => {
+  // The bound comes from the other runs' starts, so this run's commit may be older than it.
+  const bounded = readOf(world(), { since: T0 - 2 * DAY })
+  const untimed = over => run('untimed', H(99), over)
+  for (const startedAt of [null, undefined, 'not a time']) {
+    const { landing } = await figures([run('a', H(2)), untimed({ startedAt })], bounded)
+    const entry = landing.perRun.find(e => e.runId === 'untimed')
+    assert.equal(entry.state, 'not-observed', String(startedAt))
+    assert.match(entry.reason, /no start time/)
+    assert.match(entry.reason, /may still have merged/)
+    assert.equal(landing.notOnMainline, 0)
+    assert.equal(landing.landed, 1)
+    assert.equal(landing.rate.value, 1)
+    assert.equal(landing.rate.observedOf, 1, 'it is outside the denominator')
+    assert.equal(landing.rate.notObserved, 1)
+    assert.equal(landing.history.noStart, 1)
+  }
+
+  // A run with a start time is inside the bound by construction: absent is absent.
+  const timed = await figures([run('a', H(2)), run('b', H(99))], bounded)
+  assert.equal(timed.landing.perRun.find(e => e.runId === 'b').state, 'not-on-mainline')
+  assert.equal(timed.landing.notOnMainline, 1)
+  assert.equal(timed.landing.history.noStart, 0)
+
+  // A read with no start bound holds everything the commit bound allows.
+  for (const since of [null, undefined]) {
+    const open = await figures([untimed({ startedAt: null })], readOf(world(), { since }))
+    assert.equal(open.landing.perRun[0].state, 'not-on-mainline', String(since))
+  }
+
+  // Held by the read, it lands like any other.
+  const held = await figures([run('untimed', H(2), { startedAt: null })], bounded)
+  assert.equal(held.landing.perRun[0].state, 'landed')
+  assert.equal(held.landing.perRun[0].pr, 7)
+
+  // The commit bound and the squash-style commits are still named first.
+  const cut = await figures([untimed({ startedAt: null })], readOf(world(), { since: T0 - 2 * DAY, truncated: true }))
+  assert.match(cut.landing.rate.reason, /commit bound/)
+  const squash = await figures([untimed({ startedAt: null })], readOf(world(), { since: T0 - 2 * DAY, squashStyle: 1 }))
+  assert.match(squash.landing.rate.reason, /squash-style/)
+  assert.equal(squash.landing.history.noStart, 0, 'counted under the reason it was given')
 })
 
 test('report landing — three landed runs in two pull requests are counted by pull request', async () => {
