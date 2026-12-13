@@ -4907,10 +4907,9 @@ test('spend ceiling flag — the ship skill offers --max-spend-usd and maps it t
   assert.ok(row, 'no table row of the ship skill holds both --max-spend-usd N and maxSpendUsd: N')
 
   const changelog = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8')
-  const at = changelog.indexOf('## [Unreleased]')
-  assert.ok(at !== -1, 'CHANGELOG.md has an [Unreleased] section')
-  const unreleased = changelog.slice(at + 1).split(/\n## \[/)[0]
-  for (const token of ['--max-spend-usd', 'leanFirstPass', 'landing', 'laterFixes']) {
-    assert.ok(unreleased.includes(token), `the [Unreleased] section lacks ${token}`)
-  }
+  // A bump renames [Unreleased], and a later section may name the flag again, so
+  // the pin is on one section holding all four, whichever heading it is under.
+  const tokens = ['--max-spend-usd', 'leanFirstPass', 'landing', 'laterFixes']
+  const sections = changelog.split(/\n(?=## \[)/).filter(s => s.startsWith('## ['))
+  assert.ok(sections.some(s => tokens.every(t => s.includes(t))), `no one CHANGELOG.md section names all of ${tokens.join(', ')}`)
 })
