@@ -79,11 +79,21 @@ function parseInvocation(args) {
       value = trimmed
     }
   }
-  const tokens = Array.isArray(value)
+  const all = Array.isArray(value)
     ? value.map(String)
     : typeof value === 'string'
       ? value.split(/\s+/).filter(Boolean)
       : []
+  // `--max-spend-usd` and the token after it are one argument. The value is
+  // never the change name, and a flag with nothing after it is kept as `''` so
+  // the run stops on it rather than starting with no ceiling.
+  let spend
+  const tokens = []
+  for (let i = 0; i < all.length; i++) {
+    if (all[i] === '--max-spend-usd') spend = i + 1 < all.length ? all[++i] : ''
+    else if (all[i].startsWith('--max-spend-usd=')) spend = all[i].slice(16)
+    else tokens.push(all[i])
+  }
   const opts = typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}
   const flags = new Set(
     (Array.isArray(opts.flags) ? opts.flags : []).concat(tokens.filter(t => t.startsWith('-'))).map(String)
@@ -110,6 +120,14 @@ function parseInvocation(args) {
   // produce different wave orders and different verifications.
   const tddFlag = has('tdd')
   const noTddFlag = has('no-tdd')
+  // The opt-in spend ceiling. A value is forwarded as given; one that is not a
+  // finite number above zero is reported, never dropped, because dropping it
+  // would start a run with no ceiling when one was asked for. `Number()` is the
+  // CLI's own reading, so the two cannot disagree on `0x10` or `12abc`.
+  if (spend === undefined && opts.maxSpendUsd !== undefined && opts.maxSpendUsd !== null) {
+    spend = typeof opts.maxSpendUsd === 'number' || typeof opts.maxSpendUsd === 'string' ? String(opts.maxSpendUsd) : ''
+  }
+  const spendUsable = spend !== undefined && spend.trim() !== '' && Number.isFinite(Number(spend)) && Number(spend) > 0
   return {
     changeArg: named || tokens.find(t => !t.startsWith('-')) || '',
     applyOnly: has('apply-only'),
@@ -129,6 +147,8 @@ function parseInvocation(args) {
     tddMode: tddFlag && noTddFlag ? null : tddFlag ? 'tdd' : noTddFlag ? 'no-tdd' : null,
     tddModeConflict: tddFlag && noTddFlag,
     maxParallel: Number.isInteger(opts.maxParallel) ? opts.maxParallel : null,
+    maxSpendUsd: spendUsable ? spend.trim() : null,
+    maxSpendUsdRefused: spend !== undefined && !spendUsable ? spend : null,
     // Where the plugin lives, as the ship skill reads it from the host's
     // ${CLAUDE_PLUGIN_ROOT}. Forwarded to `run start`, which compares the
     // plugin's version with the CLI's; this script compares nothing.
@@ -273,6 +293,8 @@ const {
   tddMode,
   tddModeConflict,
   maxParallel,
+  maxSpendUsd,
+  maxSpendUsdRefused,
   pluginRoot,
   mode
 } = parseInvocation(typeof args === 'undefined' ? undefined : args)
@@ -522,6 +544,15 @@ if (tddModeConflict) {
   )
 }
 
+// The relay copies standard output only, so the CLI's refusal of an unusable
+// ceiling would read as an unreadable relay. Refuse it here, before `run start`.
+if (maxSpendUsdRefused !== null) {
+  return await stop(
+    `--max-spend-usd was given ${maxSpendUsdRefused === '' ? 'no value' : `the value ${maxSpendUsdRefused}`}: ` +
+      'it needs a number above zero, a dollar amount at list price'
+  )
+}
+
 // The environment probe. It asks only what is a property of THIS HOST's shell —
 // whether the effort level is overridden — and creates the working directory.
 // Whether the graph was built and whether a test profile exists are NOT asked:
@@ -576,6 +607,7 @@ let step = await cli([
   ...(laneMode ? ['--mode', laneMode] : []),
   ...(tddMode === 'tdd' ? ['--tdd'] : tddMode === 'no-tdd' ? ['--no-tdd'] : []),
   ...(Number.isInteger(maxParallel) ? ['--max-parallel', String(maxParallel)] : []),
+  ...(maxSpendUsd ? ['--max-spend-usd', maxSpendUsd] : []),
   ...(mode === 'continue' ? ['--continue'] : []),
   ...(review ? ['--review'] : []),
   ...(handoff ? ['--handoff'] : []),

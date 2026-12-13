@@ -417,3 +417,147 @@ test('by stage: a report object with no fromMetrics.byStage renders with no grou
     assert.match(doc, /<\/html>\s*$/)
   })
 })
+
+// --- join-a-run-to-what-merged-and-stop-at-a-spend-ceiling: the landing rows ------------------
+
+const rate = (value, observedOf, notObserved, reason = null) => ({
+  source: 'git-history',
+  value,
+  observedOf,
+  notObserved,
+  reason
+})
+
+/** A computed report object carrying the three landing figures, with the given parts replaced. */
+function landingReport(over = {}) {
+  const base = reportWith({})
+  const indicators = {
+    ...base.indicators,
+    leanFirstPass: {
+      rate: rate(0.75, 8, 2),
+      runs: 6,
+      notLean: 3,
+      halts: { runs: 2, reasons: [{ reason: 'gate failed N times', runs: 2 }], omitted: { reasons: 0, runs: 0 } },
+      note: 'a lean run has no review step'
+    },
+    landing: {
+      mainline: { ref: 'origin/main', tip: 'a'.repeat(40), tipAt: '2026-12-01T00:00:00.000Z' },
+      rate: rate(0.9, 30, 3),
+      landed: 27,
+      notOnMainline: 3,
+      withoutCommit: 4,
+      pullRequests: { named: 25, distinct: 20, withMoreThanOneRun: 5, unnamed: 2 },
+      history: { truncated: false, skipped: 0, squashStyle: 0 },
+      perRun: [],
+      perRunOmitted: 0,
+      note: 'ancestry cannot tell unmerged from rewritten, squashed or shallow'
+    },
+    laterFixes: {
+      windowDays: 14,
+      rate: rate(0.25, 12, 5),
+      runsWithALaterFix: 3,
+      fixCommits: 4,
+      windowOpen: 3,
+      noFileAdded: 2,
+      subjects: { read: 300, typed: 280 },
+      note: 'a fix is a commit subject typed fix'
+    },
+    ...over
+  }
+  return { ...base, indicators }
+}
+
+/** The text of one numbered indicator row, up to the next row. */
+function rowText(doc, no) {
+  const start = doc.indexOf(`<div class="ind-no">${no}</div>`)
+  assert.notEqual(start, -1, `row ${no} must be in the document`)
+  const next = doc.indexOf('<div class="ind-no">', start + 1)
+  return textOf(doc.slice(start, next === -1 ? undefined : next))
+}
+
+test('landing rows — a report carrying the three figures renders rows 12, 13 and 14 with value and denominators', () => {
+  const doc = renderReportHtml(landingReport())
+  const r12 = rowText(doc, '12')
+  const r13 = rowText(doc, '13')
+  const r14 = rowText(doc, '14')
+  assert.ok(r12.includes('Lean first-pass'))
+  assert.ok(r12.includes('75.0%') && r12.includes('of 8 observed'))
+  assert.ok(r13.includes('Landed on the mainline'))
+  assert.ok(r13.includes('90.0%') && r13.includes('of 30 observed'))
+  assert.ok(r14.includes('Later fix'))
+  assert.ok(r14.includes('25.0%') && r14.includes('of 12 observed'))
+})
+
+test('landing rows — an absent figure renders unobserved with its reason, and a null count is never 0', () => {
+  const doc = renderReportHtml(
+    landingReport({
+      landing: {
+        mainline: null,
+        rate: rate(null, 0, 0, 'no receipt carries a commit'),
+        landed: null,
+        notOnMainline: null,
+        withoutCommit: 4,
+        pullRequests: { named: null, distinct: null, withMoreThanOneRun: null, unnamed: null },
+        history: null,
+        perRun: [],
+        perRunOmitted: 0,
+        note: 'n'
+      }
+    })
+  )
+  const r13 = rowText(doc, '13')
+  assert.ok(r13.includes('UNOBSERVED'))
+  assert.ok(r13.includes('no receipt carries a commit'))
+  assert.match(r13, /unobserved/i)
+  assert.doesNotMatch(r13, /named\s*0\b|distinct\s*0\b|landed\s*0\b/, 'a null count never renders as 0')
+})
+
+test('landing rows — a truncated history with a skipped record and a squash-style commit is named in row 13', () => {
+  const doc = renderReportHtml(
+    landingReport({
+      landing: {
+        ...landingReport().indicators.landing,
+        history: { truncated: true, skipped: 1, squashStyle: 1 }
+      }
+    })
+  )
+  const r13 = rowText(doc, '13')
+  assert.ok(r13.includes('commit bound'))
+  assert.ok(r13.includes('skipped'))
+  assert.ok(r13.includes('squash-style'))
+})
+
+test('landing rows — a halt reason holding markup is escaped', () => {
+  const lean = landingReport().indicators.leanFirstPass
+  const doc = renderReportHtml(
+    landingReport({
+      leanFirstPass: {
+        ...lean,
+        halts: { runs: 1, reasons: [{ reason: 'stopped <b>hard</b>', runs: 1 }], omitted: { reasons: 0, runs: 0 } }
+      }
+    })
+  )
+  assert.ok(doc.includes('stopped &lt;b&gt;hard&lt;/b&gt;'))
+  assert.doesNotMatch(doc, /<b>hard<\/b>/)
+})
+
+test('landing rows — the first outcome-eval row is numbered 15', () => {
+  const base = landingReport()
+  const doc = renderReportHtml({
+    ...base,
+    indicators: {
+      ...base.indicators,
+      shipOutcomeEval: {
+        excluded: false,
+        reason: null,
+        records: 1,
+        byArm: { lean: { rows: 1, notApplicable: 0, unobserved: 0, criteriaMet: rate(1, 4, 0) } },
+        fixtures: [],
+        versions: {},
+        incomparable: 0,
+        note: 'fixture results'
+      }
+    }
+  })
+  assert.ok(rowText(doc, '15').includes('Outcome evals'))
+})

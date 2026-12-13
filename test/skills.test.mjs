@@ -4855,3 +4855,62 @@ test('settle recording flags — review-artifacts names severity, and null for d
     .find(p => p.includes(RECORDING) && ['severity', 'null', 'dimensions', 'votes'].every(t => p.includes(t)))
   assert.ok(paragraph, 'no review-artifacts paragraph names --metrics <change> with severity, null, dimensions and votes')
 })
+
+// --- landing figures docs, and the spend ceiling flag -------------------------
+//
+// Two prose surfaces the join-a-run-to-what-merged-and-stop-at-a-spend-ceiling
+// change ships: the three new report figures in docs/11 and the report skill,
+// and the ship skill's one new flag. Tokens only, never a sentence, so the first
+// reword does not delete the pin.
+
+test('landing figures docs — docs/11 and the report skill carry the three figures and what they do not say', () => {
+  const doc = readFileSync(join(ROOT, 'docs', '11-the-indicators.md'), 'utf8')
+  for (const token of [
+    'lean first-pass',
+    'landed on the mainline',
+    'later fix',
+    'git-history',
+    'not on the mainline',
+    'git remote set-head origin --auto',
+    'report later-fix window (days)',
+    'report per-run landing list cap',
+    'report halt reasons listed (max)'
+  ]) {
+    assert.ok(doc.includes(token), `docs/11-the-indicators.md lacks ${token}`)
+  }
+  assert.ok(!doc.includes('14 days') && !doc.includes('14-day'), 'the window is read from interlock limits, not restated')
+
+  const skill = skillText('report')
+  for (const token of [
+    'lean first-pass',
+    'not on the mainline',
+    'never unmerged',
+    "files the run's commit added",
+    'window',
+    'quoted run output'
+  ]) {
+    assert.ok(skill.includes(token), `skills/report/SKILL.md lacks ${token}`)
+  }
+
+  const heading = /^#{2,4} .*lean first-pass.*$/im.exec(doc)
+  assert.ok(heading, 'docs/11-the-indicators.md has a heading for the lean first-pass figure')
+  const section = doc.slice(heading.index + heading[0].length).split(/\n#{2,4} /)[0]
+  assert.ok(section.includes('--review'), 'the lean first-pass section says a --review run can count as lean')
+})
+
+test('spend ceiling flag — the ship skill offers --max-spend-usd and maps it to maxSpendUsd, and the changelog names it', () => {
+  const text = skillText('ship')
+  const hint = /^argument-hint:.*$/m.exec(text)
+  assert.ok(hint, 'the ship skill must publish an argument-hint')
+  assert.ok(hint[0].includes('--max-spend-usd'), 'the argument-hint must offer --max-spend-usd')
+  const row = text.split('\n').find(l => l.startsWith('|') && l.includes('--max-spend-usd N') && l.includes('maxSpendUsd: N'))
+  assert.ok(row, 'no table row of the ship skill holds both --max-spend-usd N and maxSpendUsd: N')
+
+  const changelog = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8')
+  const at = changelog.indexOf('## [Unreleased]')
+  assert.ok(at !== -1, 'CHANGELOG.md has an [Unreleased] section')
+  const unreleased = changelog.slice(at + 1).split(/\n## \[/)[0]
+  for (const token of ['--max-spend-usd', 'leanFirstPass', 'landing', 'laterFixes']) {
+    assert.ok(unreleased.includes(token), `the [Unreleased] section lacks ${token}`)
+  }
+})

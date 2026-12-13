@@ -198,6 +198,7 @@ test('run start accepts every flag the ship drivers forward, plus --plugin-root'
     'tdd',
     'no-tdd',
     'max-parallel',
+    'max-spend-usd',
     'mode',
     'review',
     'handoff',

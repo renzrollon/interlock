@@ -13214,3 +13214,408 @@ test('red proof: an --apply-only run whose proof read no file red has nothing to
     cleanup(root)
   }
 })
+
+// ============================================================================
+// The spend ceiling (join-a-run-to-what-merged-and-stop-at-a-spend-ceiling,
+// task 1.7). `run start --max-spend-usd <n>` makes the run halt BEFORE a batch
+// of implementer lanes once the list-price sum of the usage on record reaches
+// the ceiling. Every test drives the real binary against a temp repository; the
+// usage is planted where the host would put it — a recorder file per agent on
+// the Workflow host, the host records on a runner — never as a stub of the sum.
+// ============================================================================
+
+const CEILING_TASKS = '# Tasks\n\n- [ ] 1.1 auth a\n- [ ] 1.2 auth b\n- [ ] 1.3 auth c\n'
+
+// One lane's usage at claude-sonnet-5-5: output tokens only, so the dollars are
+// the output count times 10 per million and no cache term or prompt limit applies.
+const spendUsage = outputTokens => ({
+  inputTokens: 0,
+  outputTokens,
+  cacheReadInputTokens: 0,
+  cacheCreationInputTokens: { ephemeral_5m: 0, ephemeral_1h: 0 }
+})
+const SPEND_ABOVE = 1000000 // 10 USD a lane: two lanes price at 20, above a ceiling of 10
+const SPEND_UNDER = 100000 // 1 USD a lane: two lanes price at 2, under a ceiling of 10
+const CEILING_PREFIX = 'SPEND CEILING'
+const ceilingBanners = banners => (banners || []).filter(b => String(b).startsWith(CEILING_PREFIX))
+// The Workflow host relays a step without its `lanes`; the spawns it keeps are named by lane.
+const spawnLabels = step => step.spawns.map(s => s.label)
+
+/**
+ * `run start` on the Workflow host, `between` called when the manifest exists and
+ * no batch has been emitted, then the classification — the first batch step back.
+ * Two lanes in the first batch and one in the second: --max-parallel 2 over TWO_BATCHES.
+ */
+function ceilingStart(
+  root,
+  change,
+  { flags = [], host = 'workflow', caps = { worktree: 'runtime' }, between, env, classified = TWO_BATCHES } = {}
+) {
+  const started = run(
+    root,
+    [
+      'run', 'start', '--change', change, '--max-parallel', '2', ...flags,
+      '--host', host, '--host-capabilities', JSON.stringify(caps)
+    ],
+    { env }
+  ).step
+  assert.equal(started.action, 'classify')
+  if (between) between(root)
+  file(root, '.claude/ship/classified.json', classified)
+  return run(root, [...started.then.argv], { env }).step
+}
+
+/** A recorder file per spawn of `batch`, joined to its spawn by the briefing hash. */
+function plantBatchUsage(root, batch, outputTokens) {
+  const runId = manifestOf(root).runId
+  for (const spawn of batch.spawns) {
+    assert.match(String(spawn.promptSha256), /^[0-9a-f]{64}$/, `${spawn.label} carries no briefing hash to join on`)
+    plantAgent(root, runId, `agent-${spawn.label}`, {
+      sha: spawn.promptSha256,
+      usage: spendUsage(outputTokens)
+    })
+  }
+}
+
+/** `run record-batch` for the pending batch, every lane ok. */
+function recordPending(root, batch, env) {
+  return step0(root, batch.then.argv, {
+    results: pendingLanes(root).map(lane => laneResult(lane)),
+    env
+  })
+}
+
+/**
+ * A Workflow-host run through its first batch: the usage of that batch planted,
+ * the batch recorded, and the step that came next returned. With `ceiling` null
+ * the same run, so a test can compare what the ceiling changed.
+ */
+function ceilingRun({ ceiling, outputTokens, between, tasks = CEILING_TASKS, classified = TWO_BATCHES } = {}) {
+  const { root, change } = repo('add-thing', { tasks })
+  const env = workflowEnv()
+  const first = ceilingStart(root, change, {
+    flags: ceiling === null || ceiling === undefined ? [] : ['--max-spend-usd', String(ceiling)],
+    between,
+    env,
+    classified
+  })
+  assert.equal(first.action, 'run-batch')
+  plantBatchUsage(root, first, outputTokens)
+  const next = recordPending(root, first, env)
+  return { root, change, env, first, next }
+}
+
+/**
+ * The fixture's precondition: with the ceiling off, the step after the first
+ * batch is a second batch of the lane the ceiling would stop. A fixture that
+ * skipped to the final verification would pass every halt test vacuously.
+ */
+function assertTwoBatchFixture(outputTokens = SPEND_ABOVE) {
+  const off = ceilingRun({ ceiling: null, outputTokens })
+  try {
+    assert.deepEqual(spawnLabels(off.first), ['1.1', '1.2'], 'the first batch is two lanes')
+    assert.equal(off.next.action, 'run-batch', 'with the ceiling off the next step is a second batch')
+    assert.deepEqual(spawnLabels(off.next), ['1.3'])
+    return off.next
+  } finally {
+    cleanup(off.root)
+  }
+}
+
+const trajectoryOf = root => eventsAt(root, manifestOf(root).runId)
+const laneSpawnRowsOf = (root, label) =>
+  trajectoryOf(root).filter(e => e.type === 'agent-spawn' && (e.label === label || e.taskId === label))
+
+test('spend ceiling — run start records --max-spend-usd on the manifest, and null without it', () => {
+  const { root, change } = repo()
+  try {
+    run(root, ['run', 'start', '--change', change, '--max-spend-usd', '12.5'])
+    assert.equal(manifestOf(root).flags.maxSpendUsd, 12.5)
+  } finally {
+    cleanup(root)
+  }
+  const bare = repo()
+  try {
+    run(bare.root, ['run', 'start', '--change', bare.change])
+    assert.equal(manifestOf(bare.root).flags.maxSpendUsd, null)
+  } finally {
+    cleanup(bare.root)
+  }
+})
+
+test('spend ceiling — a value that is not a number above zero is refused and leaves the manifest as it was', () => {
+  const { root, change } = repo()
+  try {
+    run(root, ['run', 'start', '--change', change])
+    const manifestPath = join(root, '.claude/ship/run.json')
+    const before = readFileSync(manifestPath)
+    for (const value of ['0', '-3', 'ten']) {
+      const r = cli(root, ['run', 'start', '--change', change, '--max-spend-usd', value], { json: false })
+      assert.notEqual(r.code, 0, `--max-spend-usd ${value} was accepted`)
+      assert.match(`${r.stdout}\n${r.stderr}`, /--max-spend-usd/, `the refusal of ${value} does not name the flag`)
+      assert.deepEqual(readFileSync(manifestPath), before, `a refused ${value} still wrote the manifest`)
+    }
+    // Refused for the right reason, not as an unknown flag: 0 and -3 are numbers.
+    const zero = cli(root, ['run', 'start', '--change', change, '--max-spend-usd', '0'], { json: false })
+    assert.match(`${zero.stdout}\n${zero.stderr}`, /above zero/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('spend ceiling — the Workflow host halts before the second batch, and records the first as it would with no ceiling', () => {
+  assertTwoBatchFixture()
+  const off = ceilingRun({ ceiling: null, outputTokens: SPEND_ABOVE })
+  const on = ceilingRun({ ceiling: 10, outputTokens: SPEND_ABOVE })
+  try {
+    assert.equal(off.next.action, 'run-batch')
+    assert.ok(off.next.recorded, 'the batch the ceiling does not stop reports what it recorded')
+
+    assert.equal(on.next.action, 'halt', JSON.stringify(on.next))
+    assert.match(on.next.reason, /spend ceiling reached/)
+    assert.match(on.next.reason, /--max-spend-usd 10/)
+    assert.deepEqual(on.next.then.argv.slice(0, 3), ['run', 'close', '--halt'])
+
+    // The batch that just finished is recorded first: both its tasks ticked, the
+    // one the ceiling stopped not, and the halt carries what was recorded.
+    const tasks = readFileSync(join(on.root, `openspec/changes/${on.change}/tasks.md`), 'utf8')
+    assert.match(tasks, /- \[x\] 1\.1/)
+    assert.match(tasks, /- \[x\] 1\.2/)
+    assert.match(tasks, /- \[ \] 1\.3/)
+    assert.deepEqual(on.next.recorded, off.next.recorded, 'the halt replaces only the step that would have come next')
+
+    assert.equal(manifestOf(on.root).halted, on.next.reason)
+
+    // A batch the ceiling stopped is never dispatched, so it leaves no spawn row
+    // of any kind and no entry in the dispatched list.
+    assert.deepEqual(laneSpawnRowsOf(on.root, '1.3'), [])
+    assert.equal(manifestOf(on.root).dispatched.some(d => d.label === '1.3' || d.taskId === '1.3'), false)
+    assert.deepEqual(laneSpawnRowsOf(off.root, '1.3').length > 0, true, 'and the run with no ceiling did dispatch it')
+  } finally {
+    cleanup(on.root)
+    cleanup(off.root)
+  }
+})
+
+test('spend ceiling — the work after the last batch is not replaced', () => {
+  // The default two-task change is one batch: its only check comes before it.
+  const tail = ceilingCase => {
+    const { root, change } = repo()
+    const env = workflowEnv()
+    const batch = ceilingStart(root, change, {
+      flags: ceilingCase ? ['--max-spend-usd', '10'] : [],
+      env,
+      classified: CLASSIFIED
+    })
+    assert.equal(batch.action, 'run-batch')
+    plantBatchUsage(root, batch, SPEND_ABOVE)
+    const verify = recordPending(root, batch, env)
+    const commit = step0(root, verify.then.argv, { env })
+    return { root, verify, commit }
+  }
+  const off = tail(false)
+  const on = tail(true)
+  try {
+    for (const r of [on, off]) {
+      assert.equal(r.verify.action, 'verify-final')
+      assert.equal(r.commit.action, 'commit')
+    }
+    const shape = step => ({ action: step.action, spawns: step.spawns.map(s => [s.label, s.model]) })
+    assert.deepEqual(shape(on.verify), shape(off.verify))
+    assert.deepEqual(shape(on.commit), shape(off.commit))
+    assert.equal(ceilingBanners(on.verify.banners).length + ceilingBanners(on.commit.banners).length, 0)
+  } finally {
+    cleanup(on.root)
+    cleanup(off.root)
+  }
+})
+
+test('spend ceiling — the next run, with no ceiling, dispatches the batch the halt stopped', () => {
+  assertTwoBatchFixture()
+  const r = ceilingRun({ ceiling: 10, outputTokens: SPEND_ABOVE })
+  try {
+    assert.equal(r.next.action, 'halt')
+    const closed = cli(r.root, r.next.then.argv, { env: r.env })
+    assert.equal(closed.code, 1, `a halt closes non-zero\n${closed.stderr}`)
+
+    // The halted run stored its plan and nothing it was built from changed, so the
+    // new start reuses that plan (runStart's plan-reuse check runs before the
+    // classifier) and the start step itself is the batch the halt stopped.
+    const batch = run(r.root, ['run', 'start', '--change', r.change, '--max-parallel', '2'], { env: r.env }).step
+    assert.equal(batch.action, 'run-batch', `a halted change is not closed as done: ${batch.action}`)
+    assert.deepEqual(spawnLabels(batch), ['1.3'])
+    assert.equal(
+      (manifestOf(r.root).notes || []).some(n => String(n).includes('NO REMAINING WORK')),
+      false
+    )
+  } finally {
+    cleanup(r.root)
+  }
+})
+
+test('spend ceiling — under the ceiling the next batch is emitted, with no ceiling banner and one note', () => {
+  assertTwoBatchFixture(SPEND_UNDER)
+  const r = ceilingRun({ ceiling: 10, outputTokens: SPEND_UNDER })
+  try {
+    assert.equal(r.next.action, 'run-batch', JSON.stringify(r.next))
+    assert.deepEqual(spawnLabels(r.next), ['1.3'])
+    assert.deepEqual(ceilingBanners(r.first.banners), [])
+    assert.deepEqual(ceilingBanners(r.next.banners), [])
+    const manifest = manifestOf(r.root)
+    assert.deepEqual(ceilingBanners(manifest.banners), [])
+    // The ceiling in force is said once, however many batches check it.
+    assert.equal(
+      (manifest.notes || []).filter(n => String(n).startsWith('spend ceiling: 10 USD')).length,
+      1,
+      JSON.stringify(manifest.notes)
+    )
+  } finally {
+    cleanup(r.root)
+  }
+})
+
+test('spend ceiling — a runner host whose results carry usage above the ceiling halts before its next batch', () => {
+  const walk = ceilingFlags => {
+    const { root, change } = repo('add-thing', { tasks: CEILING_TASKS })
+    const first = ceilingStart(root, change, { flags: ceilingFlags, host: 'claude', caps: RUNNER_CAPS })
+    assert.equal(first.action, 'run-batch')
+    assert.deepEqual(first.spawns.map(s => s.label), ['1.1', '1.2'])
+    const records = first.spawns.map(s => hostRecord(s.label, { usage: spendUsage(SPEND_ABOVE) }))
+    const next = step0(root, first.then.argv, {
+      results: first.lanes.map(lane => laneResult(lane)),
+      hostRecords: records
+    })
+    return { root, next }
+  }
+  const off = walk([])
+  const on = walk(['--max-spend-usd', '10'])
+  try {
+    assert.equal(off.next.action, 'run-batch', 'with the ceiling off the next step is a second batch')
+    assert.equal(on.next.action, 'halt', JSON.stringify(on.next))
+    assert.match(on.next.reason, /spend ceiling reached/)
+    assert.deepEqual(on.next.then.argv.slice(0, 3), ['run', 'close', '--halt'])
+    assert.deepEqual(laneSpawnRowsOf(on.root, '1.3'), [])
+  } finally {
+    cleanup(on.root)
+    cleanup(off.root)
+  }
+})
+
+test('spend ceiling — a host that reports no usage carries one NOT HELD banner on its first batch and does not halt', () => {
+  const { root, change } = repo('add-thing', { tasks: CEILING_TASKS })
+  try {
+    const first = ceilingStart(root, change, {
+      flags: ['--max-spend-usd', '10'],
+      host: 'claude',
+      caps: { ...RUNNER_CAPS, usage: false }
+    })
+    assert.equal(first.action, 'run-batch')
+    const held = ceilingBanners(first.banners).filter(b => b.startsWith('SPEND CEILING NOT HELD:'))
+    assert.equal(held.length, 1, JSON.stringify(first.banners))
+    assert.match(held[0], /claude/)
+    assert.match(held[0], /10/)
+
+    const next = step0(root, first.then.argv, { results: first.lanes.map(lane => laneResult(lane)) })
+    assert.equal(next.action, 'run-batch', 'a ceiling that cannot be held never halts')
+    assert.deepEqual(ceilingBanners(next.banners), [], 'said once, not at every batch')
+    assert.equal(ceilingBanners(manifestOf(root).banners).length, 1)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('spend ceiling — the close records the halt reason, the pick-up lines and the ceiling in force', () => {
+  assertTwoBatchFixture()
+  const r = ceilingRun({ ceiling: 10, outputTokens: SPEND_ABOVE })
+  try {
+    assert.equal(r.next.action, 'halt')
+    const runId = manifestOf(r.root).runId
+    const closed = cli(r.root, r.next.then.argv, { env: r.env })
+    assert.equal(closed.code, 1, closed.stderr)
+
+    assert.equal(receiptOf(r.root).haltReason, r.next.reason)
+    const card = readFileSync(join(r.root, '.claude', 'handoff', `ship-${r.change}-${runId}.md`), 'utf8')
+    assert.match(card, /spend ceiling reached/)
+    assert.match(card, /--max-spend-usd 10/)
+
+    const summary = closed.step.summary
+    assert.match(summary, /^ {2}agent: /m)
+    assert.match(summary, /^ {2}person: /m)
+    assert.equal((summary.match(/spend ceiling: 10 USD/g) || []).length, 1, summary)
+  } finally {
+    cleanup(r.root)
+  }
+})
+
+test('spend ceiling — a new run starts its count at zero, whatever the halted run left on disk', () => {
+  assertTwoBatchFixture()
+  const r = ceilingRun({ ceiling: 10, outputTokens: SPEND_ABOVE })
+  try {
+    assert.equal(r.next.action, 'halt')
+    const oldRunId = manifestOf(r.root).runId
+    cli(r.root, r.next.then.argv, { env: r.env })
+    assert.equal(
+      existsSync(join(r.root, '.claude/ship/agent-usage', oldRunId)),
+      true,
+      'the halted run left its recorder files where they were'
+    )
+
+    // The stored plan is reused (nothing it was built from changed), so the start
+    // step is the first batch, and the ceiling is checked on it like on any batch.
+    const batch = run(
+      r.root,
+      [
+        'run', 'start', '--change', r.change, '--max-parallel', '2', '--max-spend-usd', '15',
+        '--host', 'workflow', '--host-capabilities', JSON.stringify({ worktree: 'runtime' })
+      ],
+      { env: r.env }
+    ).step
+    assert.equal(batch.action, 'run-batch', `a fresh count is not a halt: ${JSON.stringify(batch)}`)
+    assert.notEqual(manifestOf(r.root).runId, oldRunId)
+    assert.deepEqual(ceilingBanners(batch.banners), [])
+    assert.deepEqual(ceilingBanners(manifestOf(r.root).banners), [])
+  } finally {
+    cleanup(r.root)
+  }
+})
+
+test('spend ceiling — a manifest written before the flag reads no ceiling', () => {
+  assertTwoBatchFixture()
+  const r = ceilingRun({
+    ceiling: 10,
+    outputTokens: SPEND_ABOVE,
+    // The manifest an earlier release wrote: no `maxSpendUsd` key at all.
+    between: root => {
+      const path = join(root, '.claude/ship/run.json')
+      const manifest = JSON.parse(readFileSync(path, 'utf8'))
+      delete manifest.flags.maxSpendUsd
+      writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n')
+    }
+  })
+  try {
+    assert.equal(r.next.action, 'run-batch', `a ceiling that is not on the manifest halted: ${JSON.stringify(r.next)}`)
+    assert.deepEqual(ceilingBanners(r.first.banners), [])
+    assert.deepEqual(ceilingBanners(r.next.banners), [])
+    const manifest = manifestOf(r.root)
+    assert.deepEqual(ceilingBanners(manifest.banners), [])
+    assert.equal((manifest.notes || []).some(n => String(n).startsWith('spend ceiling:')), false)
+  } finally {
+    cleanup(r.root)
+  }
+})
+
+test('spend ceiling — a run started without the flag emits its batches whatever usage is on record', () => {
+  assertTwoBatchFixture()
+  const r = ceilingRun({ ceiling: null, outputTokens: SPEND_ABOVE })
+  try {
+    assert.equal(manifestOf(r.root).flags.maxSpendUsd, null)
+    assert.equal(r.next.action, 'run-batch')
+    assert.deepEqual(spawnLabels(r.next), ['1.3'])
+    assert.deepEqual(ceilingBanners(r.first.banners), [])
+    assert.deepEqual(ceilingBanners(r.next.banners), [])
+    assert.deepEqual(ceilingBanners(manifestOf(r.root).banners), [])
+    assert.equal((manifestOf(r.root).notes || []).some(n => String(n).startsWith('spend ceiling:')), false)
+  } finally {
+    cleanup(r.root)
+  }
+})

@@ -44,6 +44,7 @@ On the same hosts a halt is also **told**: a notification names the change and t
 | More than two task failures across waves | Enough tasks failed that the remaining plan is not trustworthy. A task that depends on one that failed is never dispatched and never counted ([`DEPENDENTS SKIPPED`](#dependents-skipped)), so one blocker cannot reach the cap through the tasks built on it | Read which tasks failed. Repeated failures in one area usually mean `tasks.md` was underspecified there. |
 | A trajectory line could not be written mid-run | A `run` step tried to append to `.claude/ship/runs/<runId>.jsonl` and the write did not land, so it halts **before** ticking any task and before the commit. The reason reads `trajectory append failed: <site>: <cause>`, where the site is the step that owed the line — `run-start`, `wave-state create`, `wave-state record-batch`, `wave-state record-verify`, `wave-state replan`, `agent-spawn`, `agent-result` or `cli-exit`. | Read the cause in the halt reason; it is the filesystem's own, usually a full disk or a `.claude/ship/runs` nothing can write to. Fix that and re-run. Nothing was ticked and nothing was committed, so the re-run starts from a truthful `tasks.md`. This is new: the live run path used to warn and continue, which produced exactly the artifact the trajectory exists to prevent — a run that ticked boxes, committed, and cannot be replayed. |
 | Ship-run trajectory is not reconstructable | The `record-outcome` ping ran `interlock run-log check --state` and it exited non-zero — a sequence gap, a missing `run-start`, or a `wave-state`/`verify judge` invocation with no logged `cli-exit`. An otherwise-clean run still halts on this, because an unreconstructable run defeats the reason this file exists. | Read the reported problems with `interlock run-log check --run-id <id>` yourself. Usually a write to `.claude/ship/` failed mid-run (disk full, permissions) — fix that and re-run, and run `interlock doctor` first next time, which probes exactly that. This is new: until this halt existed, the writer degraded silently on a failed append. |
+| Spend ceiling reached | `--max-spend-usd <n>` was passed and the dollars counted at list price reached it before a batch of implementer lanes. Never halts a run without the flag | Read [the halt](#the-spend-ceiling-halt), then start the next run with a higher ceiling or none. The batch's tasks are unticked and nothing was lost. |
 
 On any halt: no commit is on record, and it will not ask you a question. `ship` is a dynamic workflow, and the workflow runtime accepts no mid-run user input at all — there is no one listening, by construction rather than by policy. The report is the whole interface.
 
@@ -589,6 +590,36 @@ AGENT USAGE UNREADABLE: <file>: <reason>
 One note per sidecar file the close could not parse or did not recognise as a record. It is named, never dropped, because an agent nobody can read is still an agent the run spawned.
 
 When no agent was recorded with usage at all — the directory is absent because hooks were off, say — the close says `CACHE ACCOUNTING NOT REPORTED` exactly as it did before the recorder existed ([cache accounting](#two-different-caches-and-only-one-of-them-is-on-this-page)). None of these moves an exit code: the sidecar is outcome-class, and a file the hook could not write is a line on its stderr.
+
+### The spend ceiling halt
+
+`--max-spend-usd <n>` is opt-in: a run with no such flag has no ceiling and never halts for spend. With it, the run checks before each batch of implementer lanes (a `run-batch` or `test-wave` step) whether the dollars counted so far, at list price, have reached `<n>`. The comparison is `>=`. The unit is list-price US dollars, the figure the close's `spend:` line prints, not what the host billed.
+
+```
+spend ceiling reached: <usd> USD counted at list price (<table id>) against --max-spend-usd <ceiling>[, <floorUsd> USD of it a standard-rate floor][; <notCounted> of <expected> agent results could not be counted, most for <leading cause>]; start the next run with a higher ceiling or none
+```
+
+The halt comes before the batch, so that batch's tasks stay unticked and nothing already recorded is lost. Start the next run with a higher ceiling or none: it builds a new count from zero, reuses the stored plan narrowed to the unticked tasks, then verifies and commits. A run in force prints one note, `spend ceiling: <n> USD at list price, checked before each batch`, beside the `spend:` line at close; a run that prints no such note had no ceiling.
+
+What it does not stop. Only a batch of implementer lanes is checked. The planner, a wave's verification, red proof, the final verification, review, skeptics, remediation, handoff and the commit all run at or above the ceiling, because halting after the last batch would leave every task ticked and the work uncommitted. What that tail can still spend is bounded by the published step and remediation caps (`interlock limits`), so the ceiling bounds new implementation work, not the run's total.
+
+What is never counted. The planner (it runs before the run has an id), on the Workflow host each relay agent that runs an `interlock run` call, and the session's own turns. The ceiling undercounts by that set. A result whose recorder file lands late, after a check, is counted at the next one. A one-batch run has only the check before that batch, so a result that lands late is never counted by it.
+
+### `SPEND CEILING NOT HELD`
+
+```
+SPEND CEILING NOT HELD: <host, or n agents and the leading cause>; --max-spend-usd <n> cannot be enforced (wave <w>, batch <b>)
+```
+
+A ceiling was asked for and the run cannot count against it: the host reports no usage at all (`usage: false`), or agents had finished and none could be counted. The run goes on with no spend limit. It is a banner, never a halt, and moves no exit code. It is raised one time and not withdrawn; it names the check it was raised at, so an early gap reads differently from a lasting one.
+
+### `SPEND CEILING PARTLY COUNTED`
+
+```
+SPEND CEILING PARTLY COUNTED: <notCounted> of <expected> agent results not counted (<leading cause>); <usd> USD counted (wave <w>, batch <b>)
+```
+
+Some agent results were counted and some were not, and the run is not halting. The ceiling is held against the dollars counted, so the real spend is above that figure. Like the other banner it is raised one time, names its check, and is not withdrawn. Check the leading cause: a model the price table does not list, a request the pricer withheld, or a result with no usage.
 
 ### `PERMISSION PROMPTS DURING RUN` and `AUTO MODE DENIED <n> TOOL CALLS`
 

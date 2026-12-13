@@ -21,6 +21,7 @@ import {
   LANE_CAPS,
   SOLO,
   MERGE_BANDS,
+  REPORT_CAPS,
   clampParallel,
   formatLimits
 } from '../../lib/limits.mjs'
@@ -931,6 +932,61 @@ test('the change width caps are positive integers in LIMITS, printed by interloc
   assert.equal(payload.limits.maxChangeCapabilities, LIMITS.maxChangeCapabilities)
   assert.equal(payload.limits.maxChangeTasks, LIMITS.maxChangeTasks)
   assert.ok(!('maxChangeCapabilities' in payload.mergeBands) && !('maxChangeTasks' in payload.mergeBands))
+})
+
+// --- the report history caps (spec: report/indicators; design §5) ------------
+//
+// Five REPORT_CAPS keys the landing and later-fix figures read, each printed by
+// `interlock limits` and carried under `report` in its JSON. They are not
+// LIMITS keys, so the positive-integer sweep above does not cover them and each
+// is checked here.
+
+test('report history caps — REPORT_CAPS holds the five keys, each a positive integer with the design value', () => {
+  const expected = {
+    maxHaltReasonsListed: 10,
+    maxHistoryCommitsRead: 20000,
+    maxHistoryBytesRead: 67108864,
+    laterFixWindowDays: 14,
+    maxPerRunLandingListed: 50
+  }
+  for (const [key, value] of Object.entries(expected)) {
+    assert.ok(key in REPORT_CAPS, `REPORT_CAPS.${key} is not published`)
+    assert.ok(Number.isInteger(REPORT_CAPS[key]) && REPORT_CAPS[key] > 0, `${key} must be a positive integer`)
+    assert.equal(REPORT_CAPS[key], value, key)
+  }
+})
+
+test('report history caps — interlock limits prints a row for each, carrying the value read from REPORT_CAPS', () => {
+  const text = formatLimits()
+  const rows = [
+    ['report halt reasons listed (max)', REPORT_CAPS.maxHaltReasonsListed],
+    ['report history commits read (max)', REPORT_CAPS.maxHistoryCommitsRead],
+    ['report history bytes read (max)', REPORT_CAPS.maxHistoryBytesRead],
+    ['report later-fix window (days)', REPORT_CAPS.laterFixWindowDays],
+    ['report per-run landing list cap', REPORT_CAPS.maxPerRunLandingListed]
+  ]
+  for (const [label, value] of rows) {
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    assert.match(text, new RegExp(`^\\s+${escaped}\\s+${value}\\s*$`, 'm'), `no row prints ${label} with ${value}`)
+  }
+})
+
+test('report history caps — interlock limits --json carries the five keys under report', () => {
+  const run = spawnSync(process.execPath, [join(ROOT, 'cli', 'interlock'), 'limits', '--json'], {
+    cwd: ROOT,
+    encoding: 'utf8'
+  })
+  assert.equal(run.status, 0, `interlock limits --json exited ${run.status}: ${run.stderr}`)
+  const payload = JSON.parse(run.stdout)
+  for (const key of [
+    'maxHaltReasonsListed',
+    'maxHistoryCommitsRead',
+    'maxHistoryBytesRead',
+    'laterFixWindowDays',
+    'maxPerRunLandingListed'
+  ]) {
+    assert.equal(payload.report[key], REPORT_CAPS[key], key)
+  }
 })
 
 test('the domain-spec text cap is read by name under lib/, and the review skill and rubric restate no number for it', () => {
