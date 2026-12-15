@@ -47,6 +47,7 @@ const USAGE = `usage: host-probe.mjs --mode validate|headless|tty|eval --bin <ab
        [--plugin-dir <dir>]... [--prompt <text> | --prompt-file <file>]
        [--cwd <dir>] [--model <id>] [--allow-tool <tool>]... [--max-turns <n>]
        [--timeout <seconds>] [--settle <seconds>] [--out <dir>] [--dry-run]
+  headless: [--agent <id>] [--json-schema <file>]   (a schema adds --output-format json)
   eval: --max-cost-usd <usd> [--case <glob>] [--runs <n>] [--ablation none|with-without]
         [--no-trust-plugin]   (drop --trust-plugin, as the CI full job runs)`
 
@@ -77,6 +78,8 @@ export function parseArgs(argv) {
       case '--ablation': o.ablation = need(i, a); i++; break
       case '--max-cost-usd': o.maxCostUsd = Number(need(i, a)); i++; break
       case '--no-trust-plugin': o.trustPlugin = false; break
+      case '--agent': o.agent = need(i, a); i++; break
+      case '--json-schema': o.jsonSchema = need(i, a); i++; break
       case '-h': case '--help': o.help = true; break
       default: throw new Error(`unknown argument: ${a}`)
     }
@@ -95,6 +98,9 @@ export function plan(o, { env = process.env, now = new Date(), exists = existsSy
   if (o.prompt !== undefined && o.promptFile !== undefined) throw new Error('give --prompt or --prompt-file, not both')
   const prompt = o.promptFile !== undefined ? readFileSync(o.promptFile, 'utf8') : o.prompt
   if ((o.mode === 'headless' || o.mode === 'tty') && !prompt) throw new Error(`${o.mode} needs --prompt or --prompt-file`)
+  if ((o.agent !== undefined || o.jsonSchema !== undefined) && o.mode !== 'headless') throw new Error('--agent and --json-schema are headless only')
+  // Read and re-serialised, so a schema that is not JSON fails here, not as a vendor error.
+  const schema = o.jsonSchema !== undefined ? JSON.stringify(JSON.parse(readFileSync(o.jsonSchema, 'utf8'))) : null
   const evalMode = o.mode === 'eval'
   if (evalMode) {
     // A metered run without a ceiling is the one mistake this mode exists to rule out.
@@ -139,6 +145,10 @@ export function plan(o, { env = process.env, now = new Date(), exists = existsSy
     if (o.maxTurns !== undefined) args.push('--max-turns', String(o.maxTurns))
     // An older binary refuses the current default model; name one it serves.
     if (o.model !== undefined) args.push('--model', o.model)
+    // The `--host claude` adapter's spawn shape: an agent type and a schema, the
+    // envelope on stdout so `structured_output` can be read back.
+    if (o.agent !== undefined) args.push('--agent', o.agent)
+    if (schema !== null) args.push('--output-format', 'json', '--json-schema', schema)
     if (o.mode === 'headless') args.unshift('-p', prompt)
   }
 

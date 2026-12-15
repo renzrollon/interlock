@@ -116,3 +116,12 @@ test('host-probe: scripts/ is not in the published whitelist', () => {
   const { files } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
   assert.ok(!files.some(f => f === 'scripts' || f.startsWith('scripts/')))
 })
+
+test('host-probe: headless --agent and --json-schema reproduce the claude adapter spawn shape', () => {
+  const read = parseArgs(['--mode', 'headless', '--bin', '/c', '--plugin-dir', '/p', '--prompt', 'hi', '--agent', 'probe:a', '--json-schema', join(ROOT, 'package.json')])
+  const p = plan(read, { env, now: at, exists })
+  const i = p.args.indexOf('--json-schema')
+  assert.deepEqual(p.args.slice(p.args.indexOf('--agent'), i), ['--agent', 'probe:a', '--output-format', 'json'])
+  assert.equal(JSON.parse(p.args[i + 1]).name, JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).name)
+  assert.throws(() => make(['--mode', 'tty', '--bin', '/c', '--prompt', 'x', '--agent', 'a']), /headless only/)
+})

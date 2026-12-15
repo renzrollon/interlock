@@ -56,6 +56,12 @@
 //                         with two assistant turns served by MODEL. Refused (64)
 //                         when `CLAUDE_CONFIG_DIR` is unset, so a test can never
 //                         write into the operator's own `~/.claude`
+//   --fixture-agent-tools  behave as Claude Code 2.1.347 does under anthropics/claude-code#82258:
+//                         read the `tools:` line of the `--agent`'s file (`<plugin dir>/agents/
+//                         <name>.md`), and when it is an allowlist without `StructuredOutput`,
+//                         print no `structured_output` and write the answer as the `result` text
+//   --fixture-agents-dir=DIR  read the agent file from DIR instead of `<plugin dir>/agents`, so
+//                         a test can hand the fixture an older plugin's agent files
 //   --fixture-no-permission-prompts-flag  a CLI that predates `--permission-prompts`:
 //                         its help omits the flag and an invocation passing it is
 //                         rejected. The default help lists `--permission-prompts <target>`
@@ -66,7 +72,7 @@
 // version mode is NOT answered: it falls through to the contract checks below
 // and is refused, so a probe that forgot to name a version reads as unknown.
 
-import { appendFileSync, closeSync, constants, mkdirSync, openSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { projectSlug } from '../../../lib/project-slug.mjs'
 import { shipAnswer } from './ship-answers.mjs'
@@ -370,8 +376,33 @@ process.stdin.on('end', () => {
         : { ok: true, pid: process.pid }
   }
 
+  // The vendor bug, as the 2.1.347 probe showed it: an agent whose tools
+  // allowlist leaves out StructuredOutput never gets the tool, so the answer
+  // arrives as text and the envelope still says success.
+  if (has('--fixture-agent-tools') && envelope.structured_output && !agentGetsStructuredOutput()) {
+    envelope.result = JSON.stringify(envelope.structured_output)
+    delete envelope.structured_output
+  }
+
   const print = () => process.stdout.write(`${JSON.stringify(envelope)}\n`)
   const delay = Number.parseInt(valueOf('--fixture-delay') || '', 10)
   if (Number.isInteger(delay) && delay > 0) setTimeout(print, delay)
   else print()
 })
+
+/**
+ * Whether the `--agent` this spawn names may call StructuredOutput: true with
+ * no agent, no agent file or no `tools:` line (no allowlist inherits every
+ * tool), and otherwise only when the allowlist names it.
+ */
+function agentGetsStructuredOutput() {
+  const agent = valueOf('--agent')
+  if (!agent) return true
+  const dir = valueOf('--fixture-agents-dir') || join(valueOf('--plugin-dir') || '.', 'agents')
+  const file = join(dir, `${agent.slice(agent.indexOf(':') + 1)}.md`)
+  if (!existsSync(file)) return true
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(file, 'utf8'))
+  const line = front && /^tools:\s*(.*)$/m.exec(front[1])
+  if (!line) return true
+  return line[1].split(',').map(t => t.trim()).includes('StructuredOutput')
+}

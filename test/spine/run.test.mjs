@@ -6196,6 +6196,42 @@ test('runner host records reach the CLI on their own channel, and the CLI names 
   }
 })
 
+test('a recovered schema result raises its own banner, ticks the lane, and is still counted as missing', () => {
+  const { root, change } = repo('add-thing', { tasks: FOUR_TASKS })
+  try {
+    const batch = startWithHost(root, change, 'claude', RUNNER_CAPS, [], FOUR_LANES)
+    const runId = manifestOf(root).runId
+    const before = eventsAt(root, runId).length
+    // The adapter recovered 1.1's result from its text, so the driver holds a result for it.
+    const records = batch.lanes.map(lane =>
+      hostRecord(lane[0].id, lane[0].id === '1.1' ? { resultMissing: true, resultRecovered: true } : {})
+    )
+    step0(root, batch.then.argv, { results: batch.lanes.map(lane => laneResult(lane)), hostRecords: records })
+
+    const manifest = manifestOf(root)
+    assert.ok(
+      manifest.banners.includes(
+        'SCHEMA RESULT RECOVERED (claude): 1.1 — success without structured_output ' +
+          '(anthropics/claude-code#82258); the result text matched the schema and was used'
+      ),
+      JSON.stringify(manifest.banners)
+    )
+    assert.ok(!manifest.banners.some(b => b.startsWith('SCHEMA RESULT MISSING')), 'a recovered result is not a missing one')
+    assert.match(manifest.laneSessions.find(s => s.label === '1.1').outcome, /recovered against the schema/)
+    assert.match(readFileSync(join(root, `openspec/changes/${change}/tasks.md`), 'utf8'), /- \[x\] 1\.1 /)
+
+    const recovered = eventsAt(root, runId).slice(before).find(e => e.type === 'agent-result' && e.label === '1.1')
+    assert.equal(recovered.resultMissing, true)
+    assert.equal(recovered.resultRecovered, true)
+
+    const closed = cli(root, ['run', 'close', '--halt', 'stopped for the test'])
+    assert.equal(closed.code, 1)
+    assert.equal(receiptOf(root).schemaResultsMissing, 1, 'the host lost the structured result, recovered or not')
+  } finally {
+    cleanup(root)
+  }
+})
+
 test('a runner batch with no host records raises nothing and its receipt counts stay absent', () => {
   const { root, change } = repo('add-thing', { tasks: FOUR_TASKS })
   try {
