@@ -1150,6 +1150,7 @@ function fullAgentResult(over = {}) {
     modelScope: 'turns',
     substituted: false,
     resultMissing: false,
+    resultRecovered: false,
     usage: {
       inputTokens: 12,
       outputTokens: 64,
@@ -1165,7 +1166,7 @@ const AGENT_RESULT_KEYS = [
   'schema', 'ts', 'runId', 'change', 'seq', 'type',
   'label', 'kind', 'agentId', 'source', 'subtype', 'isError', 'terminalReason', 'errors',
   'permissionDenials', 'sessionId', 'numTurns', 'modelRouted', 'servedModels', 'sessionModels',
-  'modelScope', 'substituted', 'resultMissing', 'usage', 'hostCostUsd'
+  'modelScope', 'substituted', 'resultMissing', 'resultRecovered', 'usage', 'hostCostUsd'
 ].sort()
 
 test('agent-result is a trajectory type, and adding it left the schema id alone', () => {
@@ -1282,7 +1283,7 @@ test('an agent-result records an omitted field as absent and a measured zero as 
   for (const key of [
     'kind', 'agentId', 'source', 'subtype', 'isError', 'terminalReason', 'errors', 'permissionDenials',
     'sessionId', 'numTurns', 'modelRouted', 'servedModels', 'sessionModels', 'modelScope',
-    'substituted', 'resultMissing', 'usage', 'hostCostUsd'
+    'substituted', 'resultMissing', 'resultRecovered', 'usage', 'hostCostUsd'
   ]) {
     assert.equal(absent[key], null, `${key} was not observed, so it is null`)
   }

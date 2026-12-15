@@ -1,7 +1,7 @@
 ---
 name: worker
 description: Isolated implementer, planner, reviewer, verifier, or committer for the Interlock ship workflow. Never invoke from a user conversation — only workflows/ship.js and interlock-ship-acp spawn this type.
-tools: Read, Write, Edit, Grep, Glob, Bash
+tools: Read, Write, Edit, Grep, Glob, Bash, StructuredOutput
 disallowedTools: Skill, Agent, mcp__*
 ---
 

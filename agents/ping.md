@@ -1,7 +1,7 @@
 ---
 name: ping
 description: Mechanical CLI ping for the Interlock ship workflow. Never invoke from a user conversation — only workflows/ship.js and interlock-ship-acp spawn this type.
-tools: Bash, Read, Write
+tools: Bash, Read, Write, StructuredOutput
 disallowedTools: Skill, Agent, mcp__*
 ---
 

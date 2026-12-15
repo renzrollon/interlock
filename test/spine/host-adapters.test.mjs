@@ -131,9 +131,19 @@ test('the claude adapter sends the verified argv', () => {
       '--permission-mode',
       'bypassPermissions',
       '--allowedTools',
-      'Read,Write'
+      'Read,Write,StructuredOutput'
     ]
   )
+})
+
+test('the claude adapter allows StructuredOutput on a schema spawn only, and never twice', () => {
+  const allowed = req => {
+    const args = claudeArgs(req, { model: null, permissionMode: 'dontAsk', plugin: '/plugin' })
+    return args[args.indexOf('--allowedTools') + 1]
+  }
+  assert.equal(allowed(request()), 'Read,Write,StructuredOutput')
+  assert.equal(allowed(request({ schema: undefined })), 'Read,Write')
+  assert.equal(allowed(request({ tools: ['Read', 'StructuredOutput'] })), 'Read,StructuredOutput')
 })
 
 test('the claude adapter passes no --agent when the plugin is not resolvable', () => {
@@ -427,7 +437,9 @@ const HOST_RECORD_KEYS = [
   'hostCostUsd',
   'exitCode',
   'timedOut',
-  'resultMissing'
+  'resultMissing',
+  'resultRecovered',
+  'resultRecoveryReason'
 ]
 
 test('readClaudeEnvelope: the captured success envelope yields every host field, and the result and usage as before', () => {
@@ -456,7 +468,9 @@ test('readClaudeEnvelope: the captured success envelope yields every host field,
     hostCostUsd: 0.14365309999999998,
     exitCode: 0,
     timedOut: false,
-    resultMissing: false
+    resultMissing: false,
+    resultRecovered: false,
+    resultRecoveryReason: null
   })
   assert.deepEqual(Object.keys(read.host), HOST_RECORD_KEYS)
 })
@@ -494,7 +508,9 @@ test('readClaudeEnvelope: an error envelope on a non-zero exit carries its subty
     hostCostUsd: 0.0123,
     exitCode: 1,
     timedOut: false,
-    resultMissing: false
+    resultMissing: false,
+    resultRecovered: false,
+    resultRecoveryReason: null
   })
 })
 
@@ -513,7 +529,9 @@ test('readClaudeEnvelope: a field the envelope omits is absent, never zero, fals
     hostCostUsd: null,
     exitCode: 0,
     timedOut: false,
-    resultMissing: false
+    resultMissing: false,
+    resultRecovered: false,
+    resultRecoveryReason: null
   })
   // An omitted per-model breakdown is session models unknown, not "none ran".
   const noBreakdown = JSON.parse(envelopeText('success.json'))
@@ -1685,5 +1703,88 @@ test('the runner states no lane banner and compares no model: the CLI decides bo
     ['a host record field read as a verdict', /servedModels|sessionModels|resultMissing|permissionDenials/]
   ]) {
     assert.doesNotMatch(driver, token, `cli/interlock-run states ${what} (${token}) — it belongs in lib/run.mjs`)
+  }
+})
+
+test('readClaudeEnvelope: a success whose result text matches the spawn schema is recovered and says so', () => {
+  // Captured on 2.1.347: an agent with a tools allowlist, run under --json-schema,
+  // never gets StructuredOutput and writes the object as its result text.
+  const text = envelopeText('result-as-text.json')
+  const schema = { type: 'object', required: ['word'], properties: { word: { type: 'string' } } }
+  const read = readClaudeEnvelope(text, { exitCode: 0, schema })
+  assert.deepEqual(read.result, { word: 'kettle' })
+  assert.equal(read.host.resultMissing, true, 'the host still lost the structured result')
+  assert.equal(read.host.resultRecovered, true)
+
+  // No schema passed: nothing to check against, so no recovery.
+  assert.equal(read.host.resultRecoveryReason, null)
+  const bare = readClaudeEnvelope(text, { exitCode: 0 })
+  assert.equal(bare.result, null)
+  assert.equal(bare.host.resultRecovered, false)
+  assert.equal(bare.host.resultRecoveryReason, null, 'recovery was never tried')
+
+  // A schema the text does not match: no result, never a guess.
+  const other = readClaudeEnvelope(text, { exitCode: 0, schema: { type: 'object', required: ['results'] } })
+  assert.equal(other.result, null)
+  assert.equal(other.host.resultRecovered, false)
+  assert.equal(other.host.resultRecoveryReason, 'the result text did not match the schema: $: missing results')
+
+  // A stopped lane is not a lost result: its text is never read as one.
+  const stopped = readClaudeEnvelope(text, { exitCode: 1, schema })
+  assert.equal(stopped.result, null)
+  assert.equal(stopped.host.resultRecovered, false)
+
+  // Prose, as the verify agent answered in the three-way eval, recovers nothing.
+  const prose = JSON.parse(text)
+  prose.result = 'Step 1, kind `unit`: exit code 0. Counts: 48 tests, 48 pass.'
+  const proseRead = readClaudeEnvelope(JSON.stringify(prose), { exitCode: 0, schema })
+  assert.equal(proseRead.result, null)
+  assert.equal(proseRead.host.resultRecoveryReason, 'the result text held no JSON object')
+})
+
+// --- anthropics/claude-code#82258, end to end -----------------------------------
+//
+// The real `cli/interlock-run` over a fake CLI that behaves as 2.1.347 does: an
+// agent whose `tools:` allowlist leaves out StructuredOutput answers in text,
+// with no `structured_output`, and the envelope still says success. In the
+// three-way eval that halted a run whose work was done and tested, and it
+// committed nothing.
+
+test('#82258 end to end: the plugin\'s own agents get StructuredOutput, so no result is lost', () => {
+  const run = observedRun({ fixtureFlags: ['--fixture-agent-tools'] })
+  try {
+    const diagnostic = `\nstdout:\n${run.stdout}\nstderr:\n${run.stderr}`
+    assert.match(run.stdout, /SHIP COMPLETE/, `the run must complete:${diagnostic}`)
+    assert.doesNotMatch(run.stdout, /SCHEMA RESULT (MISSING|RECOVERED)/, `no spawn may lose its structured result:${diagnostic}`)
+    const batch = continuations(run.calls).find(c => c.argv[1] === 'record-batch')
+    assert.ok(batch, `the run recorded a lane batch:${diagnostic}`)
+    for (const record of batch.hostRecords) assert.equal(record.resultMissing, false, JSON.stringify(record))
+    assert.match(readFileSync(join(run.root, 'openspec/changes/add-thing/tasks.md'), 'utf8'), /- \[x\] 1\.1[\s\S]*- \[x\] 1\.2/)
+  } finally {
+    run.cleanup()
+  }
+})
+
+test('#82258 end to end: with an older plugin\'s agent files the lost results are recovered from text, and said', () => {
+  // The agent files as v1.24.0 shipped them: allowlists without StructuredOutput.
+  const agents = realpathSync(mkdtempSync(join(tmpdir(), 'interlock-old-agents-')))
+  writeFileSync(join(agents, 'worker.md'), '---\nname: worker\ntools: Read, Write, Edit, Grep, Glob, Bash\n---\n\nworker\n')
+  writeFileSync(join(agents, 'ping.md'), '---\nname: ping\ntools: Bash, Read, Write\n---\n\nping\n')
+  const run = observedRun({ fixtureFlags: ['--fixture-agent-tools', `--fixture-agents-dir=${agents}`] })
+  try {
+    const diagnostic = `\nstdout:\n${run.stdout}\nstderr:\n${run.stderr}`
+    assert.match(run.stdout, /SHIP COMPLETE/, `a recovered result must not halt the run:${diagnostic}`)
+    assert.match(run.stdout, /SCHEMA RESULT RECOVERED \(claude\): 1\.[12] /, `the recovery is said:${diagnostic}`)
+    assert.doesNotMatch(run.stdout, /SCHEMA RESULT MISSING/, diagnostic)
+    const batch = continuations(run.calls).find(c => c.argv[1] === 'record-batch')
+    assert.ok(batch, `the run recorded a lane batch:${diagnostic}`)
+    for (const record of batch.hostRecords) {
+      assert.equal(record.resultMissing, true, 'the fixture reproduced the bug')
+      assert.equal(record.resultRecovered, true)
+    }
+    assert.match(readFileSync(join(run.root, 'openspec/changes/add-thing/tasks.md'), 'utf8'), /- \[x\] 1\.1[\s\S]*- \[x\] 1\.2/)
+  } finally {
+    run.cleanup()
+    rmSync(agents, { recursive: true, force: true })
   }
 })

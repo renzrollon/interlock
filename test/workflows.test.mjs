@@ -123,7 +123,9 @@ test('the degradation banner strings are kept verbatim, at whichever party raise
   // own decisions is the CLI's, and a host restating one would be two sources
   // for one string. So each is pinned where it is raised, and nowhere else.
   const ship = readFileSync(join(WORKFLOWS_DIR, 'ship.js'), 'utf8')
-  const run = readFileSync(join(ROOT, 'lib', 'run.mjs'), 'utf8')
+  // The CLI's side: the run program, and the lane banners' wording it imports.
+  const run =
+    readFileSync(join(ROOT, 'lib', 'run.mjs'), 'utf8') + readFileSync(join(ROOT, 'lib', 'lane-banners.mjs'), 'utf8')
 
   for (const banner of [
     // The effort override: a property of the host's environment, so only the
@@ -1860,7 +1862,9 @@ test('no NEW degradation banner ships without a docs/04 section', () => {
   // printed. `TRAJECTORY APPEND FAILED` and `RESUME CARD NOT WRITTEN` both
   // reached a release candidate with nowhere to land, because the pin above
   // named the documented ones by hand and nobody extended it.
-  const run = readFileSync(join(ROOT, 'lib', 'run.mjs'), 'utf8')
+  // lib/lane-banners.mjs holds the wording of the lane banners run.mjs raises.
+  const run =
+    readFileSync(join(ROOT, 'lib', 'run.mjs'), 'utf8') + readFileSync(join(ROOT, 'lib', 'lane-banners.mjs'), 'utf8')
   const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
   const raised = new Set()
   for (const [, banner] of run.matchAll(/["'`]([A-Z][A-Z ]{6,}[A-Z]):/g)) raised.add(banner)
@@ -2700,6 +2704,22 @@ test('a mid-lane failure ticks the earlier task and counts one failure', async (
         'on the tasks sitting behind one blocker would halt a run that has one problem'
     )
     assert.match(output, /SHIP HALTED|SHIP COMPLETE WITH LEFTOVERS/, 'the failure is still visible')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a lane whose agent returned no result names its tasks unknown, never "not attempted"', async () => {
+  // The three-way eval's lane did all nine tasks and lost its result to the
+  // host; the close said eight were "not attempted after an earlier task in
+  // the same lane failed", which was false.
+  const lane = [laneTask('1.1'), laneTask('1.2'), laneTask('1.3')]
+  const { output, root } = await runLane(lane, null)
+  try {
+    assert.deepEqual(ticked(root), [], 'nothing the lane did not report is ticked')
+    assert.match(output, /LANE RETURNED NO RESULT: \S+ — 1\.1, 1\.2, 1\.3 unknown/)
+    assert.doesNotMatch(output, /LANE STOPPED EARLY/, 'a lost result is not a task nobody ran')
+    assert.match(output, /SHIP HALTED|SHIP COMPLETE WITH LEFTOVERS/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

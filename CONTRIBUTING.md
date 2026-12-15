@@ -91,7 +91,7 @@ One run is a smoke, not a score. Compare invariants that must hold on every rele
 
 - the terminal event is `run-complete`; `halted` is false, `committed` is true, `leftoverTaskIds` is empty;
 - every wave has no failed task and every `cli-exit` is zero;
-- `degradations` is empty; `toolsDeniedInLanes`, `permissionPrompts`, `autoModeDenials` and `schemaResultsMissing` are all zero; `modelSubstitutions` is what the model map predicts for the engine in use;
+- `degradations` is empty; `toolsDeniedInLanes`, `permissionPrompts`, `autoModeDenials` and `schemaResultsMissing` are all zero. A non-zero `schemaResultsMissing` is expected only where every lane it counts has `resultRecovered: true` on its `agent-result` event, and even then it means the host dropped `structured_output` again, so name it in the CHANGELOG; `modelSubstitutions` is what the model map predicts for the engine in use;
 - `interlock verify unit` is green in the fixture and no suite was weakened against its baseline counts;
 - the paths a run touched stay within the paths it predicted;
 - wall time and output tokens stay within a band of the previous row. Twice is a reasonable first band, because the model varies;

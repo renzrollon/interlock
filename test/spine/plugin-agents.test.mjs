@@ -14,6 +14,7 @@ import {
   WORKER_AGENT,
   PING_TOOLS,
   WORKER_TOOLS,
+  SCHEMA_RESULT_TOOL,
   spawnPrefix
 } from '../../lib/host.mjs'
 
@@ -71,8 +72,11 @@ test('plugin agent files exist with slim frontmatter', () => {
 
   const pingTools = splitList(ping.tools)
   const workerTools = splitList(worker.tools)
-  assert.deepEqual(pingTools, [...PING_TOOLS])
-  assert.deepEqual(workerTools, [...WORKER_TOOLS])
+  // The spawn allowlists plus the schema-result tool, which a `claude -p
+  // --json-schema` spawn of these agents cannot return a result without
+  // (anthropics/claude-code#82258).
+  assert.deepEqual(pingTools, [...PING_TOOLS, SCHEMA_RESULT_TOOL])
+  assert.deepEqual(workerTools, [...WORKER_TOOLS, SCHEMA_RESULT_TOOL])
   assertSlim(pingTools, 'agents/ping.md')
   assertSlim(workerTools, 'agents/worker.md')
   const fixerTools = splitList(fixer.tools)

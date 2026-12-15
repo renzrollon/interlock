@@ -745,7 +745,7 @@ On a flag host, "applied" means the flag was passed: a model with no effort para
 EFFORT ROUTING UNAVAILABLE (workflow): this claude CLI has no --effort flag
 ```
 
-### `LANE STOPPED BY HOST`, `SCHEMA RESULT MISSING (claude)` and `TOOLS DENIED IN LANE`
+### `LANE STOPPED BY HOST`, `SCHEMA RESULT MISSING (claude)`, `SCHEMA RESULT RECOVERED (claude)` and `TOOLS DENIED IN LANE`
 
 `interlock-run --host claude` only. Before these existed, a lane the host stopped, a lane whose result the host lost and a lane a guard refused all read the same way: no result. Now the adapter reads the whole `claude -p` JSON envelope whatever the process's exit code, and the runner hands what the host reported to the CLI on its own channel, `--host-records`, beside the agents' results and never inside them ([07](./07-cli-and-configuration.md#interlock-run--the-experimental-runner)). The runner reads no field of it. The CLI raises each banner at the step that received the record, and appends one `agent-result` event per lane to the trajectory before anything is ticked — an append in the trajectory's fatal class, like every other.
 
@@ -756,10 +756,16 @@ LANE STOPPED BY HOST: <label> <subtype>
 The host ended the lane with an error, a non-zero exit or a timeout. `<subtype>` is the envelope's own, `error_max_turns` for instance, or `exit <code>` or `timed out` when the envelope named none. A lane that returned no result has its tasks recorded as failed, and they stay unticked. The envelope's errors are on the lane's `agent-result` event.
 
 ```
-SCHEMA RESULT MISSING (claude): <label> — success without structured_output (anthropics/claude-code#82258)
+SCHEMA RESULT MISSING (claude): <label> — success without structured_output (anthropics/claude-code#82258)[; not recovered: <reason>]
 ```
 
-The host reported success and returned no structured result. That is an open vendor bug, and this adapter's configuration — `--agent` naming a worker that declares its tools, together with `--json-schema` — is the one that triggers it. Nothing reported the lane's tasks done, so they are recorded as failed. A workaround through a generated agents file was designed and not adopted: it ships only on a probe that shows it returning a result, and that probe has not been run.
+The host reported success and returned no structured result. That is a vendor bug, anthropics/claude-code#82258, closed upstream as not planned: an agent whose `tools:` line leaves out the host's internal `StructuredOutput` tool never gets it under `--json-schema`, so it can only write its answer as text. `agents/worker.md` and `agents/ping.md`, the two agents this adapter spawns with a schema, list `StructuredOutput` for that reason. A probe on Claude Code 2.1.347 returned `structured_output` with the tool listed and none without it. So on a current plugin this banner means something else went wrong: an agent file from an older plugin, a `--plugin-dir` naming another checkout, or a host that has changed again. The adapter has also checked the envelope's result text against the spawn's schema, and that text did not match: it was prose, or a JSON object the schema refuses. The banner's `not recovered:` tail says which, naming the field or the schema keyword that refused it; a banner without the tail is a spawn that declared no schema to check against. Nothing reported the lane's tasks done, so they are recorded as failed.
+
+```
+SCHEMA RESULT RECOVERED (claude): <label> — success without structured_output (anthropics/claude-code#82258); the result text matched the schema and was used
+```
+
+The same bug, with the result saved. The agent wrote its result as text, and the text parsed to an object that matched the spawn's schema: the whole text first, and otherwise the last fenced block or object in the text that matches. Latest wins, so a draft or an example written before the final answer is never taken over it. The run used that object as the lane's result and went on. The adapter checks the subset of JSON Schema that Interlock's own result schemas use. A schema keyword outside that subset, anywhere in the schema, refuses recovery rather than passing it unchecked, including one on an optional field the text leaves out. The receipt still counts the lane under `schemaResultsMissing`, because the host lost the structured result either way, and the lane's `agent-result` event carries `resultRecovered: true`.
 
 ```
 TOOLS DENIED IN LANE: <label> <n> (<tools>)
@@ -767,11 +773,20 @@ TOOLS DENIED IN LANE: <label> <n> (<tools>)
 
 The envelope counted `<n>` refused tool calls, listed here by tool name. Under the default `bypassPermissions` mode nothing prompts, so a denial there comes from a `PreToolUse` hook — usually one of this plugin's [guards](./13-the-guards.md) doing its job, `guard-tests` refusing a test edit during repair, say — or a deny rule in your settings. A count you interpret: check which tools, and whether the lane's result still holds without those calls.
 
-The receipt counts all three, as `lanesStoppedByHost`, `schemaResultsMissing` and `toolsDeniedInLanes`, and the same host record feeds [`MODEL SUBSTITUTED`](#model-substituted). A halted run's [resume card](#reading-a-ship-halted-run) lists every lane that recorded a session, with `claude --resume <id> --fork-session`, and says the transcript may be gone after the host's retention period or because the session was deleted. To see what the host said about every lane:
+The receipt counts all three, as `lanesStoppedByHost`, `schemaResultsMissing` (recovered or not) and `toolsDeniedInLanes`, and the same host record feeds [`MODEL SUBSTITUTED`](#model-substituted). A halted run's [resume card](#reading-a-ship-halted-run) lists every lane that recorded a session, with `claude --resume <id> --fork-session`, and says the transcript may be gone after the host's retention period or because the session was deleted. To see what the host said about every lane:
 
 ```bash
 interlock run-log query --run <runId> --type agent-result
 ```
+
+
+### `LANE RETURNED NO RESULT`
+
+```
+LANE RETURNED NO RESULT: <label> — <ids> unknown: the agent reported nothing, so whatever it changed is in the tree unverified; <first id> carries the lane's one failure, the rest are not counted, and all stay unchecked in tasks.md
+```
+
+A lane of two or more tasks whose agent returned no result at all: it crashed, timed out, or lost its result to the host (see `SCHEMA RESULT MISSING (claude)` above). Nobody can say which of its tasks it did, so they are named unknown. Before this banner the same lane read `LANE STOPPED EARLY: … not attempted after an earlier task in the same lane failed`, which was untrue when the agent had done every task. The accounting is unchanged: the first task is charged as the lane's one failure, so a run with one lost agent does not spend its whole failure budget, and no task is ticked. Check the working tree before you re-run: the agent's edits may be there, done and unreported. `LANE STOPPED EARLY` keeps its meaning, a task the lane's own result reported as not attempted.
 
 ### `PERMISSION PROMPTS NOT SUPPRESSED (claude)`
 

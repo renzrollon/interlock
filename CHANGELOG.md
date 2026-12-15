@@ -5,6 +5,15 @@ All notable changes to this project are documented here.
 The format follows Keep a Changelog 1.1.0, and
 this project adheres to Semantic Versioning 2.0.0.
 
+## [Unreleased]
+
+### Fixed
+
+- `interlock-run --host claude` lanes and verify steps now return a structured result. `agents/worker.md` and `agents/ping.md` list the host's `StructuredOutput` tool on their `tools:` line. Without it, an agent with a tools allowlist run under `--json-schema` reported success with no `structured_output` (anthropics/claude-code#82258, closed upstream as not planned), so a run that had done all its work halted unverified and committed nothing. A probe on Claude Code 2.1.347 returned `structured_output` with the tool listed and none without it. The Workflow host's `agent()` allowlists are unchanged.
+- When a `claude -p` success still carries no `structured_output`, the adapter checks the envelope's result text against the spawn's schema (`lib/schema-check.mjs`, the subset of JSON Schema Interlock's result schemas use) and uses a match as the result. When the text holds more than one matching object, the last one in the text is used, so a draft or an example never wins over the final answer, and a schema keyword the checker does not enforce refuses recovery wherever it sits in the schema. A new banner, `SCHEMA RESULT RECOVERED (claude)`, says so, the lane's `agent-result` event gains `resultRecovered`, and the receipt still counts the lane in `schemaResultsMissing`. Prose, or an object the schema refuses, is no result, as before, and `SCHEMA RESULT MISSING (claude)` now ends with why the text was not recovered. A schema spawn on `--host claude` also lists `StructuredOutput` in `--allowedTools`, so a permission mode other than bypass cannot deny it.
+- A lane of several tasks whose agent returned no result is reported as `LANE RETURNED NO RESULT`, with its tasks named unknown, instead of `LANE STOPPED EARLY: … not attempted after an earlier task in the same lane failed`. The failure accounting is unchanged.
+- `scripts/host-probe.mjs` (development only) gains `--agent` and `--json-schema` for headless probes.
+
 ## [1.25.0] - 2026-12-14
 
 ### Added
