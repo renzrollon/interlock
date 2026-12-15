@@ -8,7 +8,7 @@ Stops every `/interlock:ship` worker from inheriting Claude Code's full tool cat
 
 ### Requirement: Every workflow spawn names a plugin agent and a tools allowlist
 
-Every `agent()` call in `workflows/ship.js` MUST pass both `type` and `tools`. `type` MUST be `interlock:ping` or `interlock:worker`. `tools` MUST be a non-empty allowlist that MUST NOT contain `Skill`, `Agent`, or any `mcp__*` name. Omitting `tools` is forbidden: that is how the parent catalog is inherited. The plugin MUST ship `agents/ping.md` and `agents/worker.md` whose frontmatter `tools` match those allowlists and whose `disallowedTools` includes `Skill`, `Agent`, and `mcp__*`.
+Every `agent()` call in `workflows/ship.js` MUST pass both `type` and `tools`. `type` MUST be `interlock:ping` or `interlock:worker`. `tools` MUST be a non-empty allowlist that MUST NOT contain `Skill`, `Agent`, or any `mcp__*` name. Omitting `tools` is forbidden: that is how the parent catalog is inherited. The plugin MUST ship `agents/ping.md` and `agents/worker.md` whose `tools` are those allowlists plus `StructuredOutput` and whose `disallowedTools` includes `Skill`, `Agent`, and `mcp__*`.
 
 #### Scenario: Happy path — ping and worker are distinct slim prefixes
 
@@ -29,7 +29,8 @@ Every `agent()` call in `workflows/ship.js` MUST pass both `type` and `tools`. `
 
 - **GIVEN** `agents/ping.md` and `agents/worker.md` in the plugin root
 - **WHEN** `npm test` runs
-- **THEN** each file's frontmatter `tools` matches the corresponding ship.js allowlist
+- **THEN** each file's frontmatter `tools` is the corresponding ship.js allowlist followed by `StructuredOutput`, the host's result tool that a `claude -p --agent` spawn under `--json-schema` gets only when its agent lists it (anthropics/claude-code#82258)
+- **AND** `spawnPrefix` does not add `StructuredOutput` to the allowlists it returns, so the `agent()` calls are unchanged
 - **AND** `disallowedTools` on both files includes `mcp__*`
 - **AND** neither file lists Skill or Agent under `tools`
 

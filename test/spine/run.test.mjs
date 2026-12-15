@@ -6232,6 +6232,32 @@ test('a recovered schema result raises its own banner, ticks the lane, and is st
   }
 })
 
+test('a schema result that was not recovered says why in its banner', () => {
+  const { root, change } = repo('add-thing', { tasks: FOUR_TASKS })
+  try {
+    const batch = startWithHost(root, change, 'claude', RUNNER_CAPS, [], FOUR_LANES)
+    const records = batch.lanes.map(lane =>
+      hostRecord(
+        lane[0].id,
+        lane[0].id === '1.1'
+          ? { resultMissing: true, resultRecovered: false, resultRecoveryReason: 'the result text held no JSON object' }
+          : {}
+      )
+    )
+    const results = batch.lanes.map(lane => (lane[0].id === '1.1' ? null : laneResult(lane)))
+    step0(root, batch.then.argv, { results, hostRecords: records })
+    assert.ok(
+      manifestOf(root).banners.includes(
+        'SCHEMA RESULT MISSING (claude): 1.1 — success without structured_output ' +
+          '(anthropics/claude-code#82258); not recovered: the result text held no JSON object'
+      ),
+      JSON.stringify(manifestOf(root).banners)
+    )
+  } finally {
+    cleanup(root)
+  }
+})
+
 test('a runner batch with no host records raises nothing and its receipt counts stay absent', () => {
   const { root, change } = repo('add-thing', { tasks: FOUR_TASKS })
   try {

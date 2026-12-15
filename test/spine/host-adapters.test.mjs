@@ -131,9 +131,19 @@ test('the claude adapter sends the verified argv', () => {
       '--permission-mode',
       'bypassPermissions',
       '--allowedTools',
-      'Read,Write'
+      'Read,Write,StructuredOutput'
     ]
   )
+})
+
+test('the claude adapter allows StructuredOutput on a schema spawn only, and never twice', () => {
+  const allowed = req => {
+    const args = claudeArgs(req, { model: null, permissionMode: 'dontAsk', plugin: '/plugin' })
+    return args[args.indexOf('--allowedTools') + 1]
+  }
+  assert.equal(allowed(request()), 'Read,Write,StructuredOutput')
+  assert.equal(allowed(request({ schema: undefined })), 'Read,Write')
+  assert.equal(allowed(request({ tools: ['Read', 'StructuredOutput'] })), 'Read,StructuredOutput')
 })
 
 test('the claude adapter passes no --agent when the plugin is not resolvable', () => {
@@ -428,7 +438,8 @@ const HOST_RECORD_KEYS = [
   'exitCode',
   'timedOut',
   'resultMissing',
-  'resultRecovered'
+  'resultRecovered',
+  'resultRecoveryReason'
 ]
 
 test('readClaudeEnvelope: the captured success envelope yields every host field, and the result and usage as before', () => {
@@ -458,7 +469,8 @@ test('readClaudeEnvelope: the captured success envelope yields every host field,
     exitCode: 0,
     timedOut: false,
     resultMissing: false,
-    resultRecovered: false
+    resultRecovered: false,
+    resultRecoveryReason: null
   })
   assert.deepEqual(Object.keys(read.host), HOST_RECORD_KEYS)
 })
@@ -497,7 +509,8 @@ test('readClaudeEnvelope: an error envelope on a non-zero exit carries its subty
     exitCode: 1,
     timedOut: false,
     resultMissing: false,
-    resultRecovered: false
+    resultRecovered: false,
+    resultRecoveryReason: null
   })
 })
 
@@ -517,7 +530,8 @@ test('readClaudeEnvelope: a field the envelope omits is absent, never zero, fals
     exitCode: 0,
     timedOut: false,
     resultMissing: false,
-    resultRecovered: false
+    resultRecovered: false,
+    resultRecoveryReason: null
   })
   // An omitted per-model breakdown is session models unknown, not "none ran".
   const noBreakdown = JSON.parse(envelopeText('success.json'))
@@ -1703,14 +1717,17 @@ test('readClaudeEnvelope: a success whose result text matches the spawn schema i
   assert.equal(read.host.resultRecovered, true)
 
   // No schema passed: nothing to check against, so no recovery.
+  assert.equal(read.host.resultRecoveryReason, null)
   const bare = readClaudeEnvelope(text, { exitCode: 0 })
   assert.equal(bare.result, null)
   assert.equal(bare.host.resultRecovered, false)
+  assert.equal(bare.host.resultRecoveryReason, null, 'recovery was never tried')
 
   // A schema the text does not match: no result, never a guess.
   const other = readClaudeEnvelope(text, { exitCode: 0, schema: { type: 'object', required: ['results'] } })
   assert.equal(other.result, null)
   assert.equal(other.host.resultRecovered, false)
+  assert.equal(other.host.resultRecoveryReason, 'the result text did not match the schema: $: missing results')
 
   // A stopped lane is not a lost result: its text is never read as one.
   const stopped = readClaudeEnvelope(text, { exitCode: 1, schema })
@@ -1720,7 +1737,9 @@ test('readClaudeEnvelope: a success whose result text matches the spawn schema i
   // Prose, as the verify agent answered in the three-way eval, recovers nothing.
   const prose = JSON.parse(text)
   prose.result = 'Step 1, kind `unit`: exit code 0. Counts: 48 tests, 48 pass.'
-  assert.equal(readClaudeEnvelope(JSON.stringify(prose), { exitCode: 0, schema }).result, null)
+  const proseRead = readClaudeEnvelope(JSON.stringify(prose), { exitCode: 0, schema })
+  assert.equal(proseRead.result, null)
+  assert.equal(proseRead.host.resultRecoveryReason, 'the result text held no JSON object')
 })
 
 // --- anthropics/claude-code#82258, end to end -----------------------------------
