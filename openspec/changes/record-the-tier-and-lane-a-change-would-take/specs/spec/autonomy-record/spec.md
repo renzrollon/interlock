@@ -4,7 +4,7 @@
 
 ### Requirement: The spec skill SHALL record the change tier of the change it wrote
 
-When a change reads `ready`, and no dependency or journey stop has ended its validate step, the spec skill SHALL run `interlock intake record --point spec --change <name>` as a command of its own, one time, before it acts on the change's width. It SHALL print nothing from the line but a failure: `INTAKE NOT RECORDED:` with the first line of a non-zero exit, or `INTAKE: not recorded by this CLI` when the CLI answers `Unknown command`. Neither SHALL stop the run or change what the skill does next.
+When a change reads `ready`, and no dependency or journey stop has ended its validate step, the spec skill SHALL run `interlock intake record --point spec --change <name>` as its own command, one time, before it acts on the change's width. It SHALL print only the not-ignored notice or a failure: `INTAKE NOT RECORDED:` with the first line of a non-zero exit, or `INTAKE: not recorded by this CLI` when the CLI answers `Unknown command`. Neither SHALL stop the run or change what the skill does next.
 
 #### Scenario: Happy path — a change that validates
 

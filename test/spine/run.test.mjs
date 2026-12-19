@@ -13681,3 +13681,311 @@ test('spend ceiling — a run started without the flag emits its batches whateve
     cleanup(r.root)
   }
 })
+
+// --- record-the-tier-and-lane-a-change-would-take: the close's intake row (task 1.11) ---------
+//
+// The close appends one row with the point `close` to `<state home>/.claude/learning/intake.jsonl`
+// after its merge assessment (spec: intake/shadow-tier, "A ship close SHALL append its row one
+// time, and only when it assessed the merge"). A failed write is one warning, `intake not
+// recorded: <file>: <error>`; it changes no receipt, verdict or exit code.
+
+const INTAKE_FILE = join('.claude', 'learning', 'intake.jsonl')
+const intakeRowsOf = root => {
+  const path = join(root, INTAKE_FILE)
+  if (!existsSync(path)) return []
+  return readFileSync(path, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map(line => JSON.parse(line))
+}
+const closeRowsOf = root => intakeRowsOf(root).filter(r => r.point === 'close')
+
+/** Drive a run started with `flags` through an adjudicated review to the commit step. */
+function reviewedToCommit(root, change, flags) {
+  const review = toTail(root, change, flags)
+  assert.equal(review.action, 'review')
+  writeLedgeredReview(root, { dismissed: 1 })
+  let step = finishReview(root, review).step
+  assert.equal(step.action, 'verify-final')
+  step = run(root, [...step.then.argv]).step
+  if (step.action === 'handoff') step = run(root, [...step.then.argv], { results: [HANDOFF_OK] }).step
+  assert.equal(step.action, 'commit')
+  return step
+}
+
+test('close intake — a strict run that commits and assesses appends one close row with its run id, commit and depthRan strict', () => {
+  const { root, change } = shippedRepo()
+  try {
+    strictToCommit(root, change)
+    const sha = realCommit(root)
+    const closed = closeAt(root, sha).step
+    assert.match(closed.summary, HEADLINE)
+
+    const rows = closeRowsOf(root)
+    assert.equal(rows.length, 1, JSON.stringify(intakeRowsOf(root)))
+    const [row] = rows
+    assert.equal(row.schema, 'interlock.intake/1')
+    assert.equal(row.runId, manifestOf(root).runId)
+    assert.equal(row.commit, sha)
+    assert.equal(row.depthRan, 'strict')
+    assert.equal(row.head, null, 'head belongs to the settle point')
+    assert.equal(row.route, null, 'route belongs to the dispatch point')
+    assert.equal(row.change, change)
+    for (const signal of ['wide', 'long', 'devops', 'human']) assert.ok(signal in row.signals, signal)
+    assert.equal(row.inputs.basis, 'diff')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('close intake — a run started with --review alone records depthRan strict, not lean', () => {
+  const { root, change } = shippedRepo()
+  try {
+    reviewedToCommit(root, change, ['--review'])
+    const sha = realCommit(root)
+    closeAt(root, sha)
+    const rows = closeRowsOf(root)
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].depthRan, 'strict')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('close intake — a run with no review records depthRan null', () => {
+  const { root, change } = shippedRepo()
+  try {
+    leanToCommit(root, change)
+    const sha = realCommit(root)
+    closeAt(root, sha)
+    const rows = closeRowsOf(root)
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].depthRan, null)
+    assert.equal(rows[0].commit, sha)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('close intake — a completed run that made no commit appends one row with commit null and long not established', () => {
+  const { root, change } = shippedRepo()
+  try {
+    const closing = leanToCommit(root, change, ['--no-commit'])
+    assert.equal(closing.action, 'close')
+    const closed = run(root, ['run', 'close']).step
+    assert.match(closed.summary, HEADLINE)
+    const rows = closeRowsOf(root)
+    assert.equal(rows.length, 1, JSON.stringify(intakeRowsOf(root)))
+    assert.equal(rows[0].commit, null)
+    assert.equal(rows[0].runId, manifestOf(root).runId)
+    assert.equal(rows[0].signals.long, null, 'there is no diff to count')
+    assert.ok(rows[0].notEstablished.some(n => n.signal === 'long'), JSON.stringify(rows[0].notEstablished))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('close intake — a halted run appends no close row', () => {
+  const { root, change } = shippedRepo()
+  try {
+    leanToCommit(root, change)
+    run(root, ['run', 'close', '--halt', 'stopped for the test'], { expectExit: 1 })
+    assert.deepEqual(closeRowsOf(root), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('close intake — a run whose gatherMergeEvidence throws appends no close row and still says merge confidence was not assessed', async () => {
+  const { root, change } = shippedRepo()
+  try {
+    leanToCommit(root, change)
+    const sha = realCommit(root)
+    const { step } = await closeInProcess(
+      root,
+      {
+        gatherMergeEvidence: () => {
+          throw new Error('the gather exploded')
+        }
+      },
+      [{ ok: true, sha }]
+    )
+    assert.equal(step.exitCode, 0)
+    assert.ok(step.banners.some(b => /^MERGE CONFIDENCE NOT ASSESSED: /.test(b)), JSON.stringify(step.banners))
+    assert.deepEqual(closeRowsOf(root), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('close intake — run close a second time leaves one close row for the run', () => {
+  const { root, change } = shippedRepo()
+  try {
+    leanToCommit(root, change)
+    const sha = realCommit(root)
+    closeAt(root, sha)
+    assert.equal(closeRowsOf(root).length, 1)
+    const again = run(root, ['run', 'close'], { results: [{ ok: true, sha }] })
+    assert.equal(again.code, 0)
+    const rows = closeRowsOf(root)
+    assert.equal(rows.length, 1, 'the recorded close is returned and nothing is appended')
+    assert.equal(rows[0].runId, manifestOf(root).runId)
+  } finally {
+    cleanup(root)
+  }
+})
+
+// Pull request #58 review, M5: the row is appended after `closedAt` is stored, the mark a repeated
+// close is refused on. The close is stopped here in the window the review named, by an outcome
+// write that fails and a `warn` that throws on it: the trajectory events are written by then and
+// the manifest is not.
+test('close intake — a close that stopped before it was on record appends no row, and the close that follows appends the one row', async () => {
+  const { root, change } = shippedRepo()
+  try {
+    leanToCommit(root, change)
+    const sha = realCommit(root)
+    const outcomes = join(root, '.claude', 'learning', 'outcomes.jsonl')
+    mkdirSync(outcomes, { recursive: true })
+    const stopped = new Error('stopped for the test')
+    await assert.rejects(
+      runClose(
+        {
+          root,
+          warn: message => {
+            if (/^outcome not recorded/.test(message)) throw stopped
+          },
+          deps: {}
+        },
+        { results: [{ ok: true, sha }] }
+      ),
+      stopped
+    )
+    assert.equal(manifestOf(root).closedAt, undefined, 'the stopped close is not on record')
+    assert.deepEqual(closeRowsOf(root), [], 'a close that is not on record has written no row')
+
+    rmSync(outcomes, { recursive: true, force: true })
+    // The exit code is not read: the trajectory holds the stopped close's receipt, and what the
+    // close says about a second one is the run log's own rule, pinned where that rule is tested.
+    const closeAgain = () => {
+      file(root, '.claude/ship/results.json', [{ ok: true, sha }])
+      const r = spawnSync(process.execPath, [BIN, 'run', 'close', '--results', '.claude/ship/results.json', '--json'], { cwd: root, encoding: 'utf8' })
+      assert.equal(r.error, undefined, `spawn failed: ${r.error && r.error.message}`)
+      return JSON.parse(r.stdout)
+    }
+    assert.equal(closeAgain().action, 'complete')
+    assert.equal(typeof manifestOf(root).closedAt, 'string', 'the second close is on record')
+    const rows = closeRowsOf(root)
+    assert.equal(rows.length, 1, 'one close row for the run, not one a try')
+    assert.equal(rows[0].runId, manifestOf(root).runId)
+    assert.equal(rows[0].commit, sha)
+
+    closeAgain()
+    assert.equal(closeRowsOf(root).length, 1, 'a close already on record still appends nothing')
+  } finally {
+    cleanup(root)
+  }
+})
+
+// Pull request #58 review, M8: the close says the not-ignored line when it creates the record.
+test('close intake — a close that creates the record in a repository that does not ignore it says the not-ignored line one time and changes no exit code', () => {
+  const loud = repo('add-thing')
+  const quiet = shippedRepo()
+  try {
+    // The run state is ignored, as in every real repository; the learning directory is committed.
+    file(loud.root, '.gitignore', '.claude/ship/\n.claude/metrics/\n.claude/handoff/\n.claude/learning/outcomes.jsonl\n')
+    commitAll(loud.root, 'ignore run state, keep the learning directory')
+    leanToCommit(loud.root, loud.change)
+    const sha = realCommit(loud.root)
+    const closed = runCapturing(loud.root, ['run', 'close'], { results: [{ ok: true, sha }] })
+    const said = closed.stderr.split('\n').filter(line => line.includes('intake record not ignored by git'))
+    assert.equal(said.length, 1, closed.stderr)
+    for (const token of ['intake.jsonl', '.gitignore']) assert.ok(said[0].includes(token), `the line lacks ${token}: ${said[0]}`)
+    assert.equal(closeRowsOf(loud.root).length, 1, 'the row is written all the same')
+
+    leanToCommit(quiet.root, quiet.change)
+    const quietSha = realCommit(quiet.root)
+    const ignored = runCapturing(quiet.root, ['run', 'close'], { results: [{ ok: true, sha: quietSha }] })
+    assert.doesNotMatch(ignored.stderr, /intake record not ignored by git/)
+    assert.equal(closed.code, ignored.code)
+    assert.equal(closed.step.action, ignored.step.action)
+    assert.equal(closed.step.exitCode, ignored.step.exitCode)
+  } finally {
+    cleanup(loud.root)
+    cleanup(quiet.root)
+  }
+})
+
+test('close intake — a state home that refuses the write gives one warning and changes no receipt, verdict or exit code', () => {
+  const ok = shippedRepo()
+  const refused = shippedRepo()
+  try {
+    leanToCommit(ok.root, ok.change)
+    const okSha = realCommit(ok.root)
+    const writable = runCapturing(ok.root, ['run', 'close'], { results: [{ ok: true, sha: okSha }] })
+
+    leanToCommit(refused.root, refused.change)
+    const sha = realCommit(refused.root)
+    // A directory where the record goes: the append throws whatever the uid.
+    mkdirSync(join(refused.root, INTAKE_FILE), { recursive: true })
+    const denied = runCapturing(refused.root, ['run', 'close'], { results: [{ ok: true, sha }] })
+
+    const warnings = denied.stderr.split('\n').filter(line => line.includes('intake not recorded'))
+    assert.equal(warnings.length, 1, denied.stderr)
+    assert.ok(warnings[0].includes('intake.jsonl'), 'the warning names the file')
+    assert.doesNotMatch(writable.stderr, /intake not recorded/)
+
+    assert.equal(denied.code, writable.code)
+    assert.equal(denied.step.action, writable.step.action)
+    assert.equal(denied.step.exitCode, writable.step.exitCode)
+    assert.equal(denied.step.summary.match(HEADLINE)[0], writable.step.summary.match(HEADLINE)[0], 'the verdict is the same')
+    assert.deepEqual(
+      (denied.step.banners || []).filter(b => !/intake/i.test(b)).length,
+      (writable.step.banners || []).filter(b => !/intake/i.test(b)).length,
+      'no banner is added'
+    )
+    const receiptOf = root => {
+      const id = manifestOf(root).runId
+      const events = readFileSync(join(runs(root), `${id}.jsonl`), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
+      const { runId: _a, ts: _b, ...receipt } = events.find(e => e.type === 'run-receipt')
+      return JSON.stringify(receipt, (k, v) => (typeof v === 'string' ? v.replaceAll(refused.root, '<root>').replaceAll(ok.root, '<root>') : v))
+    }
+    const strip = text => text.replace(/[0-9a-f]{7,40}/g, '<sha>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<ts>')
+    assert.equal(strip(receiptOf(refused.root)), strip(receiptOf(ok.root)), 'the receipt is the same')
+  } finally {
+    cleanup(ok.root)
+    cleanup(refused.root)
+  }
+})
+
+test('close intake — the steps the run program emits are the same with and without an intake record in the state home', () => {
+  const seeded = repo()
+  const bare = repo()
+  try {
+    mkdirSync(join(seeded.root, '.claude', 'learning'), { recursive: true })
+    const row = {
+      schema: 'interlock.intake/1', ts: '2026-01-01T00:00:00.000Z', point: 'spec', change: seeded.change, route: null,
+      runId: null, commit: null, head: null, depthRan: null, tier: 3, lane: 'person', depth: 'strict',
+      signals: { wide: true, long: true, devops: true, human: true }, inputs: { basis: 'planned' }, notEstablished: []
+    }
+    writeFileSync(join(seeded.root, INTAKE_FILE), JSON.stringify(row) + '\n')
+
+    const stepsOf = ({ root, change }) => {
+      const out = []
+      const started = run(root, ['run', 'start', '--change', change]).step
+      out.push(started)
+      file(root, '.claude/ship/classified.json', CLASSIFIED)
+      const batch = run(root, [...started.then.argv]).step
+      out.push(batch)
+      const runId = manifestOf(root).runId
+      return JSON.stringify(out)
+        .replaceAll(root, '<root>')
+        .replaceAll(runId, '<run>')
+        .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<ts>')
+        .replace(/[0-9a-f]{40}/g, '<sha>')
+    }
+    assert.equal(stepsOf(seeded), stepsOf(bare))
+  } finally {
+    cleanup(seeded.root)
+    cleanup(bare.root)
+  }
+})

@@ -1,7 +1,7 @@
 # report/indicators Specification
 
 ## Purpose
-Defines which indicators `interlock report` computes over the three corpora Interlock writes, how each one is derived, and which one is declared uncomputable rather than approximated — so the meaning of a printed figure cannot be re-argued on each reading.
+Defines which indicators `interlock report` computes over the corpora Interlock writes, how each one is derived, and which one is declared uncomputable rather than approximated — so the meaning of a printed figure cannot be re-argued on each reading.
 
 ## Requirements
 

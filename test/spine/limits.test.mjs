@@ -956,6 +956,17 @@ test('report history caps — REPORT_CAPS holds the five keys, each a positive i
   }
 })
 
+// The intake read bound (pull request #58 review, M3; design D35 of
+// record-the-tier-and-lane-a-change-would-take). A REPORT_CAPS key like the five above.
+test('report intake cap — REPORT_CAPS.maxIntakeBytesRead is a positive integer, printed by interlock limits and carried under report in its JSON', () => {
+  assert.ok(Number.isInteger(REPORT_CAPS.maxIntakeBytesRead) && REPORT_CAPS.maxIntakeBytesRead > 0)
+  assert.equal(REPORT_CAPS.maxIntakeBytesRead, 8388608)
+  assert.match(formatLimits(), new RegExp(`^\\s+report intake bytes read \\(max\\)\\s+${REPORT_CAPS.maxIntakeBytesRead}\\s*$`, 'm'))
+  const run = spawnSync(process.execPath, [join(ROOT, 'cli', 'interlock'), 'limits', '--json'], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(run.status, 0, `interlock limits --json exited ${run.status}: ${run.stderr}`)
+  assert.equal(JSON.parse(run.stdout).report.maxIntakeBytesRead, REPORT_CAPS.maxIntakeBytesRead)
+})
+
 test('report history caps — interlock limits prints a row for each, carrying the value read from REPORT_CAPS', () => {
   const text = formatLimits()
   const rows = [
@@ -1368,4 +1379,47 @@ test('red proof bound: maxRedProofFiles is a positive integer, printed, and read
   assert.match(formatLimits(), /red[- ]proof/i)
   const source = readFileSync(join(ROOT, 'lib', 'run-red-proof.mjs'), 'utf8')
   assert.ok(source.includes('maxRedProofFiles'), 'lib/run-red-proof.mjs reads the bound by name')
+})
+
+// --- the change tier table (spec: intake/shadow-tier, "one published table") -------------------
+
+test('change tier table — CHANGE_TIER is frozen, rows included, and holds exactly tiers 1, 2 and 3', () => {
+  const table = limitsModule.CHANGE_TIER
+  assert.ok(table, 'lib/limits.mjs exports CHANGE_TIER')
+  assert.ok(Object.isFrozen(table), 'the table is frozen')
+  assert.deepEqual(Object.keys(table).sort(), ['1', '2', '3'])
+  for (const tier of ['1', '2', '3']) assert.ok(Object.isFrozen(table[tier]), `row ${tier} is frozen`)
+  assert.deepEqual({ lane: table[1].lane, depth: table[1].depth }, { lane: 'lean', depth: 'lean' })
+  assert.deepEqual({ lane: table[2].lane, depth: table[2].depth }, { lane: 'strict', depth: 'strict' })
+  assert.deepEqual({ lane: table[3].lane, depth: table[3].depth }, { lane: 'person', depth: 'strict' })
+})
+
+test('change tier table — every depth is a REVIEW_DEPTH key other than default', () => {
+  const table = limitsModule.CHANGE_TIER
+  assert.ok(table, 'lib/limits.mjs exports CHANGE_TIER')
+  for (const row of Object.values(table)) {
+    assert.ok(row.depth in REVIEW_DEPTH, `${row.depth} is a REVIEW_DEPTH key`)
+    assert.notEqual(row.depth, 'default')
+  }
+})
+
+test('change tier table — interlock limits prints one row per tier and --json holds changeTier', () => {
+  const text = spawnSync(process.execPath, [join(ROOT, 'cli', 'interlock'), 'limits'], { encoding: 'utf8' })
+  assert.equal(text.status, 0, text.stderr)
+  const rows = text.stdout.split('\n').filter(line => /change tier/i.test(line))
+  assert.equal(rows.length, 3, `one row per tier; got ${JSON.stringify(rows)}`)
+  const expected = { 1: ['lean', 'lean'], 2: ['strict', 'strict'], 3: ['person', 'strict'] }
+  for (const [tier, [lane, depth]] of Object.entries(expected)) {
+    const row = rows.find(line => new RegExp(`\\b${tier}\\b`).test(line))
+    assert.ok(row, `a row for tier ${tier}`)
+    assert.ok(row.includes(lane) && row.includes(depth), `tier ${tier} row names ${lane} and ${depth}: ${row}`)
+  }
+
+  const json = spawnSync(process.execPath, [join(ROOT, 'cli', 'interlock'), 'limits', '--json'], { encoding: 'utf8' })
+  assert.equal(json.status, 0, json.stderr)
+  const payload = JSON.parse(json.stdout)
+  assert.ok(payload.changeTier, '--json holds changeTier')
+  assert.deepEqual(Object.keys(payload.changeTier).sort(), ['1', '2', '3'])
+  assert.equal(payload.changeTier['3'].lane, 'person')
+  assert.equal(payload.changeTier['3'].depth, 'strict')
 })

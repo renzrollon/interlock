@@ -51,7 +51,7 @@ These stay true and are not moved:
 
 ## 1. Failing tests first
 
-- [ ] 1.1 Write `test/spine/change-tier.test.mjs`, every test named `change tier —`, for `lib/change-tier.mjs`, which does not exist yet; 2.1 turns it green.
+- [x] 1.1 Write `test/spine/change-tier.test.mjs`, every test named `change tier —`, for `lib/change-tier.mjs`, which does not exist yet; 2.1 turns it green.
   - `readChangeTier` over plain fact objects: all four not raised gives tier 1, lane `lean`, depth `lean`, and an empty `notEstablished`.
   - `long` raised with `human` false gives tier 2; `human` raised with `wide` unknown gives tier 3.
   - `wide` raised with `human` unknown gives tier null, lane null, depth null, and `notEstablished` names `human` with its reason.
@@ -62,13 +62,13 @@ These stay true and are not moved:
   - The module imports `./limits.mjs` and nothing else.
   - **Verify (red):** `node --test --test-name-pattern "change tier —" test/spine/change-tier.test.mjs` fails.
 
-- [ ] 1.2 Extend `test/spine/limits.test.mjs`, tests named `change tier table —`; 2.1 turns it green.
+- [x] 1.2 Extend `test/spine/limits.test.mjs`, tests named `change tier table —`; 2.1 turns it green.
   - `CHANGE_TIER` is frozen, rows included, and holds exactly the tiers 1, 2 and 3 with the lanes and depths of design section 3.
   - Every depth is a key of `REVIEW_DEPTH` other than `default`.
   - `node cli/interlock limits` prints one row per tier; `--json` holds `changeTier`.
   - **Verify (red):** `node --test --test-name-pattern "change tier table —" test/spine/limits.test.mjs` fails.
 
-- [ ] 1.3 Write `test/spine/intake-record.test.mjs`, every test named `intake record —`, for `lib/intake-record.mjs`; 2.2 turns it green.
+- [x] 1.3 Write `test/spine/intake-record.test.mjs`, every test named `intake record —`, for `lib/intake-record.mjs`; 2.2 turns it green.
   - `buildIntakeRow` returns exactly the fields of design section 5; `runId` and `commit` are null off the close point, `head` null off the settle point, `route` null off the dispatch point.
   - `appendIntake` creates `.claude/learning/intake.jsonl`, appends one line per call and leaves earlier lines byte-identical.
   - A directory that cannot be written returns `written: false` with a `reason` that names the file; nothing is thrown.
@@ -76,7 +76,7 @@ These stay true and are not moved:
   - `INTAKE_ROUTES` equals the directory names under `skills/` plus `none`.
   - **Verify (red):** `node --test --test-name-pattern "intake record —" test/spine/intake-record.test.mjs` fails.
 
-- [ ] 1.4 Write `test/spine/intake-facts.test.mjs`, every test named `intake facts —`, for `lib/intake-facts.mjs`; 2.3 turns it green.
+- [x] 1.4 Write `test/spine/intake-facts.test.mjs`, every test named `intake facts —`, for `lib/intake-facts.mjs`; 2.3 turns it green.
   - `factsFromChange` over a scratch change: `width` matches `interlock validate --json`; the paths are those `tasks.md` names, one time each; basis is `planned`; source lines are null.
   - A `tasks.md` that names a test file and a doc file counts neither as a source file.
   - A `tasks.md` that names `.github/workflows/ci.yml` gives one devops path; with a `REVIEW.md` that lists `.github/workflows/` under Always Human Review it gives one human path.
@@ -88,7 +88,7 @@ These stay true and are not moved:
   - A merge input whose Counts as Source section has a problem gives null source counts with that reason, while `diff.shape` over the same input keeps its fallback to the totals.
   - **Verify (red):** `node --test --test-name-pattern "intake facts —" test/spine/intake-facts.test.mjs` fails.
 
-- [ ] 1.5 Extend `test/spine/report-landing.test.mjs`, tests named `report reverts —`; 2.4 turns it green.
+- [x] 1.5 Extend `test/spine/report-landing.test.mjs`, tests named `report reverts —`; 2.4 turns it green.
   - A `revert: …` commit inside the window on a file the run added counts the run in `laterReverts` and in `laterFixes`.
   - A `Revert "…"` commit on a file the run did not add does not count.
   - A commit whose body holds `This reverts commit <landing id>` counts a run that added no file; the later-fix figure still reads that run as not observed.
@@ -102,12 +102,12 @@ These stay true and are not moved:
   - The unprinted per-run list holds `runId`, `state`, `laterFixes`, `reverts`, `windowClosed` for every placed run; the printed `perRun` entries have the fields they have today.
   - **Verify (red):** `node --test --test-name-pattern "report reverts —" test/spine/report-landing.test.mjs` fails.
 
-- [ ] 1.6 Extend `test/spine/merge-confidence.test.mjs`, tests named `shared size reading —`; 2.3 turns it green.
+- [x] 1.6 Extend `test/spine/merge-confidence.test.mjs`, tests named `shared size reading —`; 2.3 turns it green.
   - The exported source-count helper and the exported always-human helper, read through a namespace import, return for each existing diff-shape and human-paths fixture the counts and paths the signals' evidence states.
   - *(guard)* Every existing fixture's `diff.shape` and `policy.humanPaths` result is what it is today.
   - **Verify (red):** `node --test --test-name-pattern "shared size reading —" test/spine/merge-confidence.test.mjs` fails on the helper tests.
 
-- [ ] 1.7 Write `test/spine/intake-cli.test.mjs`, every test named `intake verb —`, and add `intake` to the help index assertion in `test/spine/cli.test.mjs`; 3.1 turns both green.
+- [x] 1.7 Write `test/spine/intake-cli.test.mjs`, every test named `intake verb —`, and add `intake` to the help index assertion in `test/spine/cli.test.mjs`; 3.1 turns both green.
   - `node cli/interlock intake <change> --json` over a scratch repository prints one object with `tier`, `lane`, `depth`, `signals`, `inputs`, `notEstablished`, exits 0 and creates no file under the state home.
   - That planned reading has a tier: for a narrow change that names two source files, `tier` is 1, `lane` is `lean` and `notEstablished` is empty, with a committed `REVIEW.md` and with none.
   - With `--base` in a scratch repository, `inputs.basis` is `diff`.
@@ -121,7 +121,7 @@ These stay true and are not moved:
   - A state home that cannot be written prints a line beginning `INTAKE NOT RECORDED:` and exits 0.
   - **Verify (red):** `node --test --test-name-pattern "intake verb —" test/spine/intake-cli.test.mjs` fails.
 
-- [ ] 1.8 Extend `test/spine/settle-record.test.mjs`, tests named `settle intake —`; 3.5 turns it green.
+- [x] 1.8 Extend `test/spine/settle-record.test.mjs`, tests named `settle intake —`; 3.5 turns it green.
   - `recordSettlePass` given a gathered input and a root appends one intake row with the point `settle`, the head, and `depthRan` from `dimensions.depth` of the review record. The fixture has the shape `interlock review --out` writes: `dimensions.depth` is `strict`, there is no top-level `depth`, and `head` is the scratch repository's head, because a record for another commit is refused.
   - A review record with no `dimensions.depth`, one that holds only a top-level `depth` included, gives `depthRan` null and the row is still written.
   - A pass that is refused (another change named, or none resolved) writes no intake row.
@@ -130,7 +130,7 @@ These stay true and are not moved:
   - A failed intake write leaves the settle-pass record written and calls `warn` one time.
   - **Verify (red):** `node --test --test-name-pattern "settle intake —" test/spine/settle-record.test.mjs` fails.
 
-- [ ] 1.9 Extend `test/spine/report.test.mjs`, tests named `report intake —`; 3.2 turns it green.
+- [x] 1.9 Extend `test/spine/report.test.mjs`, tests named `report intake —`; 3.2 turns it green.
   - `coverage.intake` reports rows read, `unreadable`, `otherSchema`, `filteredOut`, `repeats` and `unmatched`, and `exists: false` with no file.
   - `indicators.intake`: rows by point; per point the rows at tier 1, 2, 3 and with no tier; `dispatch` rows by route; `agreement` two of three for three runs of three changes.
   - The agreement counts runs: one change with a spec row at tier 1 and two runs whose close rows read 1 and 2 gives one of two.
@@ -143,12 +143,12 @@ These stay true and are not moved:
   - The text report holds the tokens `later revert`, `intake`, `by tier at close`.
   - **Verify (red):** `node --test --test-name-pattern "report intake —" test/spine/report.test.mjs` fails.
 
-- [ ] 1.10 Extend `test/spine/report-html.test.mjs`, tests named `report intake html —`; 3.2 turns it green.
+- [x] 1.10 Extend `test/spine/report-html.test.mjs`, tests named `report intake html —`; 3.2 turns it green.
   - The document holds one row for each of the three figures, with the values the JSON holds.
   - No existing row's number changes.
   - **Verify (red):** `node --test --test-name-pattern "report intake html —" test/spine/report-html.test.mjs` fails.
 
-- [ ] 1.11 Extend `test/spine/run.test.mjs`, tests named `close intake —`; 3.3 turns it green.
+- [x] 1.11 Extend `test/spine/run.test.mjs`, tests named `close intake —`; 3.3 turns it green.
   - A run that commits and assesses appends one row with the point `close`, its run id, its commit, and `depthRan`: `strict` for a strict start, `strict` for a run started with `--review` alone, null for no review.
   - A completed run that made no commit appends one row with `commit` null and `long` not established.
   - A halted run, and a run whose `gatherMergeEvidence` throws, append no close row. The second still says `MERGE CONFIDENCE NOT ASSESSED`.
@@ -157,7 +157,7 @@ These stay true and are not moved:
   - The steps the run program emits are the same with and without an intake record in the state home.
   - **Verify (red):** `node --test --test-name-pattern "close intake —" test/spine/run.test.mjs` fails.
 
-- [ ] 1.12 Extend `test/skills.test.mjs`, tests named `intake skills —`; 3.4 turns it green.
+- [x] 1.12 Extend `test/skills.test.mjs`, tests named `intake skills —`; 3.4 turns it green.
   - `skills/dispatch/SKILL.md` fences `interlock intake record --point dispatch --route <skill>`, after the routing table and outside Step 0; holds the tokens `INTAKE NOT RECORDED:` and `INTAKE: not recorded by this CLI`.
   - `skills/spec/SKILL.md` fences `interlock intake record --point spec --change "<name>"` in section 4, after the **Journeys** paragraph and before the **Width** paragraph, alone in its fence, with the same two tokens.
   - Over every file under `skills/`, the fenced lines that begin `interlock intake` are those two record lines and no other, so no skill runs the reading verb.
@@ -167,10 +167,10 @@ These stay true and are not moved:
   - No importer of `readIntake` exists under `lib/` or `cli/` other than `lib/report.mjs` and `lib/intake-record.mjs`.
   - **Verify (red):** `node --test --test-name-pattern "intake skills —" test/skills.test.mjs` fails.
 
-- [ ] 1.13 *(guard)* Add the line `interlock intake record --point spec --change "<name>"` to `UNREAD_BY_NAME` in `test/spine/spec-meter.test.mjs`. The meter reads nothing from it.
+- [x] 1.13 *(guard)* Add the line `interlock intake record --point spec --change "<name>"` to `UNREAD_BY_NAME` in `test/spine/spec-meter.test.mjs`. The meter reads nothing from it.
   - **Verify:** `node --test test/spine/spec-meter.test.mjs` passes, before and after 3.4.
 
-- [ ] 1.14 Write `test/spine/intake-points.test.mjs`, every test named `intake points —`, for `lib/intake-points.mjs`; 2.5 turns it green.
+- [x] 1.14 Write `test/spine/intake-points.test.mjs`, every test named `intake points —`, for `lib/intake-points.mjs`; 2.5 turns it green.
   - Each of the four point functions appends one row with the fields of its point and returns the writer's result. A write that fails is returned and not thrown.
   - `recordClosePoint` gives `depthRan` `strict` when the manifest holds an adjudicated review and null when it does not, whatever its `strict` flag says.
   - `recordSettlePoint` reads `input.review.dimensions.depth`, and gives null for a value that is neither `lean` nor `strict`.
@@ -180,39 +180,54 @@ These stay true and are not moved:
 
 ## 2. The rule, the record, the facts and the revert count (make §1 green)
 
-- [ ] 2.1 Add `lib/change-tier.mjs` and the `CHANGE_TIER` table in `lib/limits.mjs`, with its `interlock limits` rows and its `changeTier` key in `--json` (design sections 2 and 3). The module imports `./limits.mjs` only.
+- [x] 2.1 Add `lib/change-tier.mjs` and the `CHANGE_TIER` table in `lib/limits.mjs`, with its `interlock limits` rows and its `changeTier` key in `--json` (design sections 2 and 3). The module imports `./limits.mjs` only.
   - **Verify:** `node --test test/spine/change-tier.test.mjs test/spine/limits.test.mjs` passes; `node cli/interlock limits` prints the three rows.
 
-- [ ] 2.2 Add `lib/intake-record.mjs`: the schema, the file name, the points, the routes, `buildIntakeRow`, `appendIntake`, `readIntake` (design section 5). The writer never throws and writes one line per call.
+- [x] 2.2 Add `lib/intake-record.mjs`: the schema, the file name, the points, the routes, `buildIntakeRow`, `appendIntake`, `readIntake` (design section 5). The writer never throws and writes one line per call.
   - **Verify:** `node --test test/spine/intake-record.test.mjs` passes.
 
-- [ ] 2.3 Add `lib/intake-facts.mjs` (`factsFromChange`, `factsFromMergeInput`); export `readPolicyAt` from `lib/merge-evidence.mjs` over the reader the gather already uses, which the planned reading calls at `HEAD`; and move the source-class count and the always-human prefix test of `lib/merge-confidence.mjs` into two exported helpers that the two signals and the facts both call (design section 4). The signals' bands, evidence and wording do not change, and neither does what the gather returns.
+- [x] 2.3 Add `lib/intake-facts.mjs` (`factsFromChange`, `factsFromMergeInput`); export `readPolicyAt` from `lib/merge-evidence.mjs` over the reader the gather already uses, which the planned reading calls at `HEAD`; and move the source-class count and the always-human prefix test of `lib/merge-confidence.mjs` into two exported helpers that the two signals and the facts both call (design section 4). The signals' bands, evidence and wording do not change, and neither does what the gather returns.
   - **Verify:** `node --test test/spine/intake-facts.test.mjs test/spine/merge-confidence.test.mjs test/spine/merge-evidence.test.mjs` passes.
 
-- [ ] 2.4 Count reverts in `lib/report-landing.mjs`: the two rules, the `laterReverts` block and the unprinted per-run list (design section 8). No git call is added.
+- [x] 2.4 Count reverts in `lib/report-landing.mjs`: the two rules, the `laterReverts` block and the unprinted per-run list (design section 8). No git call is added.
   - **Verify:** `node --test test/spine/report-landing.test.mjs` passes.
 
-- [ ] 2.5 Add `lib/intake-points.mjs`, one function for each of the four points: facts, then tier, then row, then append (design section 7). It returns the writer's result and never throws. Depends on 2.1, 2.2 and 2.3.
+- [x] 2.5 Add `lib/intake-points.mjs`, one function for each of the four points: facts, then tier, then row, then append (design section 7). It returns the writer's result and never throws. Depends on 2.1, 2.2 and 2.3.
   - **Verify:** `node --test test/spine/intake-points.test.mjs` passes.
 
 ## 3. The verb, the report, the close and the skills
 
-- [ ] 3.1 Add `lib/intake-cli.mjs` and wire the verb: the `intake` case, its usage lines, and the gathered input and the root added to the object `cli/interlock:3636` passes, which `lib/settle-record.mjs` ignores until 3.5; its leaves in `lib/cli-flags.mjs`; and two `INVENTORY` rows in `scripts/postinstall-smoke.mjs` after the `risk` rows (the reading over the scratch project's change, and `intake record --point dispatch --route none`, which writes under the scratch project's own state home) (design section 6). `--base` goes through `baseRefOf`. `cli/interlock` grows by at most 600 bytes; if the size pin fails, stop and report the figures.
+- [x] 3.1 Add `lib/intake-cli.mjs` and wire the verb: the `intake` case, its usage lines, and the gathered input and the root added to the object `cli/interlock:3636` passes, which `lib/settle-record.mjs` ignores until 3.5; its leaves in `lib/cli-flags.mjs`; and two `INVENTORY` rows in `scripts/postinstall-smoke.mjs` after the `risk` rows (the reading over the scratch project's change, and `intake record --point dispatch --route none`, which writes under the scratch project's own state home) (design section 6). `--base` goes through `baseRefOf`. `cli/interlock` grows by at most 600 bytes; if the size pin fails, stop and report the figures.
   - **Verify:** `node --test test/spine/intake-cli.test.mjs test/spine/cli.test.mjs test/spine/cli-inventory.test.mjs test/spine/postinstall-smoke.test.mjs test/spine/package.test.mjs` passes.
 
-- [ ] 3.2 Add the three figures to `lib/report.mjs` and `lib/report-html.mjs`: the `INTAKE` source, `coverage.intake`, `laterReverts`, `intake`, `tierOutcomes`, their text lines through one exported function, and their HTML rows (design section 9). Every new figure goes through `indicator()`.
+- [x] 3.2 Add the three figures to `lib/report.mjs` and `lib/report-html.mjs`: the `INTAKE` source, `coverage.intake`, `laterReverts`, `intake`, `tierOutcomes`, their text lines through one exported function, and their HTML rows (design section 9). Every new figure goes through `indicator()`.
   - **Verify:** `node --test test/spine/report.test.mjs test/spine/report-html.test.mjs` passes; `node cli/interlock report` exits 0 and prints the three figures.
 
-- [ ] 3.3 Call `recordClosePoint` from the close in `lib/run.mjs`, after the assessment, read its return value, and warn when it could not write (design section 7; compound note N2). One import and one call; the file grows by at most 250 bytes. If the size pin fails, stop and report the figures.
+- [x] 3.3 Call `recordClosePoint` from the close in `lib/run.mjs`, after the assessment, read its return value, and warn when it could not write (design section 7; compound note N2). One import and one call; the file grows by at most 250 bytes. If the size pin fails, stop and report the figures.
   - **Verify:** `node --test test/spine/run.test.mjs test/spine/package.test.mjs test/workflows.test.mjs` passes.
 
-- [ ] 3.4 Write the prose: the dispatch record section, the spec record line in section 4, the report skill's paragraph, the three figures in `docs/11-the-indicators.md`, and the `CHANGELOG.md` entry (design sections 7 and 9). In `openspec/specs/report/corpus-reading/spec.md`, edit the Purpose paragraph only, so it names the intake record as the fifth corpus the report may read: OpenSpec ignores a delta's Purpose for a capability that exists (design section 11). Depends on 3.1, whose `lib/cli-flags.mjs` leaves the inventory test reads.
+- [x] 3.4 Write the prose: the dispatch record section, the spec record line in section 4, the report skill's paragraph, the three figures in `docs/11-the-indicators.md`, and the `CHANGELOG.md` entry (design sections 7 and 9). In `openspec/specs/report/corpus-reading/spec.md`, edit the Purpose paragraph only, so it names the intake record as the fifth corpus the report may read: OpenSpec ignores a delta's Purpose for a capability that exists (design section 11). Depends on 3.1, whose `lib/cli-flags.mjs` leaves the inventory test reads.
   - **Verify:** `node --test test/skills.test.mjs test/spine/spec-meter.test.mjs test/spine/cli-inventory.test.mjs` passes; `git diff --stat -- openspec/specs` names that one file.
 
-- [ ] 3.5 Record the settle point: `recordSettlePass` in `lib/settle-record.mjs` calls `recordSettlePoint` for a pass it attributes, and warns one time when the row could not be written (design section 7). Depends on 3.1, which passes the gathered input and the root.
+- [x] 3.5 Record the settle point: `recordSettlePass` in `lib/settle-record.mjs` calls `recordSettlePoint` for a pass it attributes, and warns one time when the row could not be written (design section 7). Depends on 3.1, which passes the gathered input and the root.
   - **Verify:** `node --test test/spine/settle-record.test.mjs test/spine/intake-points.test.mjs` passes.
 
 ## 4. Final check
 
-- [ ] 4.1 Run the whole suite and the validators.
+- [x] 4.1 Run the whole suite and the validators.
   - **Verify:** `npm test` passes; `npm run validate` passes; `node cli/interlock limits` and `node cli/interlock report` exit 0; `openspec validate record-the-tier-and-lane-a-change-would-take --strict` and `node cli/interlock validate record-the-tier-and-lane-a-change-would-take --json` both pass.
+
+## 5. Review answers (PR #58, 2026-12-19)
+
+The code review is comment 7867534146 on pull request #58 (M1 to M8 and four open questions). Ledger rows D34 to D36.
+
+- [x] 5.1 Bound the report's read of the intake record (review M3, D35): `REPORT_CAPS.maxIntakeBytesRead` in `lib/limits.mjs` with its `interlock limits` row, `readIntake(home, { maxBytes })` in `lib/intake-record.mjs` reading the newest bytes, and `capped` and `bytesNotRead` in `coverage.intake` on the text, HTML and `--json` surfaces (`lib/report.mjs`, `lib/report-html.mjs`). The report skill and `docs/11-the-indicators.md` say how to read a capped record.
+  - **Verify:** `node --test test/spine/intake-record.test.mjs test/spine/limits.test.mjs` passes; `node --test --test-name-pattern "report intake" test/spine/report.test.mjs` passes.
+- [x] 5.2 Give the `git check-ignore` call of the first append the 10 second bound `lib/state-home.mjs` uses (review M4). A git that is stopped says nothing.
+  - **Verify:** `node --test --test-name-pattern "does not answer" test/spine/intake-record.test.mjs` passes.
+- [x] 5.3 Move the close's `recordClosePoint` call in `lib/run.mjs` after the manifest stores `closedAt` (review M5, D34). The file grows by 41 bytes and stays under the size pin.
+  - **Verify:** `node --test --test-name-pattern "close intake" test/spine/run.test.mjs` passes, and its test of a close that stopped before it was on record fails on the earlier order; `node --test test/spine/package.test.mjs` passes.
+- [x] 5.4 Add the tests the not-ignored line never had (review M8): the first append in a repository that does not ignore the record, a second append, an ignoring repository and a home in no repository (`test/spine/intake-record.test.mjs`); the line through `interlock intake record` (`test/spine/intake-cli.test.mjs`); the line at the ship close (`test/spine/run.test.mjs`); and `interlock settle tree-check` naming the record (`test/spine/settle-cli.test.mjs`).
+  - **Verify:** `node --test test/spine/intake-cli.test.mjs` passes; `node --test --test-name-pattern "tree-check" test/spine/settle-cli.test.mjs` passes.
+- [x] 5.5 Correct the prose (review M1, M2, M6, M7 and the open questions): the `interlock intake` and `interlock limits` rows of `docs/07-cli-and-configuration.md`, the description of `skills/report/SKILL.md`, the undo sentence of `design.md`, the Purpose of the living `openspec/specs/report/indicators/spec.md` (D36), the header of `lib/report.mjs` and the `.claude/learning` row of `lib/doctor.mjs`. Name `lib/intake-cli.mjs`, `lib/intake-facts.mjs`, `lib/intake-points.mjs` and `lib/intake-record.mjs` in a requirement of the `intake/shadow-tier` delta spec (the merge verdict's `spec.coverage`).
+  - **Verify:** `node --test --test-name-pattern "intake skills" test/skills.test.mjs` passes; `node --test test/spine/intake-points.test.mjs` passes; `openspec validate record-the-tier-and-lane-a-change-would-take --strict` passes.

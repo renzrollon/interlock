@@ -312,6 +312,9 @@ export const INVENTORY = [
   { bin: I, argv: ['domain-context', CHANGE, '--changed', 'src/a.mjs', '--base', 'HEAD~1', '--json'], codes: [0], keys: ['selected'] },
   { bin: I, argv: ['drift', '--changed', 'src/a.mjs', '--json'], codes: [0], keys: ['unarchived', 'stale', 'orphans'] },
   { bin: I, argv: ['ledger', CHANGE, '--json'], codes: [1], keys: ['missing', 'blocking'] },
+  // The shadow tier reading over the scratch change, and its dispatch record, which writes under the scratch project's own state home.
+  { bin: I, argv: ['intake', CHANGE, '--json'], codes: [0], keys: ['change', 'tier', 'lane', 'depth', 'signals', 'inputs', 'notEstablished'] },
+  { bin: I, argv: ['intake', 'record', '--point', 'dispatch', '--route', 'none', '--json'], codes: [0], keys: ['recorded', 'point', 'file', 'reason'] },
   { bin: I, argv: ['ready', CHANGE, '--findings', '{in}/empty.json', '--json'], codes: [0, 1], keys: ['ready'] },
 
   // The spec skill's commands.

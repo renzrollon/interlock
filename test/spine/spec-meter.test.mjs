@@ -797,7 +797,9 @@ const UNREAD_BY_NAME = [
   'interlock batch note <plan> <change> --defer "<reason>"',
   'interlock batch note <plan> --credit',
   // the base declaration batch.md fences for a `writing` item; the meter reads no field of it.
-  'interlock depends add "<name>" --on "<base>" --why "<one line>"'
+  'interlock depends add "<name>" --on "<base>" --why "<one line>"',
+  // record-the-tier-and-lane-a-change-would-take: the spec record line; the meter reads nothing from it.
+  'interlock intake record --point spec --change "<name>"'
 ]
 
 // PR #50 blast radius, B14: the unread list above is one list for four files, so a batch

@@ -31,6 +31,36 @@ The report SHALL read `.claude/learning/intake.jsonl` from the state home it rep
 - **THEN** the coverage block names the file and the error
 - **AND** the report exits 0 with the intake figure absent
 
+### Requirement: One report SHALL read a bounded part of the intake record, and SHALL say when rows were left out
+
+The report SHALL read at most the bytes the limits surface publishes for the intake record, taken from the end of the file, where the newest rows are. When the file is longer, the line the bound falls in SHALL be left out with the bytes before it and SHALL NOT be counted as unreadable. The coverage block SHALL then say that the read was capped and how many bytes were not read. A row that was not read SHALL be in no figure and in no other count.
+
+#### Scenario: Happy path — a record under the bound
+
+- **GIVEN** an intake record shorter than the published bound
+- **WHEN** the report is built
+- **THEN** every row is read and the coverage block reports no cap
+
+#### Scenario: Edge case — the bound falls inside a line
+
+- **GIVEN** an intake record of ten rows, and a bound that holds the three newest rows and part of the fourth
+- **WHEN** the record is read
+- **THEN** the three newest rows are read and no line is counted as unreadable
+- **AND** the bytes not read are the bytes of the seven older rows
+
+#### Scenario: Edge case — the bound falls on a line break
+
+- **GIVEN** a bound that holds exactly the three newest rows
+- **WHEN** the record is read
+- **THEN** the three rows are read and none is left out
+
+#### Scenario: Failure — a record over the published bound
+
+- **GIVEN** an intake record longer than the published bound
+- **WHEN** the report is built
+- **THEN** the coverage block says the read was capped and gives the bytes not read, in the text, in the HTML and in `--json`
+- **AND** the report exits 0
+
 ### Requirement: The window and change filters SHALL apply to intake rows before any count or join
 
 With `--since`, a row whose time is missing or before the instant SHALL be left out. With `--change`, a row that names another change, or no change, SHALL be left out. Both SHALL be applied before a row is counted or joined, so a row left out is in no figure and no denominator, and the coverage block SHALL count the rows left out by the filter apart from the rows it could not read.

@@ -139,7 +139,7 @@ The intake lane and the review depth of a tier SHALL be read from one table held
 
 ### Requirement: `interlock intake` SHALL print a reading and SHALL write nothing
 
-`interlock intake <change>` SHALL print the tier, the lane, the depth, the four signals, the figures behind them and the signals not established. With `--base <ref>` it SHALL read the diff from the merge base of that ref and the head; without it, the planned reading. With `--json` it SHALL print one object. It SHALL write no file. It SHALL exit 0 whatever the reading is, and SHALL exit non-zero only when the change does not resolve or when `--base` holds no ref that names a commit.
+`interlock intake <change>` SHALL print the tier, the lane, the depth, the four signals, the figures behind them and the signals not established. With `--base <ref>` it SHALL read the diff from the merge base of that ref and the head; without it, the planned reading. With `--json` it SHALL print one object. It SHALL write no file. It SHALL exit 0 whatever the reading is; a reading SHALL exit non-zero only when the change does not resolve or `--base` holds no ref that names a commit.
 
 #### Scenario: Happy path — a reading from the artifacts
 
@@ -176,6 +176,12 @@ The intake lane and the review depth of a tier SHALL be read from one table held
 - **WHEN** `interlock intake <change> --base <ref>` is run
 - **THEN** the command exits 1, names the ref on standard error and prints nothing on standard output, as every verb that reads a diff from a ref does
 
+#### Scenario: Failure — a flag the verb does not take
+
+- **WHEN** `interlock intake <change> --bogus` is run
+- **THEN** the flag is refused with exit 2, as every subcommand refuses an unknown flag
+- **AND** nothing is printed on standard output
+
 ### Requirement: A shadow record SHALL be one appended row, and a failed write SHALL NOT change an exit code
 
 Each recorded point SHALL append one JSON row with the schema `interlock.intake/1` to `.claude/learning/intake.jsonl` in the state home. A row SHALL hold the time, the point, the change or its absence, the tier, lane and depth or their absence, the four signals, the figures behind them, and the signals not established. A write that fails SHALL be said in one line that names the file, and SHALL NOT change the exit code of the command or the run that made it.
@@ -198,6 +204,56 @@ Each recorded point SHALL append one JSON row with the schema `interlock.intake/
 - **WHEN** `interlock intake record --point spec --change <name>` is run
 - **THEN** one line beginning `INTAKE NOT RECORDED:` names the file and the error
 - **AND** the command exits 0
+
+### Requirement: The row that creates the record SHALL say when git does not ignore the file
+
+When `interlock intake record` or the ship close creates `.claude/learning/intake.jsonl` and git does not ignore it, the command SHALL say one line on standard error that names the file and the `.gitignore` entry to add. The line SHALL NOT change the exit code, the standard output or the row. A later row SHALL NOT repeat it. A git that does not answer within ten seconds SHALL be stopped, and then no such line SHALL be said.
+
+#### Scenario: Happy path — an ignored record
+
+- **GIVEN** a repository whose `.gitignore` holds `.claude/learning/intake.jsonl`
+- **WHEN** a point creates the record
+- **THEN** the row is written and no such line is said
+
+#### Scenario: Edge case — a second row
+
+- **GIVEN** a repository that does not ignore the record, and a record that exists
+- **WHEN** a point is recorded
+- **THEN** the row is appended and no such line is said
+
+#### Scenario: Edge case — a state home outside any repository
+
+- **WHEN** a point creates the record in a state home that is in no git repository
+- **THEN** the row is written and no such line is said
+
+#### Scenario: Edge case — a git that does not answer
+
+- **GIVEN** a `git` that does not exit
+- **WHEN** a point creates the record
+- **THEN** the row is written, the call returns after the bound, and no such line is said
+
+#### Scenario: Failure — a record git does not ignore
+
+- **GIVEN** a repository with no `.gitignore` entry for the record
+- **WHEN** `interlock intake record --point spec --change <name>` creates it
+- **THEN** one line on standard error begins with `interlock: intake record not ignored by git` and names the entry to add
+- **AND** the command exits 0
+
+### Requirement: The working-tree check SHALL name the intake record when the record is what makes the tree dirty
+
+When `.claude/learning/intake.jsonl` is one of the paths `interlock settle tree-check` lists as dirty, the command SHALL add one line on standard error that says Interlock writes the file and how to ignore it. The standard output and the exit code SHALL be as for any other dirty path.
+
+#### Scenario: Happy path — a dirty tree without the record
+
+- **WHEN** `interlock settle tree-check` reads a status that names only `notes.txt`
+- **THEN** no line about the intake record is said
+
+#### Scenario: Failure — a row the settle pass wrote
+
+- **GIVEN** a repository that does not ignore the record, where a settle pass wrote the first row
+- **WHEN** the next pass runs `interlock settle tree-check`
+- **THEN** standard error holds `intake record not ignored by git`
+- **AND** the command exits 1 and lists the path as dirty
 
 ### Requirement: Every point SHALL write to the state home the outcome record is written to
 
@@ -273,7 +329,7 @@ At `spec` the command SHALL require `--change`. At either point a `--change` tha
 
 ### Requirement: Dispatch SHALL record the route it gave and SHALL NOT route on a reading
 
-After the dispatch skill has picked a route, it SHALL run the dispatch record line one time, with `--change` when the route names a change. It SHALL pick the route before it runs the line, SHALL print nothing from the line but a failure, and SHALL NOT run `interlock intake <change>`. When the line exits non-zero the skill SHALL print `INTAKE NOT RECORDED:` with the first line of its output and go on; when the CLI answers `Unknown command` it SHALL print `INTAKE: not recorded by this CLI`.
+After the dispatch skill has picked a route, it SHALL run the dispatch record line one time, with `--change` when the route names a change. It SHALL pick the route before it runs the line, SHALL print only the not-ignored notice or a failure, and SHALL NOT run `interlock intake <change>`. When the line exits non-zero the skill SHALL print `INTAKE NOT RECORDED:` with the first line of its output and go on; when the CLI answers `Unknown command` it SHALL print `INTAKE: not recorded by this CLI`.
 
 #### Scenario: Happy path — a request routed to the spec skill
 
@@ -331,7 +387,7 @@ Every assessment `interlock merge-confidence --metrics` attributes as a settle p
 
 ### Requirement: A ship close SHALL append its row one time, and only when it assessed the merge
 
-The close SHALL append its row after its assessment, and SHALL append none when the run halted or the assessment failed. A completed run that made no commit is assessed, and its row SHALL carry no commit. A close that answers with a close already on record SHALL append nothing.
+The close SHALL append its row after its assessment and after the run is recorded as closed, and SHALL append none when the run halted or the assessment failed. A completed run that made no commit is assessed, and its row SHALL carry no commit. A close that answers with a close already on record SHALL append nothing.
 
 #### Scenario: Happy path — a completed run with no commit
 
@@ -352,12 +408,34 @@ The close SHALL append its row after its assessment, and SHALL append none when 
 - **WHEN** `interlock run close` is run again
 - **THEN** the recorded close is returned and the intake record still holds one row for that run
 
+#### Scenario: Edge case — a close that stopped before it was on record
+
+- **GIVEN** a close that stopped after its assessment and before the run was recorded as closed
+- **WHEN** `interlock run close` is run again and finishes
+- **THEN** the intake record holds one row with the point `close` for that run
+
 #### Scenario: Failure — the assessment fails
 
 - **GIVEN** a ship run whose merge gather throws at the close
 - **WHEN** the close finishes
 - **THEN** the close says that merge confidence was not assessed, as it does today
 - **AND** no row with the point `close` is appended
+
+### Requirement: The facts, the record, the points and the verb SHALL each be held in a module of their own
+
+The facts a reading takes SHALL be gathered in `lib/intake-facts.mjs`. The row, its writer and its reader SHALL be held in `lib/intake-record.mjs`, which SHALL import no other module of the package. The four points SHALL be held in `lib/intake-points.mjs`, which SHALL hold no rule, no git call and no file format. The `interlock intake` verb SHALL be held in `lib/intake-cli.mjs`, which SHALL hold no rule and SHALL take every fact through `lib/intake-facts.mjs`.
+
+#### Scenario: Happy path — a point joins the other modules
+
+- **GIVEN** the shipped `lib/intake-points.mjs`
+- **WHEN** its imports are listed
+- **THEN** they are `lib/change-tier.mjs`, `lib/intake-facts.mjs` and `lib/intake-record.mjs`
+
+#### Scenario: Failure — the record's module reaches for the gather
+
+- **GIVEN** the shipped `lib/intake-record.mjs`
+- **WHEN** its imports are listed
+- **THEN** none is a module of the package, so the report reads the record without the gather behind it
 
 ### Requirement: Nothing but the report SHALL read a recorded tier
 
