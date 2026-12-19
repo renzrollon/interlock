@@ -616,6 +616,13 @@ not observed. Two runs of one change are two units. The filters `--since` and
 `--change` apply to the rows first, and a row they leave out is counted in
 `filteredOut` and nowhere else.
 
+Nothing trims the record, so one report reads a bounded part of it: at most the
+bytes of the `report intake bytes read (max)` row of `interlock limits`, taken
+from the end of the file, where the newest rows are. When the file is longer,
+the coverage block says so (`capped`, with `bytesNotRead`). The rows in those
+bytes are in no figure, so a run whose rows are among them reads as a run with
+no close row or no spec row, and `--since` does not bring them back.
+
 ### landing by tier at close — source: git-history and the intake record
 
 Five groups in a fixed order: tier 1, tier 2, tier 3, a close row with no tier,

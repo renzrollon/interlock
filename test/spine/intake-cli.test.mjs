@@ -297,3 +297,44 @@ test('intake verb — a flag the record does not take is refused with exit 2', a
   assert.equal(r.code, 2)
   assert.equal(rows(home).length, 0)
 })
+
+// --- the not-ignored notice through the verb (pull request #58 review, M8) -----------------------
+
+test('intake verb — a record that creates the file in a state home git does not ignore says one line on standard error, exits 0, and the next record says none', async () => {
+  scratch()
+  git(home, ['init', '-q', '-b', 'main'])
+  const first = record('--point', 'spec', '--change', NAME)
+  assert.equal(first.code, 0, first.stderr)
+  assert.match(first.stdout, /recorded \(spec\)/)
+  assert.equal(first.stdout.trim().split('\n').length, 1, 'standard output is the one line it always was')
+  const said = first.stderr.split('\n').filter(l => l.includes('intake record not ignored by git'))
+  assert.equal(said.length, 1, first.stderr)
+  assert.ok(said[0].startsWith('interlock: '), said[0])
+  for (const token of ['intake.jsonl', '.gitignore']) assert.ok(said[0].includes(token), `the line lacks ${token}: ${said[0]}`)
+  assert.equal(rows(home).length, 1)
+
+  const second = record('--point', 'spec', '--change', NAME)
+  assert.equal(second.code, 0, second.stderr)
+  assert.doesNotMatch(second.stderr, /intake record not ignored by git/)
+  assert.equal(rows(home).length, 2)
+})
+
+test('intake verb — the not-ignored line leaves the --json object as it is, and a state home that ignores the record gets no line', async () => {
+  scratch()
+  git(home, ['init', '-q', '-b', 'main'])
+  const loud = record('--point', 'spec', '--change', NAME, '--json')
+  assert.equal(loud.code, 0, loud.stderr)
+  assert.match(loud.stderr, /intake record not ignored by git/)
+  const out = JSON.parse(loud.stdout)
+  assert.deepEqual(Object.keys(out).sort(), ['file', 'point', 'reason', 'recorded'])
+  assert.equal(out.recorded, true)
+
+  const quiet = join(tmp, 'ignoring')
+  mkdirSync(quiet)
+  git(quiet, ['init', '-q', '-b', 'main'])
+  writeFileSync(join(quiet, '.gitignore'), '.claude/learning/intake.jsonl\n')
+  const r = run(['intake', 'record', '--root', root, '--state-home', quiet, '--point', 'spec', '--change', NAME])
+  assert.equal(r.code, 0, r.stderr)
+  assert.doesNotMatch(r.stderr, /intake record not ignored by git/)
+  assert.equal(rows(quiet).length, 1)
+})

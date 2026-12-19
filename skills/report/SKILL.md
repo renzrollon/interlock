@@ -1,6 +1,6 @@
 ---
 name: report
-description: Read the indicator report over Interlock's three recorded corpora — outcome records, run trajectories, review metrics — and say what it does and does not license. Use when someone asks how the loop is actually performing, whether continuity is working, how often review findings survive, which gate blocks most, or whether there is yet enough evidence to change a cap or a gate. The figures come from `interlock report`, never from your own counting; the judgement you add is about denominators, not about thresholds.
+description: Read the indicator report over the corpora Interlock records — outcome records, run trajectories, review and settle metrics, and the intake record — and say what it does and does not license. Use when someone asks how the loop is actually performing, whether continuity is working, how often review findings survive, which gate blocks most, or whether there is yet enough evidence to change a cap or a gate. The figures come from `interlock report`, never from your own counting; the judgement you add is about denominators, not about thresholds.
 license: MIT
 compatibility: Node.js >= 18 and the bundled interlock CLI. Offline — no model, no network, and nothing is written.
 allowed-tools: Bash(interlock *) Read Grep Glob
@@ -66,6 +66,10 @@ means anything:
   unrecognized file as a missing one.
 - `trajectories.truncated` means the scan hit its cap. Narrow with `--since`
   before reading any rate, or say the rate covers only the most recent files.
+- `intake.capped` means the intake record is longer than one report reads, and
+  `intake.bytesNotRead` older bytes were left out. Say so before any intake
+  figure: a run whose rows were not read counts as not observed, and `--since`
+  does not bring them back.
 
 ## 3. State what each figure licenses
 

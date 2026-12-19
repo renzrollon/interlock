@@ -260,3 +260,11 @@ test('intake points — the module calls neither node:fs nor node:child_process'
   assert.ok(specifiers.some(s => s.includes('change-tier')), 'it derives the tier through the rule')
   assert.ok(specifiers.some(s => s.includes('intake-facts')), 'it takes the facts from the facts module')
 })
+
+// --- the module's own shape (pull request #58 review; spec: "each be held in a module of their own") ---
+
+test('intake points — the module imports the rule, the facts and the record, and nothing else', () => {
+  const source = readFileSync(MODULE, 'utf8')
+  const specifiers = [...source.matchAll(/^import\s[^'"]*['"]([^'"]+)['"]/gm)].map(m => m[1]).sort()
+  assert.deepEqual(specifiers, ['./change-tier.mjs', './intake-facts.mjs', './intake-record.mjs'])
+})

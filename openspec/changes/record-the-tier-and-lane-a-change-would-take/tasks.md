@@ -216,3 +216,18 @@ These stay true and are not moved:
 
 - [x] 4.1 Run the whole suite and the validators.
   - **Verify:** `npm test` passes; `npm run validate` passes; `node cli/interlock limits` and `node cli/interlock report` exit 0; `openspec validate record-the-tier-and-lane-a-change-would-take --strict` and `node cli/interlock validate record-the-tier-and-lane-a-change-would-take --json` both pass.
+
+## 5. Review answers (PR #58, 2026-12-19)
+
+The code review is comment 7867534146 on pull request #58 (M1 to M8 and four open questions). Ledger rows D34 to D36.
+
+- [x] 5.1 Bound the report's read of the intake record (review M3, D35): `REPORT_CAPS.maxIntakeBytesRead` in `lib/limits.mjs` with its `interlock limits` row, `readIntake(home, { maxBytes })` in `lib/intake-record.mjs` reading the newest bytes, and `capped` and `bytesNotRead` in `coverage.intake` on the text, HTML and `--json` surfaces (`lib/report.mjs`, `lib/report-html.mjs`). The report skill and `docs/11-the-indicators.md` say how to read a capped record.
+  - **Verify:** `node --test test/spine/intake-record.test.mjs test/spine/limits.test.mjs` passes; `node --test --test-name-pattern "report intake" test/spine/report.test.mjs` passes.
+- [x] 5.2 Give the `git check-ignore` call of the first append the 10 second bound `lib/state-home.mjs` uses (review M4). A git that is stopped says nothing.
+  - **Verify:** `node --test --test-name-pattern "does not answer" test/spine/intake-record.test.mjs` passes.
+- [x] 5.3 Move the close's `recordClosePoint` call in `lib/run.mjs` after the manifest stores `closedAt` (review M5, D34). The file grows by 41 bytes and stays under the size pin.
+  - **Verify:** `node --test --test-name-pattern "close intake" test/spine/run.test.mjs` passes, and its test of a close that stopped before it was on record fails on the earlier order; `node --test test/spine/package.test.mjs` passes.
+- [x] 5.4 Add the tests the not-ignored line never had (review M8): the first append in a repository that does not ignore the record, a second append, an ignoring repository and a home in no repository (`test/spine/intake-record.test.mjs`); the line through `interlock intake record` (`test/spine/intake-cli.test.mjs`); the line at the ship close (`test/spine/run.test.mjs`); and `interlock settle tree-check` naming the record (`test/spine/settle-cli.test.mjs`).
+  - **Verify:** `node --test test/spine/intake-cli.test.mjs` passes; `node --test --test-name-pattern "tree-check" test/spine/settle-cli.test.mjs` passes.
+- [x] 5.5 Correct the prose (review M1, M2, M6, M7 and the open questions): the `interlock intake` and `interlock limits` rows of `docs/07-cli-and-configuration.md`, the description of `skills/report/SKILL.md`, the undo sentence of `design.md`, the Purpose of the living `openspec/specs/report/indicators/spec.md` (D36), the header of `lib/report.mjs` and the `.claude/learning` row of `lib/doctor.mjs`. Name `lib/intake-cli.mjs`, `lib/intake-facts.mjs`, `lib/intake-points.mjs` and `lib/intake-record.mjs` in a requirement of the `intake/shadow-tier` delta spec (the merge verdict's `spec.coverage`).
+  - **Verify:** `node --test --test-name-pattern "intake skills" test/skills.test.mjs` passes; `node --test test/spine/intake-points.test.mjs` passes; `openspec validate record-the-tier-and-lane-a-change-would-take --strict` passes.

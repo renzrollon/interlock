@@ -956,6 +956,17 @@ test('report history caps — REPORT_CAPS holds the five keys, each a positive i
   }
 })
 
+// The intake read bound (pull request #58 review, M3; design D35 of
+// record-the-tier-and-lane-a-change-would-take). A REPORT_CAPS key like the five above.
+test('report intake cap — REPORT_CAPS.maxIntakeBytesRead is a positive integer, printed by interlock limits and carried under report in its JSON', () => {
+  assert.ok(Number.isInteger(REPORT_CAPS.maxIntakeBytesRead) && REPORT_CAPS.maxIntakeBytesRead > 0)
+  assert.equal(REPORT_CAPS.maxIntakeBytesRead, 8388608)
+  assert.match(formatLimits(), new RegExp(`^\\s+report intake bytes read \\(max\\)\\s+${REPORT_CAPS.maxIntakeBytesRead}\\s*$`, 'm'))
+  const run = spawnSync(process.execPath, [join(ROOT, 'cli', 'interlock'), 'limits', '--json'], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(run.status, 0, `interlock limits --json exited ${run.status}: ${run.stderr}`)
+  assert.equal(JSON.parse(run.stdout).report.maxIntakeBytesRead, REPORT_CAPS.maxIntakeBytesRead)
+})
+
 test('report history caps — interlock limits prints a row for each, carrying the value read from REPORT_CAPS', () => {
   const text = formatLimits()
   const rows = [

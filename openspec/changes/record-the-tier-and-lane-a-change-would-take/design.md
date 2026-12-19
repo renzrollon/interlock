@@ -100,7 +100,7 @@ The tier:
 
 **Limit of the planned basis.** `specMentionedPaths` returns every path the task text names, including a test file cited as a pin. Only source-class paths count toward `long`, so cited tests do not raise it; a source file named and not edited does.
 
-### 5. The row and its file (D4, D5)
+### 5. The row and its file (D4, D5, D35)
 
 `lib/intake-record.mjs` holds the schema, the file name, the points, the routes, the row builder, the writer and the reader.
 
@@ -129,7 +129,8 @@ One row, one line, in `<state home>/.claude/learning/intake.jsonl`:
 - `appendIntake(home, row)` creates the directory, appends one line and returns `{ written, path, reason, notice }`. It never throws, and it tries no other directory.
 - `notice` is null but on the append that creates the file, when `git check-ignore` run in `home` answers that the file is not ignored. It names the path and the `.gitignore` entry. The record verb and the ship close say it on standard error, because an unignored record makes `interlock settle tree-check` answer `dirty`. With no repository at `home`, or no git, nothing is said: there is no tree to dirty.
 - The settle point does not say `notice`: a settle pass written to a resolved home says nothing. `interlock settle tree-check` covers it, and every other writer: when the intake record is one of the dirty paths, it adds one line on standard error that names the record and the way out. The verdict and the exit code are as before.
-- `readIntake(home)` returns `{ exists, rows, unreadable, otherSchema, error }` and never throws.
+- `readIntake(home, { maxBytes })` returns `{ exists, rows, unreadable, otherSchema, capped, bytesNotRead, error }` and never throws. With `maxBytes` it reads no more than that many bytes, from the end of the file, where the newest rows are; the line the cut falls in is left out with the bytes before it. `capped` then is true and `bytesNotRead` counts what was left out (D35). The report passes `REPORT_CAPS.maxIntakeBytesRead`.
+- The `git check-ignore` call takes the 10 second bound `lib/state-home.mjs` gives its own git calls. A git that does not answer in time says nothing, as a missing git does.
 - The outcome row is not edited (D5). A close row names the run id and the commit, which is the join the report needs.
 - No `STATE_DIRS` row is added: the directory is already listed.
 
@@ -154,7 +155,7 @@ One row, one line, in `<state home>/.claude/learning/intake.jsonl`:
 - At `dispatch` with `--change`, the facts come from `factsFromChange`. With no change every signal is not established, with the reason `no change yet` (D7).
 - The root is `--root` or `.`, as for every verb.
 
-### 7. The four points (D6, D15, D16, D22, D27)
+### 7. The four points (D6, D15, D16, D22, D27, D34)
 
 `lib/intake-points.mjs` joins the other three modules, one function a point: it takes the facts from `lib/intake-facts.mjs`, the tier from `lib/change-tier.mjs`, and builds and appends the row through `lib/intake-record.mjs`. It returns the writer's result and never throws. It holds no rule, no git call and no file format of its own.
 
@@ -167,9 +168,10 @@ One row, one line, in `<state home>/.claude/learning/intake.jsonl`:
 
 - **Settle (D15).** `cli/interlock:3636` passes the gathered `input` and `root` beside what it passes today. `lib/settle-record.mjs` then calls `recordSettlePoint`. No line is added to `skills/settle/SKILL.md`, so nothing depends on a model remembering it. `depthRan` is `input.review.dimensions.depth` when it is `lean` or `strict`, and null otherwise. A review record taken from a run's evidence file holds no depth there, so its row reads null.
 - **What counts as a settle point (D28).** Every `merge-confidence --metrics` assessment that `recordSettlePass` attributes to the change, whoever ran it. That is already the meaning of a settle-pass record (living `review/merge-confidence`, "SHALL record the assessment as a settle pass"), and a second meaning for one flag would make the two counts disagree. When the pass is refused (no change resolved, or `--metrics` names another) no intake row is written. `--markdown` and `--label-names` are refused with `--metrics` (`lib/settle-record.mjs:169-170`), so they write none. The rows are counted and joined to no run.
-- **Close (D29).** In `runClose`, one call to `recordClosePoint(home, root, manifest, merge)` inside the existing `if (merge)` block that follows the receipt. `merge` is null when the run halted and when the gather or the assessment threw (`lib/run.mjs:5076-5095`), so neither writes a row.
+- **Close (D29, D34).** In `runClose`, one call to `recordClosePoint(home, root, manifest, merge)`, made when `merge` is set and after the manifest has stored `closedAt`. `merge` is null when the run halted and when the gather or the assessment threw, so neither writes a row.
   - A completed run with no commit is assessed, so it writes a row with `commit` null. Its diff is empty by construction, so `long` is not established. The landing figure places only runs with a commit, so the row is in no group of section 9.
-  - A close already on record returns before this point (`lib/run.mjs:4877`), so a repeated close appends nothing.
+  - A close already on record returns before this point (`lib/run.mjs:4878`), so a repeated close appends nothing.
+  - The call comes after `closedAt` is stored (D34), because that mark is what refuses a repeated close. A close that stops before the mark has written no row, so the retry writes the only one. A close that stops between the mark and the append leaves a run with no close row; the report counts that run as not observed. The first version appended before the receipt, and a retry after a failure anywhere in the close's own writes then added a second row.
   - `depthRan` is `strict` when `manifest.review` is set, and null when it is not. It is never `lean`: see Context.
 - **A failed write at the close is a warning, not a banner (D22).** It reads `intake not recorded: <file>: <error>`, as the outcome write does at `lib/run.mjs:5190`. No quoted banner is added to `lib/run.mjs`, so `docs/04-when-it-stops.md` gains no heading.
 - **The close reads the call's return value.** Compound note N2 records a close that dropped a writer's warning. Here a result with `written: false` is warned one time and a test pins it; the result is never discarded.
@@ -206,7 +208,7 @@ In `lib/report-landing.mjs`, over the landed runs and the parsed history the lat
 ### 9. The report (D11, D12)
 
 - `SOURCES` gains `INTAKE: 'intake-record'`.
-- `coverage.intake`: `{ exists, rows, unreadable, otherSchema, filteredOut, repeats, unmatched }`.
+- `coverage.intake`: `{ exists, rows, unreadable, otherSchema, capped, bytesNotRead, filteredOut, repeats, unmatched }`. `capped` and `bytesNotRead` say that the file is longer than `REPORT_CAPS.maxIntakeBytesRead`, the `report intake bytes read (max)` row of `interlock limits`, and how many older bytes were left out (D35). The text, the HTML and the report skill each say it.
 - **The filters (D31).** `--since` and `--change` are applied to the rows first, by the test `digestOutcomes` uses (`lib/report.mjs:609-625`): a row with no time fails `--since`, and a dispatch row with no change fails `--change`. A row left out is in `filteredOut` and in nothing else. `unmatched` counts the kept close rows whose run the report did not scan and keep.
 - **`laterReverts`**: the figure of section 8, its rate through `indicator(SOURCES.GIT_HISTORY, …)`.
 - **`intake`**: rows by point; per point the rows at tier 1, 2, 3 and with no tier; for `dispatch` the rows by route; `agreement` through `indicator(SOURCES.INTAKE, …)`.
@@ -226,12 +228,15 @@ In `lib/report-landing.mjs`, over the landed runs and the parsed history the lat
 
 The two changes that follow in this batch need about 400 of `lib/run.mjs` and about 850 of `cli/interlock`; the third frees room in `cli/interlock` first. A task that finds less room than its budget stops and says so. It does not raise the pin.
 
-### 11. Where the requirements live (D23, D33)
+After the code review of pull request #58 `lib/run.mjs` is 245,167 bytes, 593 under the pin: moving the close's call after `closedAt` (D34) cost 41. `cli/interlock` is unchanged at 245,274.
+
+### 11. Where the requirements live (D23, D33, D36)
 
 - `intake/shadow-tier` (new) holds the rule, the table, the verb, the record, the dispatch line and the two CLI points.
 - `spec/autonomy-record` holds the spec line and the statement that no autonomy level reads a tier, because that capability is where the spec skill's own record is specified.
 - `review/review-depth` holds the published depth, the two depth fields of a merge row, and where the depth that ran is read.
 - The Purpose of the living `report/corpus-reading` names four corpora. OpenSpec ignores a delta's Purpose for a capability that exists, so task 3.4 edits that one paragraph by hand, as `add-ship-outcome-evals` did when the fourth was added.
+- The Purpose of the living `report/indicators` said "the three corpora". It is edited by hand in the same way and now gives no count (D36).
 
 ### Decision index
 
@@ -270,6 +275,9 @@ The two changes that follow in this batch need about 400 of `lib/run.mjs` and ab
 | D31 | 9 |
 | D32 | 9 |
 | D33 | 11 |
+| D34 | 7 |
+| D35 | 5, 9 |
+| D36 | 11 |
 
 ## Risks / Trade-offs
 
@@ -277,6 +285,8 @@ The two changes that follow in this batch need about 400 of `lib/run.mjs` and ab
 - **[The rule is coarse]** → Every row stores the signals and the figures behind them, so a later rule can be applied to the same rows without a new shadow period.
 - **[The always-human list is short here]** → Tier 3 will be rare in this repository. The grouped figure shows the group as not observed and never as zero.
 - **[A model skips the dispatch or spec line]** → Tokens for both lines are pinned in `test/skills.test.mjs`. Nothing depends on the row, so a skipped line costs one row.
+- **[A close stops between its mark and its row]** → The run has no close row and is counted as not observed, in the group of runs with no row. A second row for one run would have been counted as a repeat; a missing one is the smaller error for a record nothing routes on (D34).
+- **[The record outgrows one read]** → The report reads the newest rows up to a published bound and says how many bytes it left out (D35).
 - **[Two spec rows for one change]** → The agreement takes the newest at or before the run's start; the others are still counted as rows.
 - **[A value is read from the wrong field and every row holds null]** → The settle depth is pinned by a fixture with the real record's shape and by one run of `merge-confidence --metrics` end to end. The planned reading is pinned on a tier that is not null.
 - **[Recording is mistaken for routing]** → The record line prints no reading, the reading verb is fenced in no skill, and a test pins that the reader has no importer but the report.
@@ -285,5 +295,5 @@ The two changes that follow in this batch need about 400 of `lib/run.mjs` and ab
 ## Rollout and undo
 
 - Lands in one commit. An older CLI ignores the record file, and a newer report reads a state home with no record as no rows.
-- To undo: remove the two skill lines, the call in the close and the two names at `cli/interlock:3636`, and put the corpus-reading Purpose back. The verb, the table and the report figures can then be removed or left; nothing else reads them. The record file is local, gitignored state and can be deleted.
+- To undo: remove the two skill lines, the call in the close and the two names at `cli/interlock:3636`, and put the corpus-reading Purpose back. The verb, the table and the report figures can then be removed or left; nothing else reads them. The record file is local state and can be deleted. This repository ignores it through `.claude/learning/`; a product repository that commits `.claude/learning/` adds `.claude/learning/intake.jsonl` to its `.gitignore` by hand (`docs/11-the-indicators.md`, the two `.gitignore` blocks).
 - No stored value changes meaning, and no existing record gains a field.

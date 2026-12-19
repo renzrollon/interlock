@@ -1962,6 +1962,36 @@ test('tree-check: modified, untracked and renamed paths are dirty, both rename s
   })
 })
 
+// The intake record is Interlock's own file. When it is one of the dirty paths the command says
+// so, whichever point wrote the row (pull request #58 review, M8). Tokens, never the sentence.
+test('tree-check: a dirty intake record is named on standard error, listed as dirty, and exits 1 like any other path', () => {
+  const INTAKE = '.claude/learning/intake.jsonl'
+  const r = settle('tree-check', TC, { input: `?? ${INTAKE}\0` })
+  assert.equal(r.code, 1)
+  assert.equal(r.stdout, `dirty (1):\n  ${INTAKE}\n`)
+  const said = r.stderr.split('\n').filter(l => l.includes('intake record not ignored by git'))
+  assert.equal(said.length, 1, r.stderr)
+  for (const token of ['interlock: ', INTAKE, '.gitignore', 'git rm --cached']) assert.ok(said[0].includes(token), `the line lacks ${token}: ${said[0]}`)
+  assert.match(r.stderr, /working tree not clean: 1 path\(s\)/)
+
+  const j = settle('tree-check', [...TC, '--json'], { input: ` M lib/a.mjs\0 M ${INTAKE}\0` })
+  assert.equal(j.code, 1)
+  assert.deepEqual(JSON.parse(j.stdout), { clean: false, dirty: ['lib/a.mjs', INTAKE], tolerated: [] })
+  assert.match(j.stderr, /intake record not ignored by git/)
+
+  const nested = settle('tree-check', TC, { input: `?? packages/app/${INTAKE}\0` })
+  assert.match(nested.stderr, /intake record not ignored by git/, 'a record under a nested project is named too')
+})
+
+test('tree-check: a dirty tree without the intake record, and a clean tree, say nothing about it', () => {
+  const other = settle('tree-check', TC, { input: '?? notes.txt\0 M .claude/learning/outcomes.jsonl\0' })
+  assert.equal(other.code, 1)
+  assert.doesNotMatch(other.stderr, /intake record/)
+  const clean = settle('tree-check', TC, { input: '' })
+  assert.equal(clean.code, 0)
+  assert.doesNotMatch(clean.stderr, /intake record/)
+})
+
 test('tree-check: input that is not NUL-terminated or carries a malformed entry is refused with nothing on stdout', () => {
   const newline = settle('tree-check', TC, { input: ' M lib/a.mjs\n' })
   assertRefusal(newline, 'newline status')

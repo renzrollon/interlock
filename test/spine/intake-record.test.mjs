@@ -11,9 +11,10 @@
 
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync, appendFileSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync, appendFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const load = () => import('../../lib/intake-record.mjs')
@@ -288,4 +289,169 @@ test('intake record — readIntake never throws for a home it cannot use', async
   const { readIntake } = await load()
   assert.doesNotThrow(() => readIntake(undefined))
   assert.doesNotThrow(() => readIntake(join(tmp, 'nope', 'deeper')))
+})
+
+// --- the not-ignored notice (pull request #58 review, M8 and M4) ---------------------------------
+//
+// The append that creates the file asks git, in the home, whether the file is ignored. Each test
+// makes its own repository in the temporary directory. The notice is asserted by tokens.
+
+const gitInit = dir => execFileSync('git', ['init', '-q', dir], { stdio: 'ignore', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } })
+const NOTICE_TOKENS = ['intake record not ignored by git', 'intake.jsonl', '.gitignore', 'tree-check']
+
+test('intake record — the append that creates the file in a repository that does not ignore it returns a notice naming the file and the entry to add', async () => {
+  const { appendIntake, buildIntakeRow } = await load()
+  gitInit(tmp)
+  const first = appendIntake(tmp, buildIntakeRow(spec()))
+  assert.equal(first.written, true, first.reason)
+  assert.equal(typeof first.notice, 'string', 'the creating append says the record is not ignored')
+  for (const token of NOTICE_TOKENS) assert.ok(first.notice.includes(token), `the notice lacks ${token}: ${first.notice}`)
+  assert.ok(first.notice.includes(first.path), 'the notice names the file it wrote')
+  assert.equal(readFileSync(join(tmp, FILE), 'utf8').split('\n').filter(Boolean).length, 1, 'the row is written all the same')
+})
+
+test('intake record — a second append to a record git does not ignore says nothing', async () => {
+  const { appendIntake, buildIntakeRow } = await load()
+  gitInit(tmp)
+  assert.equal(typeof appendIntake(tmp, buildIntakeRow(spec())).notice, 'string')
+  const second = appendIntake(tmp, buildIntakeRow(spec({ change: 'other' })))
+  assert.equal(second.written, true, second.reason)
+  assert.equal(second.notice, null)
+  assert.equal(readFileSync(join(tmp, FILE), 'utf8').split('\n').filter(Boolean).length, 2)
+})
+
+test('intake record — a repository that ignores the file, by its own line or by its directory, gets no notice', async () => {
+  const { appendIntake, buildIntakeRow } = await load()
+  for (const [name, entry] of [['own-line', '.claude/learning/intake.jsonl'], ['directory', '.claude/learning/']]) {
+    const home = join(tmp, name)
+    mkdirSync(home)
+    gitInit(home)
+    writeFileSync(join(home, '.gitignore'), `${entry}\n`)
+    const r = appendIntake(home, buildIntakeRow(spec()))
+    assert.equal(r.written, true, r.reason)
+    assert.equal(r.notice, null, `${entry} ignores the record`)
+  }
+})
+
+test('intake record — a home that is in no repository gets no notice', async () => {
+  const { appendIntake, buildIntakeRow } = await load()
+  const held = process.env.GIT_CEILING_DIRECTORIES
+  // Whatever holds the temporary directory, git stops looking at it.
+  process.env.GIT_CEILING_DIRECTORIES = dirname(tmp)
+  try {
+    const r = appendIntake(tmp, buildIntakeRow(spec()))
+    assert.equal(r.written, true, r.reason)
+    assert.equal(r.notice, null)
+  } finally {
+    if (held === undefined) delete process.env.GIT_CEILING_DIRECTORIES
+    else process.env.GIT_CEILING_DIRECTORIES = held
+  }
+})
+
+test('intake record — a git that does not answer inside the bound is stopped: the row is written and nothing is said', { skip: process.platform === 'win32' }, async () => {
+  const { appendIntake, buildIntakeRow } = await load()
+  gitInit(tmp)
+  // A `git` that never exits, first on PATH for this one call.
+  const bin = join(tmp, 'slow-bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'git'), '#!/bin/sh\nexec sleep 60\n')
+  chmodSync(join(bin, 'git'), 0o755)
+  const held = process.env.PATH
+  process.env.PATH = `${bin}${delimiter}${held}`
+  const started = Date.now()
+  let r
+  try {
+    r = appendIntake(tmp, buildIntakeRow(spec()), { gitTimeoutMs: 300 })
+  } finally {
+    process.env.PATH = held
+  }
+  const took = Date.now() - started
+  assert.equal(r.written, true, r.reason)
+  assert.equal(r.notice, null, 'no answer is not the answer "not ignored"')
+  assert.ok(took >= 250, `the call returned in ${took} ms, before the stand-in git could have been waited for`)
+  assert.ok(took < 30000, `the call took ${took} ms: it waited for git past the bound`)
+  assert.equal(readFileSync(join(tmp, FILE), 'utf8').split('\n').filter(Boolean).length, 1)
+})
+
+// --- the bounded read (pull request #58 review, M3) ----------------------------------------------
+//
+// With `maxBytes` the reader takes the end of the file. Sizes are counted in bytes, and one row
+// holds a character of two bytes so a cut inside a line cannot be mistaken for a cut on one.
+
+const tenLines = () =>
+  Array.from({ length: 10 }, (_, i) => JSON.stringify({ schema: 'interlock.intake/1', ts: NOW, point: 'spec', change: i === 6 ? 'café-6' : `change-${i}` }) + '\n')
+const bytes = text => Buffer.byteLength(text, 'utf8')
+const seedLines = lines => {
+  mkdirSync(join(tmp, LEARNING), { recursive: true })
+  writeFileSync(join(tmp, FILE), lines.join(''))
+}
+
+test('intake record — a bound that falls inside a line reads the newest whole rows, counts none as unreadable and says how many bytes it left out', async () => {
+  const { readIntake } = await load()
+  const lines = tenLines()
+  seedLines(lines)
+  const lastThree = bytes(lines.slice(7).join(''))
+  const read = readIntake(tmp, { maxBytes: lastThree + 10 })
+  assert.equal(read.error, null)
+  assert.deepEqual(read.rows.map(r => r.change), ['change-7', 'change-8', 'change-9'])
+  assert.equal(read.unreadable, 0, 'the line the cut falls in is left out, not read as torn')
+  assert.equal(read.capped, true)
+  assert.equal(read.bytesNotRead, bytes(lines.slice(0, 7).join('')), 'the seven older rows')
+})
+
+test('intake record — a bound that falls on a line break reads exactly the rows it holds', async () => {
+  const { readIntake } = await load()
+  const lines = tenLines()
+  seedLines(lines)
+  const lastThree = bytes(lines.slice(7).join(''))
+  const read = readIntake(tmp, { maxBytes: lastThree })
+  assert.deepEqual(read.rows.map(r => r.change), ['change-7', 'change-8', 'change-9'], 'no row is dropped for a cut between two lines')
+  assert.equal(read.capped, true)
+  assert.equal(read.bytesNotRead, bytes(lines.slice(0, 7).join('')))
+
+  const lastFour = bytes(lines.slice(6).join(''))
+  const four = readIntake(tmp, { maxBytes: lastFour })
+  assert.deepEqual(four.rows.map(r => r.change), ['café-6', 'change-7', 'change-8', 'change-9'], 'a row with a two-byte character is read whole')
+})
+
+test('intake record — a file at or under the bound, or read with no bound, is read whole and is not capped', async () => {
+  const { readIntake } = await load()
+  const lines = tenLines()
+  seedLines(lines)
+  const size = bytes(lines.join(''))
+  for (const opts of [{ maxBytes: size }, { maxBytes: size + 1 }, {}, undefined, { maxBytes: 0 }, { maxBytes: -5 }, { maxBytes: 1.5 }, { maxBytes: '8' }]) {
+    const read = readIntake(tmp, opts)
+    assert.equal(read.rows.length, 10, JSON.stringify(opts))
+    assert.equal(read.capped, false, JSON.stringify(opts))
+    assert.equal(read.bytesNotRead, 0, JSON.stringify(opts))
+  }
+})
+
+test('intake record — a bound shorter than the last line reads no row and counts the whole file as not read', async () => {
+  const { readIntake } = await load()
+  const lines = tenLines()
+  seedLines(lines)
+  const read = readIntake(tmp, { maxBytes: 5 })
+  assert.deepEqual(read.rows, [])
+  assert.equal(read.unreadable, 0)
+  assert.equal(read.capped, true)
+  assert.equal(read.bytesNotRead, bytes(lines.join('')))
+})
+
+test('intake record — under a bound a torn last line still costs that line alone', async () => {
+  const { readIntake } = await load()
+  const lines = tenLines()
+  const torn = '{"schema":"interlock.intake/1","ts":"2026-12-1'
+  seedLines([...lines, torn])
+  const read = readIntake(tmp, { maxBytes: bytes(lines.slice(8).join('')) + bytes(torn) + 3 })
+  assert.deepEqual(read.rows.map(r => r.change), ['change-8', 'change-9'])
+  assert.equal(read.unreadable, 1)
+  assert.equal(read.capped, true)
+})
+
+test('intake record — the module imports nothing of the package, so the report reads the record without the gather behind it', async () => {
+  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'lib', 'intake-record.mjs'), 'utf8')
+  const specifiers = [...source.matchAll(/^import\s[^'"]*['"]([^'"]+)['"]/gm)].map(m => m[1])
+  assert.ok(specifiers.length > 0, 'found no import: the pattern has gone stale')
+  assert.deepEqual(specifiers.filter(s => !s.startsWith('node:')), [])
 })

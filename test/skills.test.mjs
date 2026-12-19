@@ -5006,6 +5006,33 @@ test('intake skills — the report skill, the indicators doc and the changelog c
   assert.ok(sections.some(s => tokens.every(t => s.includes(t))), `no one CHANGELOG.md section names all of ${tokens.join(', ')}`)
 })
 
+// Pull request #58 review, M1, M2, M3 and M7. Tokens only.
+test('intake skills — the report skill names the intake record in its description and says a capped read; the docs name the bound, the change tier rows and the unknown-flag exit', () => {
+  const skill = readFileSync(join(SKILLS_DIR, 'report', 'SKILL.md'), 'utf8')
+  const description = skill.split('\n').find(l => l.startsWith('description:')) || ''
+  for (const t of ['intake record', 'outcome records', 'run trajectories', 'settle']) {
+    assert.ok(description.includes(t), `the report skill's description lacks ${t}`)
+  }
+  assert.doesNotMatch(description, /\bthree\b/, 'the description counts no corpora, so the count cannot go stale')
+  for (const t of ['intake.capped', 'intake.bytesNotRead']) {
+    assert.ok(skill.includes(t), `skills/report/SKILL.md lacks ${t}`)
+  }
+  assert.ok(!skill.includes('8388608') && !/\b8 ?MiB\b/.test(skill), 'the bound is read from interlock limits, not restated')
+
+  const indicators = readFileSync(join(ROOT, 'docs', '11-the-indicators.md'), 'utf8')
+  for (const t of ['report intake bytes read (max)', '`capped`', '`bytesNotRead`']) {
+    assert.ok(indicators.includes(t), `docs/11-the-indicators.md lacks ${t}`)
+  }
+  assert.ok(!indicators.includes('8388608'), 'docs/11 reads the bound from interlock limits')
+
+  const cli = readFileSync(join(ROOT, 'docs', '07-cli-and-configuration.md'), 'utf8')
+  const row = name => cli.split('\n').find(l => l.startsWith(`| \`${name}`)) || ''
+  for (const t of ['`change tier`', '`changeTier`']) {
+    assert.ok(row('interlock limits`').includes(t), `the interlock limits row of docs/07 lacks ${t}`)
+  }
+  assert.ok(row('interlock intake <change>').includes('unknown flag'), 'the interlock intake row of docs/07 does not say what an unknown flag exits')
+})
+
 test('intake skills — only the report and the intake record import readIntake', () => {
   const importers = []
   for (const dir of ['lib', 'cli']) {

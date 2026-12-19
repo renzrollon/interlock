@@ -13835,6 +13835,86 @@ test('close intake — run close a second time leaves one close row for the run'
   }
 })
 
+// Pull request #58 review, M5: the row is appended after `closedAt` is stored, the mark a repeated
+// close is refused on. The close is stopped here in the window the review named, by an outcome
+// write that fails and a `warn` that throws on it: the trajectory events are written by then and
+// the manifest is not.
+test('close intake — a close that stopped before it was on record appends no row, and the close that follows appends the one row', async () => {
+  const { root, change } = shippedRepo()
+  try {
+    leanToCommit(root, change)
+    const sha = realCommit(root)
+    const outcomes = join(root, '.claude', 'learning', 'outcomes.jsonl')
+    mkdirSync(outcomes, { recursive: true })
+    const stopped = new Error('stopped for the test')
+    await assert.rejects(
+      runClose(
+        {
+          root,
+          warn: message => {
+            if (/^outcome not recorded/.test(message)) throw stopped
+          },
+          deps: {}
+        },
+        { results: [{ ok: true, sha }] }
+      ),
+      stopped
+    )
+    assert.equal(manifestOf(root).closedAt, undefined, 'the stopped close is not on record')
+    assert.deepEqual(closeRowsOf(root), [], 'a close that is not on record has written no row')
+
+    rmSync(outcomes, { recursive: true, force: true })
+    // The exit code is not read: the trajectory holds the stopped close's receipt, and what the
+    // close says about a second one is the run log's own rule, pinned where that rule is tested.
+    const closeAgain = () => {
+      file(root, '.claude/ship/results.json', [{ ok: true, sha }])
+      const r = spawnSync(process.execPath, [BIN, 'run', 'close', '--results', '.claude/ship/results.json', '--json'], { cwd: root, encoding: 'utf8' })
+      assert.equal(r.error, undefined, `spawn failed: ${r.error && r.error.message}`)
+      return JSON.parse(r.stdout)
+    }
+    assert.equal(closeAgain().action, 'complete')
+    assert.equal(typeof manifestOf(root).closedAt, 'string', 'the second close is on record')
+    const rows = closeRowsOf(root)
+    assert.equal(rows.length, 1, 'one close row for the run, not one a try')
+    assert.equal(rows[0].runId, manifestOf(root).runId)
+    assert.equal(rows[0].commit, sha)
+
+    closeAgain()
+    assert.equal(closeRowsOf(root).length, 1, 'a close already on record still appends nothing')
+  } finally {
+    cleanup(root)
+  }
+})
+
+// Pull request #58 review, M8: the close says the not-ignored line when it creates the record.
+test('close intake — a close that creates the record in a repository that does not ignore it says the not-ignored line one time and changes no exit code', () => {
+  const loud = repo('add-thing')
+  const quiet = shippedRepo()
+  try {
+    // The run state is ignored, as in every real repository; the learning directory is committed.
+    file(loud.root, '.gitignore', '.claude/ship/\n.claude/metrics/\n.claude/handoff/\n.claude/learning/outcomes.jsonl\n')
+    commitAll(loud.root, 'ignore run state, keep the learning directory')
+    leanToCommit(loud.root, loud.change)
+    const sha = realCommit(loud.root)
+    const closed = runCapturing(loud.root, ['run', 'close'], { results: [{ ok: true, sha }] })
+    const said = closed.stderr.split('\n').filter(line => line.includes('intake record not ignored by git'))
+    assert.equal(said.length, 1, closed.stderr)
+    for (const token of ['intake.jsonl', '.gitignore']) assert.ok(said[0].includes(token), `the line lacks ${token}: ${said[0]}`)
+    assert.equal(closeRowsOf(loud.root).length, 1, 'the row is written all the same')
+
+    leanToCommit(quiet.root, quiet.change)
+    const quietSha = realCommit(quiet.root)
+    const ignored = runCapturing(quiet.root, ['run', 'close'], { results: [{ ok: true, sha: quietSha }] })
+    assert.doesNotMatch(ignored.stderr, /intake record not ignored by git/)
+    assert.equal(closed.code, ignored.code)
+    assert.equal(closed.step.action, ignored.step.action)
+    assert.equal(closed.step.exitCode, ignored.step.exitCode)
+  } finally {
+    cleanup(loud.root)
+    cleanup(quiet.root)
+  }
+})
+
 test('close intake — a state home that refuses the write gives one warning and changes no receipt, verdict or exit code', () => {
   const ok = shippedRepo()
   const refused = shippedRepo()

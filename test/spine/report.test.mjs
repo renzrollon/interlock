@@ -3577,7 +3577,7 @@ test('landing figures — an absent figure and a null count read unobserved on e
 // --- the intake record, the later revert and the grouped figure (change record-the-tier-and-lane-a-change-would-take, task 1.9) ---
 //
 // Task 3.2 turns these green. The shapes the tests read:
-//   coverage.intake            { exists, rows, unreadable, otherSchema, filteredOut, repeats, unmatched }; `rows` is the kept
+//   coverage.intake            { exists, rows, unreadable, otherSchema, capped, bytesNotRead, filteredOut, repeats, unmatched }; `rows` is the kept
 //                              rows, as `coverage.outcomes.records` is
 //   indicators.laterReverts    { windowDays, rate, runsReverted, revertCommits, windowOpen, note }; rate.source 'git-history'
 //   indicators.intake          { rows, points: { <point>: { rows, tier1, tier2, tier3, noTier } }, points.dispatch.routes,
@@ -3648,6 +3648,47 @@ test('report intake — coverage.intake reports rows read, unreadable, otherSche
     assert.equal(c.unmatched, 1, 'a close row whose run was not scanned')
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// Pull request #58 review, M3: one report reads a bounded part of the record, from its end.
+test('report intake — a record over the published byte bound is read from its end, and the coverage says capped with the bytes not read on every surface', () => {
+  const dir = root()
+  const small = root()
+  try {
+    const line = JSON.stringify(specRow('a', 1, '2026-08-20T00:00:00.000Z')) + '\n'
+    const kept = Math.floor(REPORT_CAPS.maxIntakeBytesRead / line.length)
+    const count = kept + 5
+    mkdirSync(join(dir, '.claude', 'learning'), { recursive: true })
+    writeFileSync(join(dir, '.claude', 'learning', 'intake.jsonl'), line.repeat(count))
+
+    const report = buildReport(dir)
+    const c = report.coverage.intake
+    assert.equal(c.capped, true)
+    assert.equal(c.rows, kept, 'the newest rows that fit the bound, each whole')
+    assert.equal(c.unreadable, 0, 'the line the bound falls in is left out, not read as torn')
+    assert.ok(c.bytesNotRead >= 5 * line.length && c.bytesNotRead < 7 * line.length, `bytesNotRead ${c.bytesNotRead}`)
+    assert.equal(c.bytesNotRead + kept * line.length, count * line.length, 'the bytes read and the bytes not read are the file')
+    assert.equal(report.indicators.intake.rows, kept, 'a row that was not read is in no figure')
+
+    const text = formatReport(report)
+    const html = renderReportHtml(report)
+    for (const [surface, body] of [['text', text], ['html', html]]) {
+      for (const token of ['read capped', 'report intake bytes read (max)', String(c.bytesNotRead)]) {
+        assert.ok(body.includes(token), `the ${surface} surface lacks ${token}`)
+      }
+    }
+    assert.ok(!text.includes(String(REPORT_CAPS.maxIntakeBytesRead)), 'the bound is named by its limits row, not restated')
+
+    intake(small, [specRow('a', 1, '2026-08-20T00:00:00.000Z')])
+    const under = buildReport(small)
+    assert.equal(under.coverage.intake.capped, false)
+    assert.equal(under.coverage.intake.bytesNotRead, 0)
+    assert.doesNotMatch(formatReport(under), /read capped/)
+    assert.doesNotMatch(renderReportHtml(under), /read capped/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(small, { recursive: true, force: true })
   }
 })
 
