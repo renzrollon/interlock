@@ -341,6 +341,17 @@ either cites the `cost-per-task.jsonl` rows it relies on, by fixture, model,
 effort and price-table id. The sweep itself changes neither, and a row is
 evidence for that edit, not a verdict on it.
 
+### Replay cases
+
+A replay case is built from work this repository already shipped, so the grader is a test a person wrote and not one a model drew up. `node evals/ship/replay.mjs build` takes a shipped change, finds its commit (a run receipt, the last commit of its task list, or a name given), and splits the files that commit touched: tests go to a `held back` list, everything else the agent is asked to produce goes to the oracle. The case is written as a manifest under `evals/ship/replay/cases/`, not as a tree, and only after admission: the held-back tests must fail at the base and pass at the reference, one file at a time, by one frozen command. Every other outcome is counted in the build summary with its reason. `check` re-reads the manifests, `list` prints them, and `export --chronometer` writes the same cases as chronometer tasks.
+
+- Tests are **held back** when they are withheld from the agent's working root. The tests are public in this repository's history, so it is not a secret.
+- A case is **held out** when it carries a mark set from its id and the share the `interlock limits` row for replay cases held out publishes. It keeps some cases unread while others are tuned against; it proves nothing about an agent that could read the history.
+- **A scored run needs `--boundary <file>`**, a list of words put before every command the agent runs, proved by probes before each arm. Without it the eval refuses before it prepares anything. `evals/ship/replay/README.md` says what the boundary must deny, why the loop arm gives no signal on this repository's own cases, and how to run the export through chronometer.
+- **A reviewer replay** is the other direction: `interlock evals capture --review <findings file> --base <sha> --head <sha> --out <dir>` drafts a review case from a findings file, one unconfirmed pattern grader per finding and a `probes/` file beside each.
+
+No case is run with a model by building or checking it. The build is deterministic and spends nothing.
+
 ### How the suite should grow
 
 The closed loop is already specified: **capture** a real miss → author a case

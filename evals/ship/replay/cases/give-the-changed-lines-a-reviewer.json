@@ -1,0 +1,101 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "give-the-changed-lines-a-reviewer",
+  "revision": "e490730c8fff",
+  "kind": "shipped-change",
+  "change": "give-the-changed-lines-a-reviewer",
+  "fixes": null,
+  "base": "98c1bf30a8a66b644fe79d541bf1a521a5e665ac",
+  "commit": "21b4d5dca8df9aab24fd770036f16e9a55f820e0",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/give-the-changed-lines-a-reviewer",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "8d7f6b86fe003f74fba87ca6a4d8de65953d0a7c8bfd89e141d23a3a0c23caec",
+      "status": "changed",
+      "role": "test",
+      "tests": 177
+    },
+    {
+      "path": "test/spine/prompts.test.mjs",
+      "sha256": "dfc450e7a18bc2856f884610c677557180c35560cedaecaabc11fd24b4043eef",
+      "status": "changed",
+      "role": "test",
+      "tests": 70
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "f5f39572ad477fc7296a1d91978ff3d0b99799bc1e18a410fde9d62b7e1a63f1",
+      "class": "prose"
+    },
+    {
+      "path": "lib/prompts/review-dimension.mjs",
+      "sha256": "ae6729ef1d1a2c7bbc4fb123f80dd6a8c9f3503218b4b1476c3b71d1f6f4f46f",
+      "class": "source"
+    },
+    {
+      "path": "skills/review-code/dimensions/blast-radius.md",
+      "sha256": "8f915ec8fd2a54b71c46868c22914f5a07ece5cbf7ec8a6160619ffd0e7332eb",
+      "class": "prose"
+    },
+    {
+      "path": "skills/review-code/dimensions/devops.md",
+      "sha256": "df222d6b248793eaffef3d2bfdae2a98814f9f91ef75401f37c7eb6ae532836b",
+      "class": "prose"
+    },
+    {
+      "path": "skills/review-code/dimensions/language.md",
+      "sha256": "0c86a3b6165a2068e2bdf652fedcf1e754bdf91cb378343a1343eac9d008bed7",
+      "class": "prose"
+    },
+    {
+      "path": "skills/review-code/dimensions/qa.md",
+      "sha256": "80675a8f38696cf6e6d89536624e242e351900e4c2ba564453e0ee3818837c18",
+      "class": "prose"
+    },
+    {
+      "path": "skills/review-code/dimensions/regression.md",
+      "sha256": "f8c9416e589ead257944a48680374f762689e90a335f19d9464d06dc78d6bc6d",
+      "class": "prose"
+    },
+    {
+      "path": "skills/review-code/dimensions/technical-lead.md",
+      "sha256": "37b6376b697df25d5b8ee9c0fc38605253690cc7d132a4e77d34a92dec33cd6c",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 1,
+    "oracleLines": 243,
+    "heldBackFiles": 2,
+    "heldBackTests": 247
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T16:18:41.365Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/prompts.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/prompts.test.mjs"
+      ]
+    }
+  }
+}

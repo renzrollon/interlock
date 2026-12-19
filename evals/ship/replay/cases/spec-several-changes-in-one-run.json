@@ -1,0 +1,178 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "spec-several-changes-in-one-run",
+  "revision": "ff6217c075d0",
+  "kind": "shipped-change",
+  "change": "spec-several-changes-in-one-run",
+  "fixes": null,
+  "base": "c376c2e04461cdb9ebf1580e64926fe038a5f989",
+  "commit": "6f0ed70db3cbfab8ae5d2435bc34ec4e20ecf78b",
+  "source": "receipt",
+  "artifacts": "openspec/changes/spec-several-changes-in-one-run",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "2df7612699e2afabacfa41bc84e74be5723e68f99963f3eb9689ee90a36f47ca",
+      "status": "changed",
+      "role": "test",
+      "tests": 220
+    },
+    {
+      "path": "test/spine/batch-cli.test.mjs",
+      "sha256": "bece338edf0f54b3a6acbd4d94341e01ad18f380949f2f89faefa23753b649d8",
+      "status": "added",
+      "role": "test",
+      "tests": 14
+    },
+    {
+      "path": "test/spine/batch.test.mjs",
+      "sha256": "d16cccabfcca256e99fe1d13322d5f40b5ae0454ddb32bf383bdbb5b819b6755",
+      "status": "added",
+      "role": "test",
+      "tests": 98
+    },
+    {
+      "path": "test/spine/gate-reading.test.mjs",
+      "sha256": "b300351558cefd1ad70d457225aeccc358780700c027da021e3b63878e8b9ef6",
+      "status": "added",
+      "role": "test",
+      "tests": 14
+    },
+    {
+      "path": "test/spine/spec-meter.test.mjs",
+      "sha256": "22ab4b385e8ffb175e849e5a6e2b911df6a13a0c05b5e5846701023373cb5d1f",
+      "status": "changed",
+      "role": "test",
+      "tests": 39
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "c5b84bfb930b24570493f2c9ca9ad22fc8349a6dfa6276d7003794635388611f",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "a67388b49fcb7089a452fea2eceec5663436053ef6eaa34ceee40e4ff20f13ee",
+      "class": "source"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "717caca651bd5982b86ad621e3a579d7ebe91b500d1044256cb6a850d0fdb4a3",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "db69a6ba1e6c76842f45c451520966f57b67302f4763e25662bcff8753a18b14",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "cefa3a337f3e425044c75e86e6ce8eb0dbfd978fc51e07d44e80ad083358eac5",
+      "class": "prose"
+    },
+    {
+      "path": "lib/batch-cli.mjs",
+      "sha256": "997da64b4fa253d1bf7cefa09f09dc6902da959d35a36908299c204b136a1104",
+      "class": "source"
+    },
+    {
+      "path": "lib/batch.mjs",
+      "sha256": "9b8b17f41566c584b8285b2a11c7be00847379dabc8a59925c00202abc12cf55",
+      "class": "source"
+    },
+    {
+      "path": "lib/checkpoint-cli.mjs",
+      "sha256": "bc3dc231aad312421bed0b5192c9bacea98aed235926896f281bdad4111c4778",
+      "class": "source"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "sha256": "eebddc3500aafc5765c7cb74f32f51bc78fd984f2f530bd08101869bd7688a5f",
+      "class": "source"
+    },
+    {
+      "path": "lib/gate-reading.mjs",
+      "sha256": "1889be06d67cb82da3d1e0375a7943e1fee1627f414c1f9e724a48cd9138201c",
+      "class": "source"
+    },
+    {
+      "path": "lib/help-cli.mjs",
+      "sha256": "f9fffbc12369bb49e68d13df0f4a39b993619d49dbb303c4af47584218469edc",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "ecc32bbbffd8186d2096ce8c4061ad2e79946aaff51cfb044eec4a10c6e17d83",
+      "class": "source"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "sha256": "f0ec391b4391f273a513ebb9224538c44064cf5f1583f0bb72470e4ca1d1d00e",
+      "class": "source"
+    },
+    {
+      "path": "shared/EXPLORE-BRIEF.md",
+      "sha256": "10a14127ccadfe987408337ab7f2413d115f8e9277550e850046d9a635e8b7c4",
+      "class": "prose"
+    },
+    {
+      "path": "skills/dispatch/SKILL.md",
+      "sha256": "5ad62cf0beb1b4e0261f9a98a7b8a623288fc847aa7d768fc8583baddb175279",
+      "class": "prose"
+    },
+    {
+      "path": "skills/explore/SKILL.md",
+      "sha256": "efbed05dc9f1bccbe9bb3ac420d8b5464df98975c70601f5846a410edabebebe",
+      "class": "prose"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "sha256": "5c0767d0a26793f38f624a945b62a6af65f1a13188b1a09931f658e6179956f6",
+      "class": "prose"
+    },
+    {
+      "path": "skills/spec/batch.md",
+      "sha256": "0926901db01f92faa46d595a9b7ceb3364aad4bf819aa97c96e633b4fe433028",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 9,
+    "oracleLines": 8224,
+    "heldBackFiles": 5,
+    "heldBackTests": 385
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:38:50.886Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/batch-cli.test.mjs",
+        "test/spine/batch.test.mjs",
+        "test/spine/gate-reading.test.mjs",
+        "test/spine/spec-meter.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/batch-cli.test.mjs",
+        "test/spine/batch.test.mjs",
+        "test/spine/gate-reading.test.mjs",
+        "test/spine/spec-meter.test.mjs"
+      ]
+    }
+  }
+}

@@ -1028,3 +1028,53 @@ test(`${AG_PINS}: the regression table decides the same with and without the m f
     assert.equal(multi.test(text), plain.test(text), `m flag changes the answer: ${label}`)
   }
 })
+
+// --- probe texts (spec: evals/capture) -----------------------------------------
+//
+// A reviewer-replay draft carries `probes/<nn>-<slug>.json` beside each grader:
+// `{ grader, match, reject }`. `probeProblems(caseDir)` in lib/evals-capture.mjs
+// names each `match` a pattern misses and each `reject` it accepts, and the list
+// is empty only when a pattern tells the finding apart from a reply that merely
+// names the file. A drafted pattern is a bare file path and fails this on
+// purpose: it cannot enter the suite until a person has written a better one.
+
+test('probe texts — every case in the suite that holds probes/ has none that fail', async () => {
+  const mod = await import('../lib/evals-capture.mjs')
+  assert.equal(typeof mod.probeProblems, 'function', 'lib/evals-capture.mjs exports probeProblems')
+  const withProbes = readdirSync(EVALS_DIR, { withFileTypes: true })
+    .filter(e => e.isDirectory() && existsSync(join(EVALS_DIR, e.name, 'probes')))
+    .map(e => e.name)
+  for (const name of withProbes) {
+    assert.deepEqual(mod.probeProblems(join(EVALS_DIR, name)), [], `evals/${name}: a probe text fails its grader`)
+  }
+})
+
+test('probe texts — a scratch case whose pattern is a bare file path names its grader', async () => {
+  const mod = await import('../lib/evals-capture.mjs')
+  assert.equal(typeof mod.probeProblems, 'function', 'lib/evals-capture.mjs exports probeProblems')
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const suite = mkdtempSync(join(tmpdir(), 'probe-texts-'))
+  try {
+    const caseDir = join(suite, 'draft')
+    mkdirSync(join(caseDir, 'graders'), { recursive: true })
+    mkdirSync(join(caseDir, 'probes'), { recursive: true })
+    writeFileSync(
+      join(caseDir, 'graders', '01-settle-drift.md'),
+      `---\ntype: regex\npattern: 'lib/settle\\.mjs'\nweight: 1\n---\n\nunconfirmed\n`
+    )
+    writeFileSync(
+      join(caseDir, 'probes', '01-settle-drift.json'),
+      JSON.stringify({
+        grader: '01-settle-drift.md',
+        match: 'blocker lib/settle.mjs:12 settle drift ends the run early',
+        reject: ['I read lib/settle.mjs and found no defect in it.']
+      })
+    )
+    const problems = mod.probeProblems(caseDir)
+    assert.ok(Array.isArray(problems) && problems.length > 0, 'the bare-path pattern accepts a reply that only names the file')
+    assert.ok(JSON.stringify(problems).includes('01-settle-drift'), `the grader is named: ${JSON.stringify(problems)}`)
+  } finally {
+    rmSync(suite, { recursive: true, force: true })
+  }
+})

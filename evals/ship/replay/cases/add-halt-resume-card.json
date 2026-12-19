@@ -1,0 +1,120 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "add-halt-resume-card",
+  "revision": "96211f7a643e",
+  "kind": "shipped-change",
+  "change": "add-halt-resume-card",
+  "fixes": null,
+  "base": "08cf7cf19042807eca8afd35406412a7f327911d",
+  "commit": "79a0ce457b8763fbc3ba8f3deda92b29906619a7",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/add-halt-resume-card",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/spine/receipt.test.mjs",
+      "sha256": "a6112797cf12b71f110a05f6762ad7630d96f79c473f2e4076867f36a11d09e2",
+      "status": "changed",
+      "role": "test",
+      "tests": 31
+    },
+    {
+      "path": "test/spine/resume-card.test.mjs",
+      "sha256": "91c3dee4d30ccb41e894a843b0d1465a56ae6fc57d06dc011df329ef7513e7af",
+      "status": "added",
+      "role": "test",
+      "tests": 15
+    },
+    {
+      "path": "test/spine/root-isolation.test.mjs",
+      "sha256": "57c4d4cf28243d6a2a432c099782d6db1aefc03eedca734b5d98acaac62439eb",
+      "status": "changed",
+      "role": "test",
+      "tests": 1
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "b41de7c02925b9f087f921c4cb580a6c19ef7a11b42607a39c0fc7b1d294cb5c",
+      "status": "changed",
+      "role": "test",
+      "tests": 67
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "104538f242352538f534ecff68f7892787dcfec7778b0f1334c6eba07eb4c2d7",
+      "class": "prose"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "abccab3da2f830cda3a2b1a0deca7da1c991954c75ca2fe89a758525e3f7fe8a",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "7c6bed15e7c464616b840f208237a49b92eac9084dddb7c2429bfa983d56f383",
+      "class": "prose"
+    },
+    {
+      "path": "docs/11-the-indicators.md",
+      "sha256": "d2e19a94e3f85f390dd17092775c437d2062f9ae91e44a8b156cd0b6d1265757",
+      "class": "prose"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "46bd3edf2b9dfe8b5dafd36385d71d2ad8a513d0a0c7c70a1db0eb7afc3244a2",
+      "class": "source"
+    },
+    {
+      "path": "lib/receipt.mjs",
+      "sha256": "53253af30fd69f0cca3f655b6cc72277c429eb74efa957d1d2ff6eadabb7fb8b",
+      "class": "source"
+    },
+    {
+      "path": "lib/resume-card.mjs",
+      "sha256": "b1a33319e030eed2016f2f774ed2d4e51d700e2c8dfe8f8821df00241076bce3",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "5e3cf406667ea47edc151a9d5123e888f09c6d82d13e1340bba56a869e9d2ed0",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 4,
+    "oracleLines": 4247,
+    "heldBackFiles": 4,
+    "heldBackTests": 114
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:42:22.759Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/receipt.test.mjs",
+        "test/spine/resume-card.test.mjs",
+        "test/spine/run.test.mjs"
+      ],
+      "passes": [
+        "test/spine/root-isolation.test.mjs"
+      ]
+    },
+    "reference": {
+      "passes": [
+        "test/spine/receipt.test.mjs",
+        "test/spine/resume-card.test.mjs",
+        "test/spine/root-isolation.test.mjs",
+        "test/spine/run.test.mjs"
+      ]
+    }
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "measure-cost-per-task",
+  "revision": "41ff274b9c36",
+  "kind": "shipped-change",
+  "change": "measure-cost-per-task",
+  "fixes": null,
+  "base": "9305d2dda5fe1aedb1b7202372db5a3cb495b663",
+  "commit": "7cecae5ea9ddde6004c938a18dc99d9fc68988ce",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/measure-cost-per-task",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/spine/cost-per-task.test.mjs",
+      "sha256": "a52536367bb43c9f4d3c515a1d83685af3b3cf57e9844c298a302fe59415cdbb",
+      "status": "added",
+      "role": "test",
+      "tests": 32
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "61b6ef463aaabf94ff1e221e55908764b066300b3a9eb3c9153afa6bbbfbf52a",
+      "status": "changed",
+      "role": "test",
+      "tests": 27
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "c7756cde772b1d0c75380519d58be38a1da22919b885910d03b6175191e516b7",
+      "class": "prose"
+    },
+    {
+      "path": "docs/14-evals.md",
+      "sha256": "9909a93847fc4060034a6fcd2e54d64d4bda751792fa4998746f11533df74fb2",
+      "class": "prose"
+    },
+    {
+      "path": "evals/ship/agent/main.mjs",
+      "sha256": "2e438970485b4ce515b754711e520ba52649944b54b4a1de9f99cbda4c69c62d",
+      "class": "source"
+    },
+    {
+      "path": "evals/ship/agent/model.mjs",
+      "sha256": "87a65efe89f0336ae25bfc3e9e454fec6dc19ad0aafd0d6ff548a50ad39febc7",
+      "class": "source"
+    },
+    {
+      "path": "evals/ship/arms.mjs",
+      "sha256": "5b184c10337e6216dc851b18fedab391ca899ef8cede3d57881da43d99fc7531",
+      "class": "source"
+    },
+    {
+      "path": "evals/ship/matrix.mjs",
+      "sha256": "21cf80bab2fef03331f47d062741aa06c2479bc4aa4090dc22eb58c50bbf1fcb",
+      "class": "source"
+    },
+    {
+      "path": "lib/eval-history.mjs",
+      "sha256": "bae1fa7be236cc7fc23d3ae68e40b75d49757e220f3ffac82c5e0166da0a17c6",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "93d59b257c4a95d7e4cac7263c2f387086c70259db0c1770b8440ba0e02ad273",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 6,
+    "oracleLines": 2662,
+    "heldBackFiles": 2,
+    "heldBackTests": 59
+  },
+  "type": "feat",
+  "heldOut": true,
+  "admitted": {
+    "at": "2026-12-19T16:51:37.560Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/cost-per-task.test.mjs",
+        "test/spine/limits.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/spine/cost-per-task.test.mjs",
+        "test/spine/limits.test.mjs"
+      ]
+    }
+  }
+}

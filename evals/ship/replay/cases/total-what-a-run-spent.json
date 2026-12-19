@@ -1,0 +1,237 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "total-what-a-run-spent",
+  "revision": "a29d2d66eca4",
+  "kind": "shipped-change",
+  "change": "total-what-a-run-spent",
+  "fixes": null,
+  "base": "7085aad0cdf49d4703e2e72c220224c4934fb19c",
+  "commit": "a713969dc49ae7bd4587fe33ab5a0d6875abf98b",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/total-what-a-run-spent",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "base"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "c08ed47b01c08a3da6d59307c87901a4210347d46f1af075e3b3c7766a71dbc0",
+      "status": "changed",
+      "role": "test",
+      "tests": 248
+    },
+    {
+      "path": "test/spine/agent-usage.test.mjs",
+      "sha256": "388edf6460b7410f64b01b21cfa9e1f1a68a3234a7153d84a11d9704e3a80dce",
+      "status": "changed",
+      "role": "test",
+      "tests": 63
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "7ae0f058775d2df5f774834acd1018b043d2faa46240d4306ce59be476b24bd1",
+      "status": "changed",
+      "role": "test",
+      "tests": 61
+    },
+    {
+      "path": "test/spine/price-usage.test.mjs",
+      "sha256": "0310cb6a48e9bbf1410da1af89def94b13682694620d7346d68bc1ed2eddab9e",
+      "status": "added",
+      "role": "test",
+      "tests": 14
+    },
+    {
+      "path": "test/spine/receipt.test.mjs",
+      "sha256": "497c86d91f90e45ef5f58e4d188d99b7bab6ed24746de25efc9f1e902477a5dc",
+      "status": "changed",
+      "role": "test",
+      "tests": 72
+    },
+    {
+      "path": "test/spine/report.test.mjs",
+      "sha256": "7511c5e2641b954747b823fc7f5582e92c48a298416e68bad987ce66ba5aaf2b",
+      "status": "changed",
+      "role": "test",
+      "tests": 83
+    },
+    {
+      "path": "test/spine/run-log.test.mjs",
+      "sha256": "8b76096c869db16cb77b5e5dfb2d8c8e89bd55e86faa9ae4ca9d96bbb2a5f48f",
+      "status": "changed",
+      "role": "test",
+      "tests": 102
+    },
+    {
+      "path": "test/spine/run-spend.test.mjs",
+      "sha256": "d866563137857302a99c90707dd01fc38392fbe6520d9033d883721c2920207f",
+      "status": "added",
+      "role": "test",
+      "tests": 32
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "60aea8a35da39d2d32d6fb14c3b3070671e89d45e3164e9394794ea4761fe75e",
+      "status": "changed",
+      "role": "test",
+      "tests": 406
+    },
+    {
+      "path": "test/spine/ship-eval-agent.test.mjs",
+      "sha256": "dc7d37b02a62f97f43c3aa09b7f6e29aaeeb5a0d6d4f82869b8adaf5dfc1c537",
+      "status": "changed",
+      "role": "test",
+      "tests": 29
+    },
+    {
+      "path": "test/spine/ship-outcome-eval.test.mjs",
+      "sha256": "319638bee5a6864ccd403bc5e0369d11238d8ee258074136f6144b57ab1604e9",
+      "status": "changed",
+      "role": "test",
+      "tests": 29
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "0d99140a3b7809fd604522d0037e3dad24467a5047ac3184f44bad26c2b3b9ee",
+      "class": "prose"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "d62d649b7c25e80608d2856fba43dcf870ce177792481e518ec05725442b60f8",
+      "class": "prose"
+    },
+    {
+      "path": "docs/06-why-it-works.md",
+      "sha256": "685f86f58bdbbf883c37b6ac850bcad5272a35e6f3a879cf83ec574116b226ed",
+      "class": "prose"
+    },
+    {
+      "path": "docs/11-the-indicators.md",
+      "sha256": "8fe88272c35a8f7502994c9d5ae75c61c2c9ab0477f4fb6e1e89b30a6e315e5c",
+      "class": "prose"
+    },
+    {
+      "path": "docs/14-evals.md",
+      "sha256": "1858f8e8a1ef14bfb8e285dada1b940c3b6dcfabbade01d5bb866db2a453ad87",
+      "class": "prose"
+    },
+    {
+      "path": "evals/ship/README.md",
+      "sha256": "ce64a9ffe6c6b64ac557074212c9bfbac9aad7e2e1b11794863c4dbbd89930cd",
+      "class": "prose"
+    },
+    {
+      "path": "evals/ship/agent/main.mjs",
+      "sha256": "8c3915d4a208456dca159b77ea42b03368c762109edf50e95adcd6787b728299",
+      "class": "source"
+    },
+    {
+      "path": "evals/ship/agent/model.mjs",
+      "sha256": "d3221f0f527defa4cd058208bf28ed96d21be7ff9427b8b5f9c73abf6e66c395",
+      "class": "source"
+    },
+    {
+      "path": "evals/ship/arms.mjs",
+      "sha256": "8fc9f47fef45d909d5b041069d1f2a48966c1d2de2bd8a496699c1f0377cbdb7",
+      "class": "source"
+    },
+    {
+      "path": "lib/agent-usage.mjs",
+      "sha256": "72af437d659f0df18756184b673975f30910118200bcee72e368c9b19146c6d0",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "eb48852d812b72327880f9c0cb4f83d221dc113cf1a00cf087bfe1c24e678b26",
+      "class": "source"
+    },
+    {
+      "path": "lib/price-usage.mjs",
+      "sha256": "3ebd94237ce293ddc12f0de1d272ff6f75665cc0384192d26814ce877a18b102",
+      "class": "source"
+    },
+    {
+      "path": "lib/receipt.mjs",
+      "sha256": "56f0b1e194279a1489b618e17aa0e4c9adec1e8160ce5a24e36ead852ee8950b",
+      "class": "source"
+    },
+    {
+      "path": "lib/report-html.mjs",
+      "sha256": "eebe31fdf9b2e6e79bfd3e446581b3969ed4bf47ed6020eb6204d0a82495fe78",
+      "class": "source"
+    },
+    {
+      "path": "lib/report.mjs",
+      "sha256": "511a052ea4338f2e84ccd514204dee885ad72818c884319096526f7cac97a414",
+      "class": "source"
+    },
+    {
+      "path": "lib/run-log.mjs",
+      "sha256": "fcc0663630e8d2940a86eb8aa386762eaa4d51784adbd0033d6518acbf317733",
+      "class": "source"
+    },
+    {
+      "path": "lib/run-spend.mjs",
+      "sha256": "73b9bd0d1d17cab6a82cdeb8efab907846ece6d8d096fb06751473ba8cfed8a7",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "630c95d643461ada173bfb8e2032eac690f101bfa29da982d43c4d47247fe91b",
+      "class": "source"
+    },
+    {
+      "path": "skills/report/SKILL.md",
+      "sha256": "13d08e6e2a9dd442e29dbc8e512f88d8b80d85f6cc05d4424522608f9dcb4e69",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 12,
+    "oracleLines": 13202,
+    "heldBackFiles": 11,
+    "heldBackTests": 1139
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:47:06.504Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/agent-usage.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/price-usage.test.mjs",
+        "test/spine/receipt.test.mjs",
+        "test/spine/report.test.mjs",
+        "test/spine/run-log.test.mjs",
+        "test/spine/run-spend.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/ship-eval-agent.test.mjs",
+        "test/spine/ship-outcome-eval.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/agent-usage.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/price-usage.test.mjs",
+        "test/spine/receipt.test.mjs",
+        "test/spine/report.test.mjs",
+        "test/spine/run-log.test.mjs",
+        "test/spine/run-spend.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/ship-eval-agent.test.mjs",
+        "test/spine/ship-outcome-eval.test.mjs"
+      ]
+    }
+  }
+}

@@ -13,6 +13,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
+import { BOUNDARY_ENV } from '../replay-boundary.mjs'
 
 /** How much of a file the agent may read in one call. */
 const MAX_READ_BYTES = 256 * 1024
@@ -139,6 +140,10 @@ export function createToolExecutor({ cwd, commandTimeoutMs = DEFAULT_COMMAND_TIM
   // A fixture's own test suite has no business reading it, and a command that
   // could would put the key one `env` away from anything the agent writes.
   const commandEnv = { ...(env || process.env) }
+  // The boundary's words, when a scored replay set them, go before the shell of
+  // run_command. The variable is the runner's, never the command's own.
+  const boundaryText = commandEnv[BOUNDARY_ENV]
+  delete commandEnv[BOUNDARY_ENV]
   delete commandEnv.ANTHROPIC_API_KEY
   delete commandEnv.ANTHROPIC_AUTH_TOKEN
   delete commandEnv.INTERLOCK_EVAL_USAGE_FILE
@@ -166,7 +171,20 @@ export function createToolExecutor({ cwd, commandTimeoutMs = DEFAULT_COMMAND_TIM
         if (typeof args.command !== 'string' || !args.command.trim()) {
           return { content: 'command is required', isError: true }
         }
-        const r = spawnSync('sh', ['-c', args.command], {
+        let argv = ['sh', '-c', args.command]
+        if (typeof boundaryText === 'string' && boundaryText) {
+          let words
+          try {
+            words = JSON.parse(boundaryText)
+          } catch {
+            words = null
+          }
+          if (!Array.isArray(words) || words.length === 0 || !words.every(w => typeof w === 'string' && w)) {
+            return { content: 'the boundary words are unreadable, so no command was run', isError: true }
+          }
+          argv = [...words, ...argv]
+        }
+        const r = spawnSync(argv[0], argv.slice(1), {
           cwd,
           env: commandEnv,
           encoding: 'utf8',

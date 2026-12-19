@@ -960,3 +960,88 @@ test('report reverts — the unprinted list is not bounded by maxListed', async 
   assert.equal(out.landing.perRun.length, 1)
   assert.equal(out.placed.length, 3)
 })
+
+// --- the later-fix commits per landed run (build-eval-cases-from-what-already-shipped 1.4) ---
+//
+// Task 2.3 exports `laterFixCommits(runs, read, { windowDays })` from lib/report-landing.mjs. It is
+// built in the loop that counts the later fixes and returns an array, one entry for each landed run
+// whose window is closed and whose commit added a file:
+//   { runId, change, commit, landedAt, fixes: [<commit id>, ...] }
+// `commit` is the run's own recorded commit and `landedAt` the ISO time `perRun` carries. A run
+// without such a window or file has no entry.
+
+const fixCommits = async (runs, read, over = {}) =>
+  (await mod()).laterFixCommits(runs, read, { windowDays: WINDOW, ...over })
+
+test('later fix commits — each entry names the run, its change, commit and landing, and the fixes counted', async () => {
+  const tail = [fix(20, T0 + 2 * DAY, WIDGET), fix(21, T0 + 3 * DAY, WIDGET, 'revert: drop the widget')]
+  const read = readOf(world(tail))
+  const list = await fixCommits([run('a', H(2))], read)
+  assert.equal(list.length, 1)
+  const [entry] = list
+  assert.equal(entry.runId, 'a')
+  assert.equal(entry.change, 'add-widget')
+  assert.equal(entry.commit, H(2))
+  assert.equal(entry.landedAt, iso(T0))
+  assert.deepEqual([...entry.fixes].sort(), [H(20), H(21)].sort())
+})
+
+test('later fix commits — the length of each list equals laterFixes over the existing later-fix fixtures', async () => {
+  const modified = [{ status: 'M', path: 'src/widget.js' }]
+  const other = [{ status: 'M', path: 'src/old.js' }]
+  const worlds = [
+    readOf(world([fix(20, T0 + 2 * DAY, modified)])),
+    readOf(world([fix(20, T0 + 2 * DAY, modified), fix(21, T0 + 4 * DAY, modified)])),
+    readOf(world([fix(20, T0 + 2 * DAY, other)])),
+    readOf(world([])),
+    readOf(world([fix(21, T0 + (WINDOW + 1) * DAY, modified), fix(20, T0 - 60, modified)], { tipAt: T0 + (WINDOW + 5) * DAY })),
+    readOf(world([fix(20, T0 + DAY, modified, 'Revert "feat: add widget"')]))
+  ]
+  for (const read of worlds) {
+    const runs = [run('a', H(2))]
+    const { landing } = await figures(runs, read)
+    const list = await fixCommits(runs, read)
+    const counted = landing.perRun[0].laterFixes
+    assert.equal(list.length, 1)
+    assert.equal(list[0].fixes.length, counted)
+  }
+})
+
+test('later fix commits — a run whose window is open has no entry, with a fix inside it or without one', async () => {
+  const open = { tipAt: T0 + 5 * DAY }
+  for (const tail of [[], [fix(20, T0 + 2 * DAY, WIDGET)]]) {
+    const list = await fixCommits([run('a', H(2))], readOf(world(tail, open)))
+    assert.deepEqual(list, [])
+  }
+})
+
+test('later fix commits — a run whose commit added no file has no entry', async () => {
+  const modifiedOnly = [{ status: 'M', path: 'src/widget.js' }]
+  const list = await fixCommits([run('a', H(2))], readOf(world([fix(20, T0 + DAY, WIDGET)], { branchFiles: modifiedOnly })))
+  assert.deepEqual(list, [])
+})
+
+test('later fix commits — a fix after the window is in no list', async () => {
+  const tail = [fix(20, T0 + (WINDOW + 1) * DAY, WIDGET)]
+  const list = await fixCommits([run('a', H(2))], readOf(world(tail, { tipAt: T0 + (WINDOW + 5) * DAY })))
+  assert.equal(list.length, 1)
+  assert.deepEqual(list[0].fixes, [])
+})
+
+test('later fix commits — a fix that changes files two runs added is in both lists', async () => {
+  const tail = [fix(20, T0 + 2 * DAY, WIDGET)]
+  const runs = [run('a', H(2)), run('b', H(2), { startedAt: iso(T0 - 3600) })]
+  const list = await fixCommits(runs, readOf(world(tail)))
+  assert.deepEqual(list.map(e => e.runId).sort(), ['a', 'b'])
+  for (const entry of list) assert.deepEqual(entry.fixes, [H(20)])
+})
+
+test('later fix commits — the report counts the same runs it lists, and a read that failed lists none', async () => {
+  const tail = [fix(20, T0 + 2 * DAY, WIDGET)]
+  const runs = [run('a', H(2)), run('b', null)]
+  const read = readOf(world(tail))
+  const { laterFixes } = await figures(runs, read)
+  const list = await fixCommits(runs, read)
+  assert.equal(new Set(list.flatMap(e => e.fixes)).size, laterFixes.fixCommits)
+  assert.deepEqual(await fixCommits(runs, { ok: false, reason: 'git history could not be read' }), [])
+})

@@ -1,0 +1,185 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "surface-prompt-cache-cost",
+  "revision": "1aaf138b93a0",
+  "kind": "shipped-change",
+  "change": "surface-prompt-cache-cost",
+  "fixes": null,
+  "base": "56b5b0dc783a1db3f73ca86f94fae93ae0f73cfd",
+  "commit": "744124887ce77a613add6f0ad79da3eacff1ac79",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/surface-prompt-cache-cost",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/spine/doctor.test.mjs",
+      "sha256": "b13c979669574551cd9cc6d0c6aac3a17592c8c74550bf5e1142c8e17921332f",
+      "status": "changed",
+      "role": "test",
+      "tests": 62
+    },
+    {
+      "path": "test/spine/host-adapters.test.mjs",
+      "sha256": "880d6dec8fccbabbf09b724b37525b2f9c7c369e5101385d111d7e9dfd095e27",
+      "status": "changed",
+      "role": "test",
+      "tests": 31
+    },
+    {
+      "path": "test/spine/host.test.mjs",
+      "sha256": "43e2b87d07e11b2f96c072cf16bdd43c73dc564745546d8fd27f82bf63b9373c",
+      "status": "changed",
+      "role": "test",
+      "tests": 15
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "6b0cb5fffb5b3fd8a2889143c24f85b8cef917fadb423b7800638416c2429aef",
+      "status": "changed",
+      "role": "test",
+      "tests": 22
+    },
+    {
+      "path": "test/spine/run-log.test.mjs",
+      "sha256": "c5da7b590101c664038b214920cb1d8d81d1ab00c0755937eed731517f4abdbf",
+      "status": "changed",
+      "role": "test",
+      "tests": 56
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "4eada4f02533092f8f94457bdbb5469e79803e7d4628c6013079754c4eb5c2cb",
+      "status": "changed",
+      "role": "test",
+      "tests": 65
+    },
+    {
+      "path": "test/spine/ship-eval-agent.test.mjs",
+      "sha256": "3caa326d5544ee2f0b25dbb059338a31cb8606fd1c615e266a68c43d86631097",
+      "status": "changed",
+      "role": "test",
+      "tests": 24
+    },
+    {
+      "path": "test/spine/ship-outcome-eval.test.mjs",
+      "sha256": "4917757ddd9a92cc3021f9feb6c315bae6b5d61413d64fea1a1b9de1d145096c",
+      "status": "changed",
+      "role": "test",
+      "tests": 19
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "sha256": "2d3b8e025f4d2eface7a65c887377672480091cc4552fe827d3ffe44045bfc70",
+      "status": "changed",
+      "role": "test",
+      "tests": 168
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "1b48c5ac24a589c7198420ed34ec793425aee0e53bf80c0db5c262034bc5cfcd",
+      "class": "prose"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "29624142fb6fd81fe9ae3f712e7cd08c1086cec9d5331d944f6fc0fe936f2ef1",
+      "class": "prose"
+    },
+    {
+      "path": "docs/06-why-it-works.md",
+      "sha256": "b08ad2a6942f39cbf9a0cf3961d92e4258ac716e6d06e2f3717724604fb30bad",
+      "class": "prose"
+    },
+    {
+      "path": "evals/ship/agent/main.mjs",
+      "sha256": "cfabd7d986cc9114552faef53108906c77edaf651f7ff7e0d90d0b6b496eaba0",
+      "class": "source"
+    },
+    {
+      "path": "evals/ship/agent/model.mjs",
+      "sha256": "a327de477e98b0fbd06975b0c6133833073e0185a26e63a886139fb8b4d56a80",
+      "class": "source"
+    },
+    {
+      "path": "lib/doctor.mjs",
+      "sha256": "2dc518525827d881c792f0a17b8a236ff1d8a3a599ac904e6b1d939c6f34b3b1",
+      "class": "source"
+    },
+    {
+      "path": "lib/host/claude-cli.mjs",
+      "sha256": "adf32b71568d732d295c227a8c4bea83e2c083aa2682b24c83055fc4dab9acf3",
+      "class": "source"
+    },
+    {
+      "path": "lib/host/registry.mjs",
+      "sha256": "b231bb6f95378c91e74dae9955db4043529e73eb683db8a861856a67fcb66196",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "d59768be96895df99795f3c017b53722f4c07affe54adfcf9cce539c5461fe2b",
+      "class": "source"
+    },
+    {
+      "path": "lib/receipt.mjs",
+      "sha256": "c36670eb6548b4c731915658d38f74028c11f15555d5c34a6b1b4862eba121a4",
+      "class": "source"
+    },
+    {
+      "path": "lib/run-log.mjs",
+      "sha256": "52fb2a0db55a1b42915d1fe793e0fe12946c64098ea90409bf993a3dd7c9b5e5",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "7efbce0ffd3e9f5e28166ebb49461c9bc3c2ffd5c230c1b9e90ca458c8950d9c",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 9,
+    "oracleLines": 6931,
+    "heldBackFiles": 9,
+    "heldBackTests": 462
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:43:54.974Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/doctor.test.mjs",
+        "test/spine/host-adapters.test.mjs",
+        "test/spine/host.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/run-log.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/ship-eval-agent.test.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "passes": [
+        "test/spine/ship-outcome-eval.test.mjs"
+      ]
+    },
+    "reference": {
+      "passes": [
+        "test/spine/doctor.test.mjs",
+        "test/spine/host-adapters.test.mjs",
+        "test/spine/host.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/run-log.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/ship-eval-agent.test.mjs",
+        "test/spine/ship-outcome-eval.test.mjs",
+        "test/workflows.test.mjs"
+      ]
+    }
+  }
+}

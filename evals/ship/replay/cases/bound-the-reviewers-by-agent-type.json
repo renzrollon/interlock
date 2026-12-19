@@ -1,0 +1,148 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "bound-the-reviewers-by-agent-type",
+  "revision": "37f527afe8d7",
+  "kind": "shipped-change",
+  "change": "bound-the-reviewers-by-agent-type",
+  "fixes": null,
+  "base": "234906b4861c7ef58a07fbdcc164085568bcaf1d",
+  "commit": "21f7a1b72fa6debc590dc37eb780fb1a98358411",
+  "source": "receipt",
+  "artifacts": "openspec/changes/bound-the-reviewers-by-agent-type",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "cd689363841d7e36e9a39d07a005d22a0cd5ea61a150e7bd139920568c3d8598",
+      "status": "changed",
+      "role": "test",
+      "tests": 182
+    },
+    {
+      "path": "test/spine/doctor.test.mjs",
+      "sha256": "cc5131d236b94170bc79a122ff1e0d78fe7c7a368464ce97a8e1d261ab9fe0f8",
+      "status": "changed",
+      "role": "test",
+      "tests": 148
+    },
+    {
+      "path": "test/spine/package.test.mjs",
+      "sha256": "46cac26197ee77985aed701288772cb4fb4a1441228536c0a9b146c5a110d70d",
+      "status": "changed",
+      "role": "test",
+      "tests": 56
+    },
+    {
+      "path": "test/spine/plugin-agents.test.mjs",
+      "sha256": "f4bfe15f17927177e9a95fb1568e2578a1068f047238c27b78e11a2dd32cb8ee",
+      "status": "changed",
+      "role": "test",
+      "tests": 7
+    },
+    {
+      "path": "test/spine/settle-cli.test.mjs",
+      "sha256": "3e3482203ce2047dea30b2c1fdb1e5a4fbfd7ec04f07cb79a4be23b3cdfbf04a",
+      "status": "changed",
+      "role": "test",
+      "tests": 95
+    },
+    {
+      "path": "test/spine/settle-meter.test.mjs",
+      "sha256": "18c6952a2101e569a0197517197ecf0589b09f97c9598bc8043b2476f9e998d0",
+      "status": "changed",
+      "role": "test",
+      "tests": 121
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "dd087de26a219b711c2c2ab574b2593b11f914b663a3830e52261b16388fecb4",
+      "class": "prose"
+    },
+    {
+      "path": "agents/reviewer.md",
+      "sha256": "8b055e67c4d17e39531b9329784f3e4d262d05e89005e2f02b205629e71265da",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "28fb610f53a725a526b2c03cfaa1d4fc23a317e47ee3fd20ba769a32b0c83aa4",
+      "class": "prose"
+    },
+    {
+      "path": "docs/08-harness-landscape.md",
+      "sha256": "d9a2c9aa588168b9914055c1700ce4e924734e6522e8d4cf0938fa8dea809fb5",
+      "class": "prose"
+    },
+    {
+      "path": "docs/15-merge-confidence.md",
+      "sha256": "53521e67b75af9df576e2c88b227493a33410cc341b334311632a1c9e5c152bb",
+      "class": "prose"
+    },
+    {
+      "path": "lib/doctor.mjs",
+      "sha256": "0b38e2634ac921481ad3e088c3aab9413527147084ffc6c2091148e0ead36a57",
+      "class": "source"
+    },
+    {
+      "path": "lib/settle-cli.mjs",
+      "sha256": "4897b7df629f04e4a97696bf406136735e51d9f573cf6819ee9f4f86c2960410",
+      "class": "source"
+    },
+    {
+      "path": "skills/review-artifacts/SKILL.md",
+      "sha256": "aa634fd7e79f06bd679ec4fede64a4c897293c4e845ca0b8ede6a699e4f526a5",
+      "class": "prose"
+    },
+    {
+      "path": "skills/review-code/SKILL.md",
+      "sha256": "389177987e48d7d10664c0e528c74480f5ccb6251bab24db6c7b0eb0ec730c2d",
+      "class": "prose"
+    },
+    {
+      "path": "skills/settle/SKILL.md",
+      "sha256": "b2879cc627bf4da2985331dbc6dd062f1cdb6f079e1ae7b9e04fa4c1acabd0e4",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 2,
+    "oracleLines": 3135,
+    "heldBackFiles": 6,
+    "heldBackTests": 609
+  },
+  "type": "feat",
+  "heldOut": true,
+  "admitted": {
+    "at": "2026-12-19T15:46:21.417Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/doctor.test.mjs",
+        "test/spine/package.test.mjs",
+        "test/spine/plugin-agents.test.mjs",
+        "test/spine/settle-cli.test.mjs"
+      ],
+      "passes": [
+        "test/spine/settle-meter.test.mjs"
+      ]
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/doctor.test.mjs",
+        "test/spine/package.test.mjs",
+        "test/spine/plugin-agents.test.mjs",
+        "test/spine/settle-cli.test.mjs",
+        "test/spine/settle-meter.test.mjs"
+      ]
+    }
+  }
+}

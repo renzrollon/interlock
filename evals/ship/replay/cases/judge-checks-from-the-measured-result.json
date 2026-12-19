@@ -1,0 +1,161 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "judge-checks-from-the-measured-result",
+  "revision": "c8617457766f",
+  "kind": "shipped-change",
+  "change": "judge-checks-from-the-measured-result",
+  "fixes": null,
+  "base": "b75d28263b805ad4d13b31f09f84af001a09add7",
+  "commit": "7b94061d47c3542f2f95a572bc712af6a5e3bacf",
+  "source": "receipt",
+  "artifacts": "openspec/changes/judge-checks-from-the-measured-result",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "base"
+  },
+  "heldBack": [
+    {
+      "path": "test/fixtures/hosts/ship-answers.mjs",
+      "sha256": "abb094bae760283f2d3ca1bf729c2ed92a064d7b827a5c1bcea2853ca01e4742",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/helpers/ship-harness.mjs",
+      "sha256": "fed20b0e25999c6329cce6a270362abbf320f9ce869ce4d639abcfbd135e1caf",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "b0f2d2d78bea85628e869279df822a7f2c4c7fcd3e692e44bcd0aa0da27f8abc",
+      "status": "changed",
+      "role": "test",
+      "tests": 60
+    },
+    {
+      "path": "test/spine/run-judge.test.mjs",
+      "sha256": "63f095595f05204236ec69995ce496cc241ba8e3f9a6fe50d86474065c1e9759",
+      "status": "added",
+      "role": "test",
+      "tests": 97
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "821924a7c5bbd749febb06213db573ce70a1e3d6d5e3440460d153d08e5d0c50",
+      "status": "changed",
+      "role": "test",
+      "tests": 390
+    },
+    {
+      "path": "test/spine/verify.test.mjs",
+      "sha256": "49ecdb0d7e79e465af96306719cc372369207520bc659b63cd1291f45a0e3b30",
+      "status": "changed",
+      "role": "test",
+      "tests": 119
+    },
+    {
+      "path": "test/spine/waves.test.mjs",
+      "sha256": "ebda8658c4b69a7f666f644ac8fd40ccec2dd4873bc861906b59170b11048166",
+      "status": "changed",
+      "role": "test",
+      "tests": 264
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "sha256": "269e1342aa36fa5b7fcbc2622d7d416b85c7c4f4056b4ef84643bd34bf0d2155",
+      "status": "changed",
+      "role": "test",
+      "tests": 233
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "bd4316b233e9d8ecd703f6a876101c5e9035631dd9890feeb15bb2a8014b660d",
+      "class": "prose"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "f0aff662eca0370267e32f81f2abe6fc1973bc33187a8be88c260fa58c591207",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "7fd9f9d74c8471cf5738119acc178fa95296f41ec29ed789bf044991e2ca2413",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "cd17273826cc9b86b4c7bee986ab48d1100c4eb541ad3ffedf50adb3034a04a2",
+      "class": "prose"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "744a279b175f7792b33fa1226be2b950a1f197276e275cd887c724242653283c",
+      "class": "source"
+    },
+    {
+      "path": "lib/run-judge.mjs",
+      "sha256": "8c05c01b0a9d429efe6989b1b72a0677cb0457e39b2ad10d6b87987b615a71e7",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "3a28496a03ee23c9b172430590baa0927a6355ecdfeae94edf41663fb9fdd64c",
+      "class": "source"
+    },
+    {
+      "path": "lib/verify-exec.mjs",
+      "sha256": "f8d6a768adae101c9525cdc7aa7c64316914a96bb41252f778a41053ba92e80b",
+      "class": "source"
+    },
+    {
+      "path": "lib/verify.mjs",
+      "sha256": "f0835e465e070f96a49198f6f694119f77fcd2a7bc78ac16f2988c2ae14c13d6",
+      "class": "source"
+    },
+    {
+      "path": "lib/waves.mjs",
+      "sha256": "7bde47819edc1cdb1cab6ae6a4c1a912d9a63a4b89fbd5eb59d36183cfae3ee9",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 6,
+    "oracleLines": 11623,
+    "heldBackFiles": 8,
+    "heldBackTests": 1163
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T16:36:12.297Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/limits.test.mjs",
+        "test/spine/run-judge.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/verify.test.mjs",
+        "test/spine/waves.test.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/spine/limits.test.mjs",
+        "test/spine/run-judge.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/verify.test.mjs",
+        "test/spine/waves.test.mjs",
+        "test/workflows.test.mjs"
+      ]
+    }
+  }
+}

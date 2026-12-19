@@ -1,0 +1,199 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "join-a-run-to-what-merged-and-stop-at-a-spend-ceiling",
+  "revision": "ce7adfe3191f",
+  "kind": "shipped-change",
+  "change": "join-a-run-to-what-merged-and-stop-at-a-spend-ceiling",
+  "fixes": null,
+  "base": "5ba53a12e0bbc8d598a20ecdc90b09fd39cdb157",
+  "commit": "659e0b150f9247c2755635df35d749c22f70ec1d",
+  "source": "receipt",
+  "artifacts": "openspec/changes/join-a-run-to-what-merged-and-stop-at-a-spend-ceiling",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "base"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "7dc4cac2f9b20ae377f38638f3638c83dda6103ace0d976255e8e5f7311940a6",
+      "status": "changed",
+      "role": "test",
+      "tests": 261
+    },
+    {
+      "path": "test/spine/cli-arguments.test.mjs",
+      "sha256": "a6c482dac287004afb2764f00202507857c2ae0a2aabbe9d97673e0f77de8090",
+      "status": "changed",
+      "role": "test",
+      "tests": 25
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "7c91b9c00166d0571f9c8fa2307933b949e19f22f70af6c234837c534256952a",
+      "status": "changed",
+      "role": "test",
+      "tests": 70
+    },
+    {
+      "path": "test/spine/report-html.test.mjs",
+      "sha256": "71ac089e8090e1c9dea831831608a31a9bda19a84ce4d056a1680774aa74d496",
+      "status": "changed",
+      "role": "test",
+      "tests": 20
+    },
+    {
+      "path": "test/spine/report-landing.test.mjs",
+      "sha256": "b2e1e1c4053f7393690093522a975769220e542ff6e252516ec32a141809d3f7",
+      "status": "added",
+      "role": "test",
+      "tests": 39
+    },
+    {
+      "path": "test/spine/report.test.mjs",
+      "sha256": "49f31fa00dba65e98efea1b41a8f5d65c320287e66f2454088fbbb51fdd57ca3",
+      "status": "changed",
+      "role": "test",
+      "tests": 133
+    },
+    {
+      "path": "test/spine/run-ceiling.test.mjs",
+      "sha256": "04c12009b49eaf1dee624470a09bc5f3d2a7c5dddf009f5d37083454c4e88fdc",
+      "status": "added",
+      "role": "test",
+      "tests": 22
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "239eedc7c57c90a3353310d1e7a59c049601f76d4f7f3d2bc53a4dd82e6af5e0",
+      "status": "changed",
+      "role": "test",
+      "tests": 470
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "sha256": "9ca0ded67469c9af182bffcf496f4c0701b3f4c41d54c266500b7f8efe56d306",
+      "status": "changed",
+      "role": "test",
+      "tests": 242
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "3761ef181dd36c8df15ddcde96849aa93e8c3ed63d010546f8095bf65b3c6bcb",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "a0663bc966d8c36547a5d44389909f2eee870fedcaf87f6ae616c0575cda27c7",
+      "class": "source"
+    },
+    {
+      "path": "cli/interlock-run",
+      "sha256": "356ad127cd11eab44dc85c6c98e15ac9e718c32b065271ff74a377ecd118fbe8",
+      "class": "source"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "1edd603e9a7ab3238e53664035b3a5de72d8f0cab5ef0cdc024b76e7a4ff4720",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "82fe6d60e4c050f307527c010bf90723348003fa4b4249f6ee37b639496464d1",
+      "class": "prose"
+    },
+    {
+      "path": "docs/11-the-indicators.md",
+      "sha256": "256e9d3fcee51bddd5c249ddb1dc81ec0310bcd97752a2a8b0bc9e7c6b332acc",
+      "class": "prose"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "81f20fa8c9086187bbbd50ca020c2001e0bdbeb26e287b7b2385e474c64f228a",
+      "class": "source"
+    },
+    {
+      "path": "lib/report-html.mjs",
+      "sha256": "526911673ae61ee2e7deff25b6bd2e2adf5c9ef0c68c31ae219115c06373264d",
+      "class": "source"
+    },
+    {
+      "path": "lib/report-landing.mjs",
+      "sha256": "f2863e2b91a98e115b7c1cddda67cdf954cc3c9714b1f4aad7c4637897f71ab4",
+      "class": "source"
+    },
+    {
+      "path": "lib/report.mjs",
+      "sha256": "50430908429aac7ba3b4595f9c2360c182970c34b25149385535e18065628a0a",
+      "class": "source"
+    },
+    {
+      "path": "lib/run-ceiling.mjs",
+      "sha256": "b51ef0361a042116e86c23dbed82a9a91d25e0d71976e97107016383105adb88",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "8798480ed4802e1a99275ebb3edb47999db72fd7cb7c2183aac94c5817fa378e",
+      "class": "source"
+    },
+    {
+      "path": "skills/report/SKILL.md",
+      "sha256": "88294cd4766b718f708ae64115780bbe40c6fe5441ff89accf41b9c10aac084c",
+      "class": "prose"
+    },
+    {
+      "path": "skills/ship/SKILL.md",
+      "sha256": "7e6222a22572107b0052e9d57cc7b31426e4d3b1062f7f08be96e290d286da1f",
+      "class": "prose"
+    },
+    {
+      "path": "workflows/ship.js",
+      "sha256": "a7f81cd1ac31fb1ab297cca542a88c06f27621561f80aa283dc86337c57b4b64",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 9,
+    "oracleLines": 17279,
+    "heldBackFiles": 9,
+    "heldBackTests": 1282
+  },
+  "type": "feat",
+  "heldOut": true,
+  "admitted": {
+    "at": "2026-12-19T16:29:58.317Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/cli-arguments.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/report-html.test.mjs",
+        "test/spine/report-landing.test.mjs",
+        "test/spine/report.test.mjs",
+        "test/spine/run-ceiling.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/cli-arguments.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/report-html.test.mjs",
+        "test/spine/report-landing.test.mjs",
+        "test/spine/report.test.mjs",
+        "test/spine/run-ceiling.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/workflows.test.mjs"
+      ]
+    }
+  }
+}

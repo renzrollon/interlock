@@ -1,0 +1,470 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "fit-ship-and-graph-to-compiled-repos",
+  "revision": "999b205ab105",
+  "kind": "shipped-change",
+  "change": "fit-ship-and-graph-to-compiled-repos",
+  "fixes": null,
+  "base": "43dc7b6c79f5242cb970959ec68b338f9df559d9",
+  "commit": "5a6d164ae61bf73ebf45d99e74f2a254476d5816",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/fit-ship-and-graph-to-compiled-repos",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/graph/dotnet-bicep.test.mjs",
+      "sha256": "1cf146d96903887be037a595711c8895e4832a959d8f9c4d5eb247b2be105283",
+      "status": "added",
+      "role": "test",
+      "tests": 35
+    },
+    {
+      "path": "test/graph/fixtures/mini-bicep/infra/a.bicep",
+      "sha256": "f106d838c7411b3468716e1a9ea6d5f2ba6beb78a65ecad5ffd7e098607fc0a2",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-bicep/infra/main.bicep",
+      "sha256": "d09041f7632283677924cf615cf526b2a9fbf7ac3761727e7abf481d887febc4",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-bicep/infra/modules/storage.bicep",
+      "sha256": "13d04e6af98adc53bda54ac4205fe7c2a372cf7b0642064e103a117bd1125554",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-bicep/shared/b.bicep",
+      "sha256": "e9c7bb4d6e0dff4d50e3d85f2033b0851e3f64cc8e7dbcb2d3170417bafd198d",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/Api/Api.csproj",
+      "sha256": "ccc9ecacea7c1d04720e3a7ffaa1005f8c3f24825dcde3f17e2112b6eff97991",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/Api/Orphan.cs",
+      "sha256": "c1b1f64ec3d3e107489868840a6735fcd6c914b1b89219d901756b9b339bc29c",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/App/App.csproj",
+      "sha256": "afbf55e6c6099ae982b955048adaa0d068106a8b1b45fbdd802c5ba3024865a5",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/App/Dashboard.cs",
+      "sha256": "6dbf695a881c9c165317fa281027d1694d5da3c907c63bf4327c54b5a98bba47",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/App/Models/obj/Thing.cs",
+      "sha256": "c5df09aec298292eee26dd36523bb81c2c62cdf676f9fb2cdf8b83467df34728",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/App/bin/Debug/App.Generated.cs",
+      "sha256": "2b1eb412df705db6d30a53f7c2a495e03e58ff63f761eecca9f59abe2065553e",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/App/obj/Debug/net10.0/App.AssemblyInfo.cs",
+      "sha256": "4fe0d3d02c2acd962e275e8eb8c66f8d759f88ad8c7d7f6960b909fcc7339ffc",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/Core/Cache.Extra.cs",
+      "sha256": "26c6d9ce2c13929f24c7ae94f1a5173e9da1b60c3dc063fb1de2b9ac1268da43",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/Core/Core.csproj",
+      "sha256": "e2c08643e21eba9123e4b319840fec508efc44b473a7cab491d6188e5f6905ca",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/Core/DeviceMetricSource.cs",
+      "sha256": "d8c2f15c4a29e84c0964f4da6d77481653ea939e6b9428c7c96406f18bf2434b",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/Core/Sensors/Probe.cs",
+      "sha256": "cf1f7819b6618c0524489e8ed0253ce88e1b968293ff6a866a324a879fc92a5e",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/src/Core/Shapes.cs",
+      "sha256": "6bc4f22310861a748c3f25b4fe34e74a170fefe92f8233609d0c2700cdef0675",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/tests/Core.Tests/Core.Tests.csproj",
+      "sha256": "f80dc46c8c2274da4a7b93f1661ec8ee46f7b5a2221d33898e2838135d172e1f",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/fixtures/mini-dotnet/tests/Core.Tests/DeviceMetricSourceTests.cs",
+      "sha256": "3386f9bed566731e446a8fc8faa013d85673a7f0e8fb3bbf98c14419591244ab",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/graph/unreadable.test.mjs",
+      "sha256": "a243f5770d0f7bb6de336a9265faee7f3972b7237ae5effe330eb9c6ec5fe95e",
+      "status": "added",
+      "role": "test",
+      "tests": 16
+    },
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "ef95a477fa8419b5fea28a722c67109c6ac86b2a22dc71765162c988c334c88f",
+      "status": "changed",
+      "role": "test",
+      "tests": 103
+    },
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "8f26502914e14188386ccfd0ee6b047e89af2e62cb381a8c385f1954cadf97ab",
+      "status": "changed",
+      "role": "test",
+      "tests": 139
+    },
+    {
+      "path": "test/spine/implementer-prompt.test.mjs",
+      "sha256": "612c71163c322ded23abdb3793d50bea723e68b2fbc9284b954c9763c0c1a4c0",
+      "status": "changed",
+      "role": "test",
+      "tests": 41
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "de688547bddcf932f595478dadaad6f3335a4df6c93e22f6ff7d3400e4baa22d",
+      "status": "changed",
+      "role": "test",
+      "tests": 38
+    },
+    {
+      "path": "test/spine/outcomes.test.mjs",
+      "sha256": "db9973786123cc29e4cac5368120254e879f4b4ffffa61be0b79d6a27773b608",
+      "status": "changed",
+      "role": "test",
+      "tests": 34
+    },
+    {
+      "path": "test/spine/receipt.test.mjs",
+      "sha256": "d8d7f2d166ae0be5311943867470dd6fdf8ddf2b691740a1980aae8cabcd2f6e",
+      "status": "changed",
+      "role": "test",
+      "tests": 40
+    },
+    {
+      "path": "test/spine/resume-card.test.mjs",
+      "sha256": "206be5899c8ad9668c99f96cdd5b1d1170b57bc12190c1f3a8abca85974d92fa",
+      "status": "changed",
+      "role": "test",
+      "tests": 35
+    },
+    {
+      "path": "test/spine/run-log.test.mjs",
+      "sha256": "a981afb60bac50872d537d31394914905be99f148df40570a0ec11d73f8956c8",
+      "status": "changed",
+      "role": "test",
+      "tests": 74
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "17bfd022dcf149bb67a18e4a46ff076cfaa14377f2d6198ab91d065b5b5a422c",
+      "status": "changed",
+      "role": "test",
+      "tests": 170
+    },
+    {
+      "path": "test/spine/verify.test.mjs",
+      "sha256": "4468f619f0731e01880d37bc35340a9ad6fd29e771088eba5c682f3e1b65ce92",
+      "status": "changed",
+      "role": "test",
+      "tests": 81
+    },
+    {
+      "path": "test/spine/waves.test.mjs",
+      "sha256": "1d835fa8e07ac7d671512ab5071d4a23a1f2db9bc15492537e161ff55547f1e0",
+      "status": "changed",
+      "role": "test",
+      "tests": 232
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "sha256": "08d0081269cfb04221220485b1406234b615296cfe0c1523efb76976b8553630",
+      "status": "changed",
+      "role": "test",
+      "tests": 203
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "975f3e630d9d5bf9a0d2a2527c8980308d9f456ba35b9627e09c5af58f999708",
+      "class": "prose"
+    },
+    {
+      "path": "bin/interlock",
+      "sha256": "0299a43890a5ea1a6525e5ef5d085434d5906b2a4b1686bd520dd9b2766a4a82",
+      "class": "source"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "e56c2263d87366fe1dc3c89e0a83cc190d8579f04e7d463b6dec2d5a7ee762dc",
+      "class": "prose"
+    },
+    {
+      "path": "docs/06-why-it-works.md",
+      "sha256": "1a5582e9ecbe9fcddb0eb327b0f3bb303468d2b5862754fd6cca3d472d452b51",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "afce568b0d436f5b7583ab07a6869bd81c64c47dc4d758c13df04833b28ccc57",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "11cdd8990f23391bed02f8204d1586267dd4e9cab647a9553e6079c5e2591515",
+      "class": "prose"
+    },
+    {
+      "path": "lib/graph/cli.mjs",
+      "sha256": "dc812ed8a9bbd5adaa33cb40aabcf7f9cd77df162a7d35548a08110f2854020e",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/extract/bicep.mjs",
+      "sha256": "c5be6b50766a64edf3b6ef6883d8033c181f53b938ac66581c4b9ec05f7420ff",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/extract/create-extractor.mjs",
+      "sha256": "07e814f933df56dc4bd2f3a0427c3a011b55e64b91786890dbebef920a9669c1",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/extract/csharp.mjs",
+      "sha256": "63a616afdd85b94ed6d22c36d85b3a2e15e84118f179aa907437282b8ab4987d",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/extract/csproj.mjs",
+      "sha256": "5a34546538c60c9149cb9eaff448af3c3fb5086f71e5cf52b8d878b749ae19a5",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/extract/memory.mjs",
+      "sha256": "32b015f7e5916f1c20a90f61faf1fb81c94e60af236bf3066bdca024815b5275",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/extract/openspec.mjs",
+      "sha256": "088b9cc313535ae76831368220866f987fc6087ccbc82eacfe42e3d0ee799630",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/extract/walk.mjs",
+      "sha256": "a7735ea78a0f811837e2fb67638ca26b9ecad60037bafc8d98f8fc2a35268cd7",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/graph/build.mjs",
+      "sha256": "5d0ee477ea356182e42c55f2586fff5552c8dadfe8a085cd3055ad1c512ac65e",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/graph/link-csharp.mjs",
+      "sha256": "d26459b597557a4d375d072341ad8b4aac4f5f805d212fc84a44409fde8e1c3e",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/graph/query.mjs",
+      "sha256": "35682aa18127bbb4921231c6bbd4d3845a7fd7d7866126263c7023e079e17ed0",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/graph/report.mjs",
+      "sha256": "970c872a14eaf38ef04fcad39306fa8e6fddd035f406a4b5590ecbd89a10fc79",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/graph/update.mjs",
+      "sha256": "4d97dffc2f944a6415c7c6e1e59f5016ef3e5871409101339866bfbc8118b74f",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/paths.mjs",
+      "sha256": "6752ce727b7e7cb71d92209ea753c8596919b5ca389efa8a0f91ddcaf0e97788",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/retrieve/context.mjs",
+      "sha256": "66228d29ba4d1409659a6a1b89f6b7f219f8e3bbf1f6a18ee0a31e8af298ed8e",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/retrieve/docs-index.mjs",
+      "sha256": "a2ce2da64919eab5850670d8d8842a34a571ffd81c0cba00819c2498e9af6dc6",
+      "class": "source"
+    },
+    {
+      "path": "lib/graph/retrieve/markdown.mjs",
+      "sha256": "3c7daaee9d39702fd51dc57d4d53f2e77b6360e2bec2994932a594878d2f8bd3",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "98471d2e090318f34b1d4e49284085879ff145f5a3c9bf3ef7a964589e80ed7d",
+      "class": "source"
+    },
+    {
+      "path": "lib/outcomes.mjs",
+      "sha256": "a37dc593a0b1774fe8750e679c654817a246eca3595881c1ffad159c23f63405",
+      "class": "source"
+    },
+    {
+      "path": "lib/prompts/implementer.mjs",
+      "sha256": "b80ee8b66a36c9a28e1bd72657ffe050de1bff11787b1b1c448506275a4a32b4",
+      "class": "source"
+    },
+    {
+      "path": "lib/receipt.mjs",
+      "sha256": "39119220f108c9de4d1d70d6070238ec8e1b7207c44b106e5bdff24ccee4046e",
+      "class": "source"
+    },
+    {
+      "path": "lib/resume-card.mjs",
+      "sha256": "2375be5c516cb8acae9f573046eaedd0ee1c7b017be4bd87a5e70021a554b76b",
+      "class": "source"
+    },
+    {
+      "path": "lib/run-log.mjs",
+      "sha256": "1dbf1e6221e9acfea23856bce3c6722cddee8c6e10cc63eea7d6eb530c8b8296",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "4b71ae953e6c67f5d899da0e4184babe5a5709a6ce1c44f02cb840965e20808d",
+      "class": "source"
+    },
+    {
+      "path": "lib/verify.mjs",
+      "sha256": "75fc238a096d70a68a74d7c6b0830772fb99feaf723df218ac5339a070b2a419",
+      "class": "source"
+    },
+    {
+      "path": "lib/waves.mjs",
+      "sha256": "1fd1858a542a158b486b57e47a918e9b8a3128c2bcef9cf1f33088479271a35b",
+      "class": "source"
+    },
+    {
+      "path": "shared/TEST-PROFILE.md",
+      "sha256": "b1223f83c49e8ced45ad9244d075255f9b6a76c6ed5b8addcdde763e6cf11c9d",
+      "class": "prose"
+    },
+    {
+      "path": "skills/fix-tests/SKILL.md",
+      "sha256": "e8261d338ef31ba78172168ef197b4a09cd4abd92d74ab27542943d17b997fb0",
+      "class": "prose"
+    },
+    {
+      "path": "skills/graph/SKILL.md",
+      "sha256": "aa23b3625b33b788a21a3d6cf9d4eb58ef0805bc9b3c14c8f88a3e676fa13206",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 27,
+    "oracleLines": 18060,
+    "heldBackFiles": 32,
+    "heldBackTests": 1241
+  },
+  "type": "fix",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:45:53.193Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/graph/dotnet-bicep.test.mjs",
+        "test/graph/unreadable.test.mjs",
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/implementer-prompt.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/outcomes.test.mjs",
+        "test/spine/receipt.test.mjs",
+        "test/spine/resume-card.test.mjs",
+        "test/spine/run-log.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/verify.test.mjs",
+        "test/spine/waves.test.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/graph/dotnet-bicep.test.mjs",
+        "test/graph/unreadable.test.mjs",
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/implementer-prompt.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/outcomes.test.mjs",
+        "test/spine/receipt.test.mjs",
+        "test/spine/resume-card.test.mjs",
+        "test/spine/run-log.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/verify.test.mjs",
+        "test/spine/waves.test.mjs",
+        "test/workflows.test.mjs"
+      ]
+    }
+  }
+}

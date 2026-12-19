@@ -1,0 +1,163 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "judge-size-by-what-a-person-reads",
+  "revision": "9e906e2feceb",
+  "kind": "shipped-change",
+  "change": "judge-size-by-what-a-person-reads",
+  "fixes": null,
+  "base": "47a00acfab235eafbb8c9672579d68625f28fc67",
+  "commit": "234906b4861c7ef58a07fbdcc164085568bcaf1d",
+  "source": "receipt",
+  "artifacts": "openspec/changes/judge-size-by-what-a-person-reads",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "042094229e35ee024026e8fde16703478a7d3ed42d06c387c23ab45a73d34861",
+      "status": "changed",
+      "role": "test",
+      "tests": 283
+    },
+    {
+      "path": "test/spine/diff-reading.test.mjs",
+      "sha256": "3aaca7e8a56fa76743f44d6e7d18b884f4e58a69723f3c5a2f7a8d9df672f803",
+      "status": "added",
+      "role": "test",
+      "tests": 10
+    },
+    {
+      "path": "test/spine/merge-confidence.test.mjs",
+      "sha256": "d065605741f88bbde17fd44197c5af18eff81d22c80ba13c25d11b6c95b33f22",
+      "status": "changed",
+      "role": "test",
+      "tests": 267
+    },
+    {
+      "path": "test/spine/merge-evidence.test.mjs",
+      "sha256": "8aa37ec1dbba731e50b99c78d5810d45805be470aef95d0e201c46a622ac1ebe",
+      "status": "changed",
+      "role": "test",
+      "tests": 56
+    },
+    {
+      "path": "test/spine/review-policy.test.mjs",
+      "sha256": "686bc689d13a66fc1790ab1974620d9d42a9b2f9a9a35febe75b820684e42eaa",
+      "status": "changed",
+      "role": "test",
+      "tests": 48
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "29479d9e01617ded436fffd3407fdd002ed1ad35532dc413572004490952f736",
+      "class": "prose"
+    },
+    {
+      "path": "REVIEW.md",
+      "sha256": "c7871db64905e71255355b8df7525ec7c8a21926465ab9fa6e8e9a2e42c46464",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "69ebf9a3cb6ef3cb810d369f43b1fa0f3642a516903f204dff7c6d8b73029b49",
+      "class": "source"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "2a40613aaa948cf1326d7de86ce54e5218155932090f52a45f9a7128b935066f",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "628941339b9ca377ff46ec0534734ff6414955e41747f609e7cfc34da48949fa",
+      "class": "prose"
+    },
+    {
+      "path": "docs/12-repository-review-policy.md",
+      "sha256": "81cacf3f5bcd18a55d078c277638c6cf0a7bc43b6423fadadcfde6e27820f008",
+      "class": "prose"
+    },
+    {
+      "path": "docs/15-merge-confidence.md",
+      "sha256": "0acefc6c412d5b3f42aca5e38d8a11eb93ff0bb7484894c95c92f2ebac9cbe98",
+      "class": "prose"
+    },
+    {
+      "path": "lib/diff-reading.mjs",
+      "sha256": "835f32fd14793cc7d0f1c91222b4a0401023bcf0e106b5d70dde94ee5fe2c8d0",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "b830474f155f3a768ba61248411051e87df32c1019c8298743b20069c77d9fbc",
+      "class": "source"
+    },
+    {
+      "path": "lib/merge-confidence.mjs",
+      "sha256": "80ad9546ba47fe38ad2bf0082f3f080de15ee042203644f05c09ce038f17a958",
+      "class": "source"
+    },
+    {
+      "path": "lib/merge-evidence.mjs",
+      "sha256": "accfa5e502aeac12a707dad07451d3d3bd79aa93f119be4d4912b9a61c3eba83",
+      "class": "source"
+    },
+    {
+      "path": "lib/review-core.mjs",
+      "sha256": "99e6378bca562c479d9546b4e7ed6053df33ad6fbfe54cd19ed862928ef3713a",
+      "class": "source"
+    },
+    {
+      "path": "lib/risk.mjs",
+      "sha256": "eb91659a36d1bf8d68f32dccd0ec32fb0d32d6eaae6ed0d832fe813b76fa2f3e",
+      "class": "source"
+    },
+    {
+      "path": "lib/run-base.mjs",
+      "sha256": "7528ee90e209ecf80c1b9826b8fa24ff4a865c1967a450f4f6098aefbe244cf7",
+      "class": "source"
+    },
+    {
+      "path": "skills/review-code/REVIEW.template.md",
+      "sha256": "60b22d7ce79bfbe1b9057fed275453d2dfbaef56e28912c4950764f4097561b8",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 8,
+    "oracleLines": 10125,
+    "heldBackFiles": 5,
+    "heldBackTests": 664
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T16:37:39.515Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/cli.test.mjs",
+        "test/spine/diff-reading.test.mjs",
+        "test/spine/merge-confidence.test.mjs",
+        "test/spine/merge-evidence.test.mjs",
+        "test/spine/review-policy.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/spine/cli.test.mjs",
+        "test/spine/diff-reading.test.mjs",
+        "test/spine/merge-confidence.test.mjs",
+        "test/spine/merge-evidence.test.mjs",
+        "test/spine/review-policy.test.mjs"
+      ]
+    }
+  }
+}

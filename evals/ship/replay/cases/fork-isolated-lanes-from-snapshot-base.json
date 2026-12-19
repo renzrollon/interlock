@@ -1,0 +1,106 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "fork-isolated-lanes-from-snapshot-base",
+  "revision": "17c893592b9d",
+  "kind": "shipped-change",
+  "change": "fork-isolated-lanes-from-snapshot-base",
+  "fixes": null,
+  "base": "98c2fdba2d1d75852a27d1a08e99afbb08b84cd3",
+  "commit": "a1bc6aa81e2c854940d99880c103501a3a1598ab",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/fork-isolated-lanes-from-snapshot-base",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/spine/merge-lanes-fold.test.mjs",
+      "sha256": "098c4d6fad86ed909df9c028b17b02058f199ffb7067ffca7acd2d06e7fc49f8",
+      "status": "changed",
+      "role": "test",
+      "tests": 4
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "3b9c70cdb448dc22eaeff70cefba0e946002784e05972f96dcee2b183ca992da",
+      "status": "changed",
+      "role": "test",
+      "tests": 108
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "sha256": "aa9d3f96e51a95b05a63e32666bb831f33ea9bd7e6be8fe33882c46ed486eb78",
+      "status": "changed",
+      "role": "test",
+      "tests": 191
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "a77be157660f33d1d63998902ccd3187e4a02e25a4f199ba020c15d9c788c0c5",
+      "class": "prose"
+    },
+    {
+      "path": "bin/interlock",
+      "sha256": "810adae6d959b4f7f29ca8814e2c67d467252f8744c76eca5291f979b7cdb619",
+      "class": "source"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "86b7dcf75be45873a0b3a4c135ea5218c35864953a12a23b86370ef26c5f63a9",
+      "class": "prose"
+    },
+    {
+      "path": "docs/06-why-it-works.md",
+      "sha256": "64c0768f3bc85e0622f5b7375670c0104bf5896704a7af69f2ae0efc3be6dfe9",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "132d8c9303ebf47dd9becb5d0a81c68847cef40249173651f0a9d4cdd1c517ff",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "64b615965ae7ecb561c5fb17680d004d728c299c369cd56a7b2d38ad3336a01b",
+      "class": "prose"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "80cdcbcdc1e852ff3b01e87bcefecd0b2fcbb594104daf8334c456924feb9b19",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 2,
+    "oracleLines": 6276,
+    "heldBackFiles": 3,
+    "heldBackTests": 303
+  },
+  "type": "fix",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:43:07.385Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/run.test.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "passes": [
+        "test/spine/merge-lanes-fold.test.mjs"
+      ]
+    },
+    "reference": {
+      "passes": [
+        "test/spine/merge-lanes-fold.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/workflows.test.mjs"
+      ]
+    }
+  }
+}

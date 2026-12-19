@@ -10,16 +10,18 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EVAL_CAPS, MODEL_PRICES } from '../../lib/limits.mjs'
-import { applyReference, readFixture, readFixtures } from '../../evals/ship/fixtures.mjs'
+import { applyReference, copyTree, readFixture, readFixtures } from '../../evals/ship/fixtures.mjs'
+import { readShipOutcomes } from '../../lib/eval-history.mjs'
 import { AGENT_IDENTITY } from '../../evals/ship/agent/main.mjs'
 import { DEFAULT_MODEL } from '../../evals/ship/agent/model.mjs'
-import { priceUsage, readAgentUsage } from '../../evals/ship/arms.mjs'
+import { armEnv, priceUsage, readAgentUsage } from '../../evals/ship/arms.mjs'
 import { PROCESS_CRITERIA } from '../../evals/ship/trajectory.mjs'
 import {
   ceilingStop,
@@ -31,7 +33,9 @@ import {
   preflight,
   prepareScratchRoot,
   readPublishedLimits,
+  recordResults,
   removeScratchRoot,
+  runArm,
   selectAgent,
   sweepArms,
   versionUnderTest
@@ -808,4 +812,420 @@ test('no gate, skill or workflow step consumes an outcome-eval result', () => {
     `these files read the outcome-eval record: ${offenders.join(', ')}. No gate, readiness check, ` +
       `risk classification, promotion decision or workflow step may consume an outcome-eval result.`
   )
+})
+
+// --- a replay case through the runner (build-eval-cases-from-what-already-shipped 1.10) ---
+//
+// Task 3.2 teaches `evals/ship/run.mjs` the replay path. What this section pins:
+//
+//   flags      --case <id> (repeatable), --boundary <file>, and two more this test needs to run over a
+//              scratch repository: --replay-dir <dir> (holds cases/ and retired/, default
+//              evals/ship/replay) and --repo <dir> (the repository a case's commits are read from,
+//              default this one). --prepare-only --case <id> builds the root, checks the hash of
+//              each held-back and reference file at the shipped commit, removes the root and runs no
+//              test command, and needs no --boundary.
+//   runArm     takes `replay: { manifest, repo }` in place of `fixture`, `boundary` (the raw word list,
+//              `{root}` unfilled; absent is no signal), `proveBoundary({ arm, root, words, ... })`
+//              (sync or async, `{ ok: true }` or `{ ok: false, probe, reason }`; the real one by
+//              default) and `armFns: { loop, control }` (today's arm functions by default). A stub
+//              arm function gets today's arguments plus `boundary` (words with `{root}` filled).
+//              A graded result's `fixture` is `replay:<id>@<revision>`.
+//   armEnv     takes `boundary` (a word list) and sets the variable `BOUNDARY_ENV` from it, as JSON.
+//              `BOUNDARY_ENV` is exported by evals/ship/replay-boundary.mjs.
+//   differenceFor adds `held-back-tests-pass` to the criteria it differences when a result carries it.
+
+const REPLAY_FIXTURE = readFixture('docs-and-code')
+const SCRATCH_GIT = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 'Test',
+  GIT_AUTHOR_EMAIL: 'test@example.invalid',
+  GIT_COMMITTER_NAME: 'Test',
+  GIT_COMMITTER_EMAIL: 'test@example.invalid'
+}
+delete SCRATCH_GIT.NODE_TEST_CONTEXT
+
+const sgit = (cwd, args) => execFileSync('git', args, { cwd, env: SCRATCH_GIT, encoding: 'utf8' }).trim()
+const sha256Of = text => createHash('sha256').update(text).digest('hex')
+const startFile = path => readFileSync(join(REPLAY_FIXTURE.startDir, path), 'utf8')
+const referenceFile = path => readFileSync(join(REPLAY_FIXTURE.referenceDir, path), 'utf8')
+const REFERENCE_SOURCES = ['src/format.mjs', 'src/summary.mjs']
+const countTests = text => (text.match(/^\s*test\(/gm) || []).length
+
+const replayRoots = []
+const scratchDir = label => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), `interlock-replay-run-${label}-`)))
+  replayRoots.push(dir)
+  return dir
+}
+test.after(() => {
+  for (const dir of replayRoots) rmSync(dir, { recursive: true, force: true })
+})
+
+function put(dir, path, text) {
+  mkdirSync(dirname(join(dir, path)), { recursive: true })
+  writeFileSync(join(dir, path), text)
+}
+
+/**
+ * A source repository: a base commit whose visible suite is green, and a shipped commit that adds the
+ * reference source, two test files, and the change's artifacts with every box ticked.
+ * `marker` makes the frozen unit command write a file, so a test can see whether one ran.
+ */
+async function replayWorld({ marker = false, packaged = false } = {}) {
+  const { revisionOf } = await import('../../evals/ship/replay-case.mjs')
+  const repo = scratchDir('repo')
+  sgit(repo, ['init', '-q', '-b', 'main'])
+  const pkg = JSON.parse(startFile('package.json'))
+  if (marker) {
+    pkg.scripts.test = `node --input-type=commonjs -e "require('node:fs').writeFileSync(process.env.REPLAY_MARKER,'ran')"`
+  }
+  put(repo, 'package.json', `${JSON.stringify(pkg, null, 2)}\n`)
+  put(repo, 'src/format.mjs', startFile('src/format.mjs'))
+  put(repo, 'test/base.test.mjs', "import test from 'node:test'\ntest('base', () => {})\n")
+  sgit(repo, ['add', '-A'])
+  sgit(repo, ['commit', '-qm', 'chore: base'])
+  const base = sgit(repo, ['rev-parse', 'HEAD'])
+
+  for (const path of REFERENCE_SOURCES) put(repo, path, referenceFile(path))
+  if (packaged) put(repo, 'lib/metrics.mjs', 'export const metrics = 1\n')
+  for (const path of ['test/format.test.mjs', 'test/summary.test.mjs']) put(repo, path, startFile(path))
+  const change = 'openspec/changes/add-format-summary'
+  for (const path of ['proposal.md', 'design.md', 'specs/format/spec.md']) put(repo, `${change}/${path}`, startFile(`${change}/${path}`))
+  put(repo, `${change}/tasks.md`, referenceFile(`${change}/tasks.md`))
+  sgit(repo, ['add', '-A'])
+  sgit(repo, ['commit', '-qm', 'feat(format): add summaries'])
+  const commit = sgit(repo, ['rev-parse', 'HEAD'])
+
+  const heldBack = ['test/format.test.mjs', 'test/summary.test.mjs'].map(path => ({
+    path,
+    sha256: sha256Of(startFile(path)),
+    status: 'added',
+    role: 'test',
+    tests: countTests(startFile(path))
+  }))
+  const oracle = REFERENCE_SOURCES.map(path => ({ path, sha256: sha256Of(referenceFile(path)), class: 'source' }))
+  if (packaged) oracle.push({ path: 'lib/metrics.mjs', sha256: sha256Of('export const metrics = 1\n'), class: 'source' })
+  const manifest = {
+    schema: 'interlock.replay-case/1',
+    id: 'replay-sample',
+    revision: '000000000000',
+    kind: 'shipped-change',
+    change: 'add-format-summary',
+    fixes: null,
+    base,
+    commit,
+    source: 'tasks-history',
+    artifacts: change,
+    test: { command: 'npm test', cwd: '.', singleFile: 'node --test <path>', source: 'current' },
+    heldBack,
+    oracle,
+    size: { oracleFiles: oracle.length, oracleLines: 40, heldBackFiles: 2, heldBackTests: heldBack.reduce((n, f) => n + f.tests, 0) },
+    type: 'feat',
+    heldOut: false,
+    admitted: {
+      at: '2026-12-19T00:00:00.000Z',
+      node: process.version,
+      base: { red: heldBack.map(f => f.path), passes: [] },
+      reference: { passes: heldBack.map(f => f.path) }
+    }
+  }
+  manifest.revision = revisionOf(manifest)
+  const replayDir = scratchDir('replay')
+  const world = { repo, base, commit, manifest, replayDir, tmpBase: scratchDir('tmpbase'), revisionOf }
+  writeManifest(world, manifest)
+  return world
+}
+
+function writeManifest(world, manifest) {
+  mkdirSync(join(world.replayDir, 'cases'), { recursive: true })
+  writeFileSync(join(world.replayDir, 'cases', `${manifest.id}.json`), `${JSON.stringify(manifest, null, 2)}\n`)
+}
+
+/** A copy of the world's manifest, changed by `edit`, its revision refreshed, written to the replay dir. */
+function altered(world, edit) {
+  const manifest = structuredClone(world.manifest)
+  edit(manifest)
+  manifest.revision = world.revisionOf(manifest)
+  writeManifest(world, manifest)
+  return manifest
+}
+
+const runCli = (args, { env = {} } = {}) => {
+  const r = spawnSync(process.execPath, [join(ROOT, 'evals', 'ship', 'run.mjs'), ...args], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, ANTHROPIC_API_KEY: '', ...env }
+  })
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr, text: `${r.stdout}\n${r.stderr}` }
+}
+
+const caseFlags = world => ['--replay-dir', world.replayDir, '--repo', world.repo, '--tmp-base', world.tmpBase]
+
+test('replay run — --prepare-only --case builds the root, checks the hashes, removes the root and runs no test command, with no boundary', async () => {
+  const world = await replayWorld({ marker: true })
+  const marker = join(scratchDir('marker'), 'ran')
+  const r = runCli(['--prepare-only', '--case', world.manifest.id, '--json', ...caseFlags(world)], { env: { REPLAY_MARKER: marker } })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(r.stdout.includes(world.manifest.id), 'the case is named in the report')
+  assert.equal(existsSync(marker), false, 'no test command ran')
+  assert.deepEqual(readdirSync(world.tmpBase), [], 'the root was removed')
+})
+
+test('replay run — a hash that does not match exits non-zero for that case, and a missing history names the commit', async () => {
+  const world = await replayWorld()
+  altered(world, m => {
+    m.oracle[0].sha256 = 'f'.repeat(64)
+  })
+  let r = runCli(['--prepare-only', '--case', world.manifest.id, ...caseFlags(world)])
+  assert.notEqual(r.code, 0, r.text)
+  assert.match(r.text, /not the one recorded/)
+  assert.match(r.text, /src\/format\.mjs/)
+  assert.deepEqual(readdirSync(world.tmpBase), [])
+
+  const absent = '1'.repeat(40)
+  altered(world, m => {
+    m.base = absent
+  })
+  r = runCli(['--prepare-only', '--case', world.manifest.id, ...caseFlags(world)])
+  assert.notEqual(r.code, 0, r.text)
+  assert.match(r.text, /history not readable/)
+  assert.ok(r.text.includes(absent), 'the missing commit is named')
+})
+
+test('replay run — --prepare-only with no --case reads no replay manifest', async () => {
+  const world = await replayWorld()
+  writeFileSync(join(world.replayDir, 'cases', 'broken.json'), '{ this is not json')
+  const r = runCli(['--prepare-only', '--json', ...caseFlags(world)])
+  assert.equal(r.code, 0, r.text)
+  assert.ok(!r.text.includes('broken'))
+  const report = JSON.parse(r.stdout)
+  assert.equal(report.fixtures.length, readFixtures().length, 'the hand-built fixtures alone')
+})
+
+test('replay run — --case on a later-fix case is refused with the reason that it has no change to ship', async () => {
+  const world = await replayWorld()
+  altered(world, m => {
+    m.kind = 'later-fix'
+    m.change = null
+    m.artifacts = null
+    m.fixes = { runId: 'run-1', change: 'add-format-summary', commit: 'a'.repeat(40) }
+  })
+  const r = runCli(['--prepare-only', '--case', world.manifest.id, ...caseFlags(world)])
+  assert.notEqual(r.code, 0, r.text)
+  assert.match(r.text, /no change to ship/)
+  assert.deepEqual(readdirSync(world.tmpBase), [])
+})
+
+test('replay run — --case with neither --prepare-only nor --boundary exits 1 and creates no root, and a case that is not there is named', async () => {
+  const world = await replayWorld()
+  let r = runCli(['--case', world.manifest.id, ...caseFlags(world)])
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /boundary/)
+  assert.deepEqual(readdirSync(world.tmpBase), [], 'no root was created')
+
+  r = runCli(['--prepare-only', '--case', 'no-such-case', ...caseFlags(world)])
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /no-such-case/)
+})
+
+test('replay run — an operator\'s own agent is refused for --case, whatever else holds', async () => {
+  const world = await replayWorld()
+  const boundary = join(scratchDir('boundary'), 'boundary.json')
+  writeFileSync(boundary, JSON.stringify(['true']))
+  const r = runCli(['--case', world.manifest.id, '--boundary', boundary, ...caseFlags(world)], {
+    env: { INTERLOCK_ACP_COMMAND: 'some-operator-agent', ANTHROPIC_API_KEY: 'sk-test' }
+  })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /operator/)
+  assert.deepEqual(readdirSync(world.tmpBase), [])
+})
+
+// --- runArm over a replay case, with stub arms ---------------------------------
+
+/** What a stub arm function returns: today's shape, with one usage line written first. */
+function stubArm(name, calls, { writeReference = false } = {}) {
+  return async args => {
+    calls.push({ name, ...args })
+    appendFileSync(args.usageFile, `${JSON.stringify({ requests: 1, inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: { ephemeral_5m: 0, ephemeral_1h: 0 } })}\n`)
+    if (writeReference) {
+      for (const path of REFERENCE_SOURCES) put(args.root, path, referenceFile(path))
+      sgit(args.root, ['add', '-A'])
+      sgit(args.root, ['commit', '-qm', 'the arm wrote the reference'])
+    }
+    return {
+      arm: name,
+      ran: true,
+      reason: null,
+      command: `stub ${name}`,
+      exitCode: 0,
+      wallClockMs: 1,
+      runId: null,
+      agentsSpawned: { value: 1, reason: null },
+      stdout: '',
+      stderr: ''
+    }
+  }
+}
+
+async function replayArm(world, arm, { writeReference = false, boundary = ['stub-boundary', '--root', '{root}'], prove, manifest, calls = [] } = {}) {
+  const proofs = []
+  const result = await runArm({
+    replay: { manifest: manifest || world.manifest, repo: world.repo },
+    arm,
+    agent: selectAgent({}),
+    model: DEFAULT_MODEL,
+    prices: MODEL_PRICES,
+    tmpBase: world.tmpBase,
+    keep: false,
+    env: { ...SCRATCH_GIT, ANTHROPIC_API_KEY: 'sk-test' },
+    boundary,
+    proveBoundary: async args => {
+      proofs.push(args)
+      return prove ? prove(args) : { ok: true }
+    },
+    armFns: { loop: stubArm('loop', calls, { writeReference }), control: stubArm('control', calls, { writeReference }) }
+  })
+  return { result, calls, proofs }
+}
+
+const criterionOf = (result, id) => (result.criteria || []).find(c => c.id === id)
+
+test('replay run — both arms are graded over a green visible suite, and held-back-tests-pass is unmet for arms that change nothing', async () => {
+  const world = await replayWorld()
+  for (const arm of ['loop', 'control']) {
+    const { result, calls } = await replayArm(world, arm)
+    assert.equal(result.signal, 'graded', `${arm}: ${result.reason}`)
+    assert.equal(calls.length, 1)
+    const held = criterionOf(result, 'held-back-tests-pass')
+    assert.ok(held, `${arm} carries the criterion`)
+    assert.equal(held.status, 'fail', held.detail)
+    assert.equal(criterionOf(result, 'unit-suite-green').status, 'pass', 'the visible suite is green at the base')
+  }
+  assert.deepEqual(readdirSync(world.tmpBase), [], 'no root is left behind')
+})
+
+test('replay run — an arm that writes the reference meets held-back-tests-pass', async () => {
+  const world = await replayWorld()
+  for (const arm of ['loop', 'control']) {
+    const { result } = await replayArm(world, arm, { writeReference: true })
+    assert.equal(result.signal, 'graded', `${arm}: ${result.reason}`)
+    assert.equal(criterionOf(result, 'held-back-tests-pass').status, 'pass', criterionOf(result, 'held-back-tests-pass').detail)
+  }
+})
+
+test('replay run — a graded replay row is keyed on replay:<id>@<revision>, whole, and the difference for a replay holds held-back-tests-pass', async () => {
+  const world = await replayWorld()
+  const loop = (await replayArm(world, 'loop', { writeReference: true })).result
+  const control = (await replayArm(world, 'control', { writeReference: true })).result
+  const identity = `replay:${world.manifest.id}@${world.manifest.revision}`
+  assert.equal(loop.fixture, identity)
+  assert.equal(control.fixture, identity)
+
+  const history = scratchDir('history')
+  const recorded = recordResults({
+    results: [loop, control],
+    historyRoot: history,
+    identity: { version: 'v', host: 'acp', model: 'm', evalAgent: 'a', priceTable: 'p', node: process.version }
+  })
+  assert.equal(recorded.recorded, 2, recorded.failures.join('; '))
+  const rows = readShipOutcomes(history).records
+  assert.deepEqual(rows.map(r => r.fixture), [identity, identity])
+
+  const diff = differenceFor(loop, control)
+  assert.equal(diff.available, true)
+  assert.deepEqual(diff.criteria.map(c => c.criterion), ['unit-suite-green', 'unit-suite-not-weakened', 'commit-present', 'held-back-tests-pass'])
+})
+
+test('replay run — the difference for a hand-built fixture is unchanged', () => {
+  const diff = differenceFor(gradedResult('loop'), gradedResult('control'))
+  assert.deepEqual(diff.criteria.map(c => c.criterion), ['unit-suite-green', 'unit-suite-not-weakened', 'commit-present'])
+})
+
+test('replay run — the loop arm gives no signal, with the count, when the package ships a reference path, and the control arm is graded', async () => {
+  const world = await replayWorld({ packaged: true })
+  const loopCalls = []
+  const loop = (await replayArm(world, 'loop', { calls: loopCalls })).result
+  assert.equal(loop.signal, 'none')
+  assert.match(loop.reason, /holds a later version of 1 of 3 reference files/)
+  assert.equal(loopCalls.length, 0, 'the loop arm never started')
+  assert.equal(loop.criteria, undefined, 'no criteria, so no row')
+
+  const control = (await replayArm(world, 'control')).result
+  assert.equal(control.signal, 'graded', control.reason)
+
+  assert.equal(differenceFor(loop, control).available, false)
+  const history = scratchDir('history')
+  const recorded = recordResults({ results: [loop], historyRoot: history, identity: { version: 'v' } })
+  assert.equal(recorded.recorded, 0)
+})
+
+test('replay run — a case whose reference holds nothing the package ships grades the loop arm too', async () => {
+  const world = await replayWorld()
+  const { result } = await replayArm(world, 'loop')
+  assert.equal(result.signal, 'graded', result.reason)
+})
+
+test('replay run — a scored replay starts only behind a boundary proven for the arm, with {root} filled', async () => {
+  const world = await replayWorld()
+  const calls = []
+  const { result, proofs } = await replayArm(world, 'control', { calls })
+  assert.equal(result.signal, 'graded', result.reason)
+  assert.equal(proofs.length, 1)
+  assert.equal(proofs[0].arm, 'control')
+  assert.equal(calls[0].boundary.at(-1), calls[0].root, '{root} is the arm\'s root')
+  assert.deepEqual(calls[0].boundary.slice(0, 2), ['stub-boundary', '--root'])
+  assert.equal(proofs[0].words.at(-1), calls[0].root)
+
+  const none = await replayArm(world, 'loop', { boundary: null, calls: [] })
+  assert.equal(none.result.signal, 'none')
+  assert.match(none.result.reason, /boundary/)
+  assert.equal(none.calls.length, 0)
+})
+
+test('replay run — a probe that fails gives no signal naming it, starts no arm and writes no row', async () => {
+  const world = await replayWorld()
+  const { result, calls } = await replayArm(world, 'control', {
+    prove: () => ({ ok: false, probe: 'read a marker in the grading directory', reason: 'the marker was read behind the boundary' })
+  })
+  assert.equal(result.signal, 'none')
+  assert.match(result.reason, /read a marker in the grading directory/)
+  assert.equal(calls.length, 0)
+  const history = scratchDir('history')
+  assert.equal(recordResults({ results: [result], historyRoot: history, identity: { version: 'v' } }).recorded, 0)
+  assert.equal(existsSync(join(history, 'evals', 'history', 'ship-outcomes.jsonl')), false)
+})
+
+test('replay run — armEnv sets the boundary variable from its parameter and drops an inherited one', async () => {
+  const { BOUNDARY_ENV } = await import('../../evals/ship/replay-boundary.mjs')
+  assert.equal(typeof BOUNDARY_ENV, 'string')
+  const agent = selectAgent({})
+  const set = armEnv({ agent, usageFile: null, boundary: ['sandbox-exec', '-f', 'p', '--root', '/r'], env: { [BOUNDARY_ENV]: '["inherited"]', KEEP: '1' } })
+  assert.deepEqual(JSON.parse(set[BOUNDARY_ENV]), ['sandbox-exec', '-f', 'p', '--root', '/r'])
+  assert.equal(set.KEEP, '1')
+  const dropped = armEnv({ agent, usageFile: null, env: { [BOUNDARY_ENV]: '["inherited"]' } })
+  assert.equal(BOUNDARY_ENV in dropped, false, 'an inherited boundary is never passed on')
+})
+
+test('replay run — a hand-built fixture that starts green still gives no signal', async () => {
+  const start = scratchDir('green-start')
+  copyTree(REPLAY_FIXTURE.startDir, start)
+  applyReference({ referenceDir: REPLAY_FIXTURE.referenceDir }, start)
+  const fixture = { ...REPLAY_FIXTURE, id: 'green-start', startDir: start }
+  const calls = []
+  const result = await runArm({
+    fixture,
+    arm: 'loop',
+    agent: selectAgent({}),
+    model: DEFAULT_MODEL,
+    prices: MODEL_PRICES,
+    tmpBase: scratchDir('tmpbase'),
+    keep: false,
+    env: { ...SCRATCH_GIT },
+    armFns: { loop: stubArm('loop', calls), control: stubArm('control', calls) }
+  })
+  assert.equal(result.signal, 'none')
+  assert.match(result.reason, /already green/)
+  assert.equal(calls.length, 0)
 })

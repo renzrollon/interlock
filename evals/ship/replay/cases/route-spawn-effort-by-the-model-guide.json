@@ -1,0 +1,195 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "route-spawn-effort-by-the-model-guide",
+  "revision": "da2e1eb01ff7",
+  "kind": "shipped-change",
+  "change": "route-spawn-effort-by-the-model-guide",
+  "fixes": null,
+  "base": "51c2b9ee65824f03f031a1ac474658be5e99c0b4",
+  "commit": "cfd39050ae7dd1a24496c2d4a29b92f38d87af81",
+  "source": "receipt",
+  "artifacts": "openspec/changes/route-spawn-effort-by-the-model-guide",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/fixtures/hosts/fake-claude.mjs",
+      "sha256": "114b9ff466ee2c839e85a904fc7188895652cd3f1030eae0b0a894a04fd737d0",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/hosts/ship-answers.mjs",
+      "sha256": "c59f15e7a38b384c521752be0af7bf526a6752a62ae5bfdb1ffcb860cadae911",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "5f9414fe1583b796491e0ffe24a32e80103d35e707f7cafcd5f907d2e85b080e",
+      "status": "changed",
+      "role": "test",
+      "tests": 270
+    },
+    {
+      "path": "test/spine/draw-plan.test.mjs",
+      "sha256": "4a49f3aa9cfc23c8c90515e1cfd155131990f19f6af0a69f34fc8e9cf399f31f",
+      "status": "changed",
+      "role": "test",
+      "tests": 18
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "f8b97d8e3f9aea4d628740db2d1e628379d1c1e27e982978f9160956a8b2897e",
+      "status": "changed",
+      "role": "test",
+      "tests": 53
+    },
+    {
+      "path": "test/spine/run-log.test.mjs",
+      "sha256": "5adf77ba8785203ec70e6924dee3c8f4592c84d4a83ebabc5390026697ddba8e",
+      "status": "changed",
+      "role": "test",
+      "tests": 101
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "91889e8f8015e1f2d2df1f555462198b6ad1e26baef4601c0b4ce9b0c690f988",
+      "status": "changed",
+      "role": "test",
+      "tests": 328
+    },
+    {
+      "path": "test/spine/waves.test.mjs",
+      "sha256": "d36d442bbf260c6f62a21e4c32829ca4d3f3a4597449893c9eb9409bfe2d6cea",
+      "status": "changed",
+      "role": "test",
+      "tests": 244
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "sha256": "9ad2b594475a575f541e9258e0d226a90855d1ad82f5866da7f7a3e091770202",
+      "status": "changed",
+      "role": "test",
+      "tests": 229
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "16d29db75a79af39c5e7ec759f094dfdb48749141bdde4d1b779a7f659c68b29",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "a10716e9472b09959e5e2a8c48188450a5f0389d8fc7a7220dce4702778bb0b5",
+      "class": "source"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "1b94a4ec6029be6ad1a60da258b3653b91ed8d016ec2d464fdb161e92145b6bd",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "3982887f07ba5cd5bd1d567d938970d7b2549bc3455d1f15ea7bdb719400cd8f",
+      "class": "prose"
+    },
+    {
+      "path": "docs/assets/DESIGN-PROMPT.md",
+      "sha256": "2019621c145d85a376753a7f4a1f42080325c04e6fa2e0c776485fa3b1429e4e",
+      "class": "prose"
+    },
+    {
+      "path": "evals/ship/matrix.mjs",
+      "sha256": "7a43b30490777d36474332935b9f5a06f704e13d7e516aa317c9944c7dd5a8bf",
+      "class": "source"
+    },
+    {
+      "path": "lib/lane.mjs",
+      "sha256": "20c4b75d7b6033e710fc88bcc60c723bd25a6df570dc0d065c50c24c0251149e",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "3841253d3222eab3fd10d647e98180a7e8453c51c937b61d7374971e576a368a",
+      "class": "source"
+    },
+    {
+      "path": "lib/run-log.mjs",
+      "sha256": "eae5f399515b0ec975e9a8e1574ef3c0a3703524ada284413972a6b695219432",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "29f256d13187f4131354d99abcdcc241009e047f20e266ffc4bcb2366eec7a56",
+      "class": "source"
+    },
+    {
+      "path": "lib/waves.mjs",
+      "sha256": "affa514a5ee6fcfae768349d454db4a3100527c68232de17f9be8ea94eb642a6",
+      "class": "source"
+    },
+    {
+      "path": "site/DESIGN-PROMPT.md",
+      "sha256": "36849ee220438cc94f1c441ed5830901715bf6a99ea62f98ce84aa2425bfbded",
+      "class": "prose"
+    },
+    {
+      "path": "site/Limits.dc.html",
+      "sha256": "38e0c10b484dc39e9f8211e1ebf145fd06c548119b5906b4534724cdec6cb303",
+      "class": "source"
+    },
+    {
+      "path": "site/Run.dc.html",
+      "sha256": "76c611db13b40c95869044f2a55fb0bdbe0fd3fbf06bfd40b53ad53c64fab943",
+      "class": "source"
+    },
+    {
+      "path": "test/fixtures/ship/halted-run-6e9d0b02/board.txt",
+      "sha256": "5ee672927876abb62733310c96520ec276ac2b4f6d3372c62bddac54277cc108",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 9,
+    "oracleLines": 17424,
+    "heldBackFiles": 9,
+    "heldBackTests": 1243
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:20:33.434Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/cli.test.mjs",
+        "test/spine/draw-plan.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/run-log.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/waves.test.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/spine/cli.test.mjs",
+        "test/spine/draw-plan.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/run-log.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/waves.test.mjs",
+        "test/workflows.test.mjs"
+      ]
+    }
+  }
+}

@@ -207,7 +207,7 @@ import { intakeCommand } from '../lib/intake-cli.mjs'
 import { domainContextCommand, reviewCommand } from '../lib/review-cli.mjs'
 import { firstUnknownFlag, helpFor } from '../lib/cli-flags.mjs'
 import { INDEX, helpCommand, unknownCommand } from '../lib/help-cli.mjs'
-import { captureCase, formatCapture } from '../lib/evals-capture.mjs'
+import { evalsCapture } from '../lib/evals-capture.mjs'
 import { calibrate, readGraderTypes, readLabels, formatCalibration } from '../lib/evals-calibrate.mjs'
 import { promote, formatPromotion } from '../lib/evals-promote.mjs'
 import { readTouchedPaths, readPredictedPaths, formatPathSet } from '../lib/run-paths.mjs'
@@ -384,6 +384,9 @@ Usage:
                                             --eval-dir <dir> (the evals root)
                                             joins each typeless grader's type from
                                             <dir>/<case>/graders/<name>.md
+  interlock evals capture --review <file> --base <commit> --head <commit> --out <dir>
+                                            Draft a reviewer-replay case from
+                                            recorded findings; no model, no network
   interlock evals capture --run <id> --out <dir>
                         [--task <id>]      Emit an eval-case skeleton from a
                                             recorded run trajectory, with its
@@ -3772,22 +3775,11 @@ async function main() {
         emit(json, verdict, formatTriage(verdict))
         if (verdict.exitCode) process.exit(verdict.exitCode)
       } else if (sub === 'capture') {
-        const runId = typeof flags.run === 'string' ? flags.run : ''
-        if (!runId) die('evals capture requires --run <runId>')
-        const outDir = typeof flags.out === 'string' ? flags.out : ''
-        if (!outDir) die('evals capture requires --out <dir>')
-        const result = captureCase(root, {
-          stateHome: corpusHome(root, flags).home,
-          runId,
-          taskId: typeof flags.task === 'string' ? flags.task : undefined,
-          outDir
-        })
-        emit(json, result, formatCapture(result))
-        // A refusal is the contract, so it is an exit code rather than a
-        // sentence: a run nobody can replay, an output directory inside the
-        // suite, or one that already holds a case. Nothing was written on any
-        // of the three.
-        if (!result.ok) process.exit(1)
+        const drafted = evalsCapture(root, flags, { stateHome: () => corpusHome(root, flags).home, readStdin })
+        if (drafted.error) die(drafted.error)
+        emit(json, drafted.result, drafted.text)
+        // A refusal is the contract, so it is an exit code rather than a sentence; nothing was written.
+        if (!drafted.result.ok) process.exit(1)
       } else if (sub === 'calibrate') {
         // Half the input is repository state (the committed human labels) and
         // half is runtime state (the judge's recorded votes), which is why this

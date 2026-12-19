@@ -1,0 +1,855 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "let-tooling-own-the-small-checks",
+  "revision": "1c15addb9053",
+  "kind": "shipped-change",
+  "change": "let-tooling-own-the-small-checks",
+  "fixes": null,
+  "base": "f67f03de4bce88a074d2f87007617d04d7859e58",
+  "commit": "9a466e62507a001f392d9fa3a26e720310ce162f",
+  "source": "receipt",
+  "artifacts": "openspec/changes/let-tooling-own-the-small-checks",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/fixtures/merge-confidence/all-observable-green.json",
+      "sha256": "f37f0e3bb73b16ffc4380b8a15c23180bb88739a62639bc39dd32a30065e5fba",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/build-failed.json",
+      "sha256": "0271d2a1e056cffc74884c63753803be48495eab4f1db3a6a4db69a65e51d23d",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/build-no-command.json",
+      "sha256": "bb87016389762a1b9ce80b2fed06bf265b4605bf3a1e5b434ce2d18d7b473e03",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/build-no-result.json",
+      "sha256": "8e6c9853aeda29d47b6a406f794e42d3b008b88cec3b2b177b9669b970feea47",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/conformance-confirmed.json",
+      "sha256": "5f32298ee422b1e43a3072c5bf8fddc274c0844b202c46dc9a8d62961c7226c8",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/conformance-no-scenarios-docs.json",
+      "sha256": "7d75ba108c0dcd84487681ed2b99d9e5b6bb86838f143b617e51d02c78749aaf",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/conformance-no-scenarios-source.json",
+      "sha256": "66d70712d3b787bc56abe130cac238c0432687f7c0ce2500c25376286a87c09f",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/conformance-short-denominator.json",
+      "sha256": "9ae4ef9dec3a49dcaed019c6eaad615fe1695199d5626a42c6b8442a4ac6aeb0",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/conformance-unavailable.json",
+      "sha256": "7f7fa6e292a23486244d4f9f7e2a88c77521f72ad9a83358c64818fba3af0e8a",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/conformance-unconfirmed.json",
+      "sha256": "e70d6f0e6b4018fc0f7b14d14f40d62119a3e7aadc65f7a8fa5907cd7fa01ad3",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/coverage-at-size-floor.json",
+      "sha256": "c577b06946721351a7dd277bec9a9338fe8b872c78544f477d401a4147201be0",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/coverage-decline-at-tolerance.json",
+      "sha256": "348e6f2c57b2099fd9d0c2ebb43b73817141117b2ca3968f778e1a130488ebac",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/coverage-decline-beyond.json",
+      "sha256": "e886fef2565c32de7721d2a3d6b923e5c491a6386f8a7d8b97fd341404642b03",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/coverage-decline-inside.json",
+      "sha256": "2144438ca07bb90c8b1931ea6089c3d9959046b5d14cbe0a06c0afa5b803b3d3",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/coverage-no-baseline.json",
+      "sha256": "347dd64d63b9131992b574fd2155f8f7661103b330abda6ea3977c1e62134107",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/coverage-not-ancestor.json",
+      "sha256": "3ee344f3493218575b49348179496f7f52c4b71a48693e8dfe63bc73d2752e70",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/coverage-patch-at-floor.json",
+      "sha256": "8b605b59bc939299a48d94ec5560798205e2e4ec42d2487cbcceef04d1689098",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/coverage-tiny-diff.json",
+      "sha256": "b86f4fd9fe95647bb739ce6f25c8545fd9cdc19f60cabacfb21aa700cf7bf98a",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/coverage-unreported-decline.json",
+      "sha256": "c45f8a482208daedbf18e238aa31142599036dfc5bb5b950c2f131cccb115274",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/coverage-unreported-fields-absent.json",
+      "sha256": "52c69e2906b1772370f8290d0ac63af826656e8bf495a5ac04f8e6a93bafecdf",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/coverage-unreported.json",
+      "sha256": "4dfa95ca4a39a11c007ac995e36ab39253ba44efe4e7ca7b08a18babe4090c28",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/docs-only.json",
+      "sha256": "9b0c7af5a8bcd92e00e7fcd17f10abe836ddc215890846d8a58d03e8fb1a905a",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/drift-broken-removed-file.json",
+      "sha256": "36c61f3ec9543ff38d39f604c84a1905c06bb8b1f88049fa3aedf6f7d7d3fbb1",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/drift-no-graph.json",
+      "sha256": "f7f6360e7a13f7c8754e8a89c44c9cd2814f7c505700bc341ab56dc4174df256",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/drift-unarchived-other-capability.json",
+      "sha256": "b79aaacee60e8c1993ff95e072a2527b7771a5989a5cda95459066cfcdc5f712",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/drift-unarchived-same-capability.json",
+      "sha256": "d55665f566678a091c7690fa886605c788e199b499e051e1c14edec5d6d10bf7",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/drift-unarchived-self.json",
+      "sha256": "96fd2b051f7d7f981b51dafd81985872106ca0e99262296d49622571e98ca490",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/e2e-failed.json",
+      "sha256": "e4d31b80b6c4b42602762be46fa389c1354cf57067ccd64c1cf45ae0c2f10f3c",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/e2e-not-configured.json",
+      "sha256": "fa5152a7d115a6a3bd246d28ca6403fcc379221014d23dd6c78c64ffa359328b",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/ledger-missing.json",
+      "sha256": "821a9fda7815f518f1715c9486670d06caa112dd32a67896fbaa9a3517125dd5",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/ledger-needs-human.json",
+      "sha256": "e22d312f4fc2d2ee83edfc15b148cfd7a4bfd4413c43ea07a100701a2b4e7c27",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/lint-disabled-by-caller.json",
+      "sha256": "2d4d2d5635aa98817327e26afdd85ead2e13a0047b9e28aad1929a6ea9de9de2",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/lint-failed-no-typecheck-no-build.json",
+      "sha256": "6237bad8da4a72d736a838e609d5fb8824326f15ade7a23eeecbdb68257fcdae",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/lint-failed.json",
+      "sha256": "fcfdbaca6cd715533ba1e6cf0927119e4e03da7566c46cc8a9e67e9f0d2e6ea8",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/lint-no-command.json",
+      "sha256": "2ff31f673a617e78bf95a1749b6739d5fed1566799ad5d6dd29bf74826dc09ff",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/lint-not-run.json",
+      "sha256": "e7f8b1ac8fbf2f0723c60988d4f5fe6ad9f63642b57cb735bb82ec71881ee979",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-confirmed.json",
+      "sha256": "284e6e51b895d58ff145663cc4f2c872c841651f2f0e1a80854293ff4b9c61a8",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-cut-to-nothing.json",
+      "sha256": "c4cf7b7f7a40a74b2ddee19d6366e0251bc79e84bf9d11bb3f6b3c6bf93536b6",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-empty.json",
+      "sha256": "5f2b50c97b3d6631d036e76f753bb9ead84680cc09155d8726ae0ac2b78719ea",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-handoff-no-counts.json",
+      "sha256": "d5b43c577da374fe0b9f102504c481754e18b703d0c8152aa7cfaa89a09ca47a",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-no-handoff.json",
+      "sha256": "0b38a37a2824dde5131f5209a2df7774e2ddeb0ac0b271d31e080a357a394f49",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-not-gathered.json",
+      "sha256": "45dada4ff66bf019964108b3c5f672c49a3232cb6d4e4a4eac2457a36e0dccd2",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-omitted-unconfirmed.json",
+      "sha256": "292e0d9d11523e0fbd38eb4766d198531f5e608423e8700c29f5b304943dd6bf",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-omitted.json",
+      "sha256": "a076db2bf921c946b0352cdf98fd633c0fb6dea0aa9284efecc769b61ce3941d",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-partial.json",
+      "sha256": "0b3ecf32f5f65b504856072680eeac36f39185b170fcc6bae91241833b98c417",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-short-denominator.json",
+      "sha256": "274ab6bd0d0bfb8a0738e24715b51cf62224691dfd864f6f5b8cd5c38b7fef70",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-skipped-no-graph.json",
+      "sha256": "443d2f209d578c08d9794dd81bc61282d69b8795cadbbaf2074368e45c551353",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/living-unconfirmed.json",
+      "sha256": "9020e13ff6cab3f056857a6768944f374459cb63f5f64bb7fc0f696a0d5ff94c",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/new-inputs-not-gathered.json",
+      "sha256": "d0acf9334bd80327a696af0c73d03df306ec4bea29c5520f16e558f56e690cb7",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/no-base.json",
+      "sha256": "54794e4b4127c3fbbeb49bf7d820db2373ade4ce4d82918d8b616b50f2d0959a",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/no-review.json",
+      "sha256": "68ef7183962cc358f435f61ff3c83b0bf21d0acf488f78b76bc88514bb2f5331",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/pipeline-checks-not-a-list.json",
+      "sha256": "920102781776b4145f17d4f9c257eaa80432b905b001b72c5da155e1bf7b1f4f",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/pipeline-entry-not-an-object.json",
+      "sha256": "ffe305f95aba028cbeec42e994bf0e8f7281784ca446a9c1121ae3db2256616e",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/pipeline-excluded.json",
+      "sha256": "4f0e43da3888092d2d9020134499fdb3575555a7920e2d3390b80efca252976d",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/pipeline-optional-fail.json",
+      "sha256": "a707561427e4f9e9d9b46daeb274012f4bc92914e97113736234866ecf2ec06b",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/pipeline-pending.json",
+      "sha256": "f659781e59f283076500707f192d5b11ab6bd8b185f92aac9c7ae62d9647a582",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/pipeline-required-fail.json",
+      "sha256": "04ec7151ca447de2dd2d44d02f264a321bdebb5829aceb879a65c228c3110773",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/pipeline-stale-sha-required-fail.json",
+      "sha256": "a258dc744a23e9ab0fc9ae885f215ffc4566237cac096c34c39c6bdf213b30c1",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/pipeline-stale-sha.json",
+      "sha256": "7dc356d9c7617d582f2bf9b5c5bbfb41c25e47ebdc4ef1e95081af4eb9d77327",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/pipeline-unknown-state.json",
+      "sha256": "1e55f7e5ed49f6ca96d68a21b3a50652ce51e0d50743531673b4899f1fef1059",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/policy-edited.json",
+      "sha256": "bcac78388fd17796a5584746d5511f609d2adc753b8ee566d9a9713413dadb33",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/policy-listed-path-touched.json",
+      "sha256": "905d42429ca3f4bfb08ce9d82d8b02127a79cfb10ba2abe5869e2198bec87a40",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/policy-unreadable.json",
+      "sha256": "6594379b0408913968e241324964755ce74ed77e9d5d8ffd00ed180cd440966c",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-blast-degraded.json",
+      "sha256": "4a0c68bc07b87c846ea78ef29f97e35d06994c08f0e292fb110dc6f68729d0bc",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-blocker-dropped-by-quality.json",
+      "sha256": "4078f1e9054a429142a3153e7c00e98ecae03ea2153499ab58c97208c3fa6419",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-dismissal-rejected.json",
+      "sha256": "c936d558ccf4bbfc0957d70d256486abaf82e528d33c367f7e10fc06ea8cfb36",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-domain-degraded.json",
+      "sha256": "fc9a034f63a2cddaea7edb2fcc4b1aa85e48fe0472977a068cef6ab4094f206d",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-domain-skipped.json",
+      "sha256": "038222fc6f08861762d9ded4e7ecce06ea96ab475a06db6188350616d1859ef0",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-incomplete.json",
+      "sha256": "ae022890f3c3300bb4bfaaab73799f52d2db81e55ae832ca04cc42e0b8353dc2",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-malformed.json",
+      "sha256": "62767b642ae7a8525c257d53dd30e15475580563127603e4904e5b3fbd21b1d5",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-no-dimensions.json",
+      "sha256": "a38c7ec14d5cf57cd3f7b5da965aa6ddde316834ca3b39326fab22dbe9f3711f",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-no-proof.json",
+      "sha256": "4342a7286fd54e78f90be6d0a435886a515ca06847c44ca6e997598c1c7f458d",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-uncited.json",
+      "sha256": "87a4b33d042f7c9780449d1943c79d1317791e7606402131ec0976640aeb056d",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-unproven-pr28.json",
+      "sha256": "c9e2984a00aaabd3fe191b964984a9e0c195fde22d7582d466c1db9054fafed7",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-unread.json",
+      "sha256": "71d50bc7d484d689be1d7d7a5025da262a4b708a64b0299f851e94099dd4845b",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-votes-below-floor.json",
+      "sha256": "91e24b3b90c8a70bde6d14571ef8b9e0897a8ec2c48901cb4f26e09120f9b766",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-warnings-over-cap.json",
+      "sha256": "5bafaed906e99dddc1d5a60cc623b1a873e5d9e02de2c6a17d3c5bfc78313f5c",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/review-with-blocker.json",
+      "sha256": "9ce2be2edc7deb8e837cf2495bc38dd12016369594a9dcd91ed8edaa56fcf560",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/risk-empty.json",
+      "sha256": "09dd4aa47a3659d949d5f72f21ece5897e15c3542002138b520bdcf9a6798e54",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/risk-payment.json",
+      "sha256": "32394d874cbbd1a616cc972ae2e8ea7571771ee09fca35f46b51b7fd4edaed4a",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/run-counts-unobserved-unticked.json",
+      "sha256": "9c49dc6ca371c8b445d413a30235865337e6dcd947efb1dda3f1dd6ead300227",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/run-counts-unobserved.json",
+      "sha256": "983c7244fa5018272b705ac37d32636cae21807390a6704fad51317c8d8357d7",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/run-record-empty.json",
+      "sha256": "f4643129b05f8ac51dd20b02f28e852da87376cd44fb6a46d2edabaf53b081f5",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/run-tasks-unticked.json",
+      "sha256": "1e2c37b5f25fb0ba8dba3805ea3c384185b9251363f4c198e72b61c244b36286",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/spec-coverage-legacy.json",
+      "sha256": "b3700ae0a3b80438846cd985cca3c4b1e43271e5f2e33b2888190b834f9a8b2c",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/spec-coverage-lost.json",
+      "sha256": "7a0ee159cb26daa5a7cf15f74ac1486a8eb461573ce25c5c30ddd8745793088b",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/spec-coverage-unnamed-added.json",
+      "sha256": "c6dfec5150c09c03618e8364dfb2f38b8a7f01f3d2e54968a907c4d87bbb4f54",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/typecheck-failed-final.json",
+      "sha256": "dca195c2558742d04c4102075a0c953e3c486d04b775a50780e753ddfe64575b",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/typecheck-no-command.json",
+      "sha256": "2ce3ba88729e71c399b1ccf2ad07d0793a21fa66929d00d0f2038c91708ddbb1",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/typecheck-no-result.json",
+      "sha256": "84c6f966e993a45b3c99501bfba8f231ba6897ffb620aa688dc15068d71e23c0",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/unit-pre-existing.json",
+      "sha256": "67088f1bfc13a291d21c8848a9ecb4f76fd71393e4c9b2213dce46ee3c335e73",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/verdict-before-lint-and-build.json",
+      "sha256": "3cfec188b86fa94d4162f553d23fb0ffe009b37bd79340c7a88b61f82224551b",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/verify-budget-exceeded.json",
+      "sha256": "af86680b7021d1bd291e8f1d905421f2d24b0e3c07dc89f864e7050258fb1a55",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/verify-halt.json",
+      "sha256": "06ec52aac9d58c10cdfbb34b82ab2ecfeaf72aa47b467bf4c748ce998931c515",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/verify-not-final.json",
+      "sha256": "249e5c04bc3859c8a75ec655e851671acdaa2d9b6754c94afa80dacc4f570aa0",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/verify-skipped-no-command.json",
+      "sha256": "1f49815d800ec31586551c7bdc1066deffcac00ef0d26a4213771ce6180c0938",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/verify-skipped-no-profile.json",
+      "sha256": "dbeab9b419fec1c9701b3f9711016529957fbc4b19919cd6335f25771bd9abbd",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "4e9e8b972b192502251d6f9f8c8e0d0a179a7505ba23faac2c99c44e1364fe3c",
+      "status": "changed",
+      "role": "test",
+      "tests": 190
+    },
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "05e1288811ed51c00e765785eef0d85e9cbc45f801dad824c5bb8e66749c8d17",
+      "status": "changed",
+      "role": "test",
+      "tests": 306
+    },
+    {
+      "path": "test/spine/doctor.test.mjs",
+      "sha256": "ee090a3951b5d92be59c621238aba9c2242c1b8609a9c0603ec648b2ab1053cc",
+      "status": "changed",
+      "role": "test",
+      "tests": 150
+    },
+    {
+      "path": "test/spine/merge-confidence.test.mjs",
+      "sha256": "3826c0a41272345677b4d9cbcee7d1f545aff9655088b80eb96b0777dbade005",
+      "status": "changed",
+      "role": "test",
+      "tests": 295
+    },
+    {
+      "path": "test/spine/prompts.test.mjs",
+      "sha256": "867483c6d011aa5f8a5a97164b390748e873989a6f0a41e32ca3b71d0dce40be",
+      "status": "changed",
+      "role": "test",
+      "tests": 79
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "1bb6d350410efca43359a34bcbd8855166f18baa4e88ce1155474d00774d6511",
+      "status": "changed",
+      "role": "test",
+      "tests": 334
+    },
+    {
+      "path": "test/spine/verify.test.mjs",
+      "sha256": "2409d4b6940e9826d1b7d9fd11c8d718d872230edb5cc40fe97b4c33b7af021f",
+      "status": "changed",
+      "role": "test",
+      "tests": 103
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "6dadc55f66b8689abdf6b685c90099c96ebfa68bd00eafdd9f59aad6abe217ee",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "427345083410bb317b724b72b049d752f99fa81ac9a39dba349aac8708a24bf1",
+      "class": "source"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "a5bcfde73eed5fee9c832197c7b53b5311bf45c866cf8f0179fe01a038800eea",
+      "class": "prose"
+    },
+    {
+      "path": "docs/06-why-it-works.md",
+      "sha256": "1991defe734316e83d74e55f2c65eccd7c3384caf632018abc94a57ce8b2b066",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "44603e8d784f46933c55beaf6d3a0f40cb703451d3b915a9c16e2f70e810582d",
+      "class": "prose"
+    },
+    {
+      "path": "docs/15-merge-confidence.md",
+      "sha256": "d7a3379202c2e1cb37363c1fc5dc62d5fbd1c69f4ded0d778d5d7604a4591fa1",
+      "class": "prose"
+    },
+    {
+      "path": "lib/merge-confidence.mjs",
+      "sha256": "984540507cbef2e1385f5bce7a9c9cc122f7425d70a22cf951dae399590204a7",
+      "class": "source"
+    },
+    {
+      "path": "lib/prompts/review-dimension.mjs",
+      "sha256": "8ce50a314276bafc0da6abd4f9963bcc5c4f4944f26856f51242d4923e6421d0",
+      "class": "source"
+    },
+    {
+      "path": "lib/prompts/verify.mjs",
+      "sha256": "1331c133a233c78f7defeba7bcf1a4a66df297f7978d6ccc87eb1b60cfddf7cc",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "93940285a3aa4dcd69235145dbd6957813db52f6e9744e603f444f05a52c35af",
+      "class": "source"
+    },
+    {
+      "path": "lib/verify.mjs",
+      "sha256": "493869d7c1728899ed829a45cb7c2bde61bdb3c13e4f89ed5f61048d4d53f80c",
+      "class": "source"
+    },
+    {
+      "path": "shared/TEST-PROFILE.md",
+      "sha256": "2f5aa00c57c9374159d1a7be9c17cce19d5484b50fa60ffb779a1354b3e2abff",
+      "class": "prose"
+    },
+    {
+      "path": "skills/fix-tests/SKILL.md",
+      "sha256": "5c3e9383bd63a62a5905910ea3eca10d9af26597948b89d47ba0638930f10def",
+      "class": "prose"
+    },
+    {
+      "path": "skills/settle/SKILL.md",
+      "sha256": "3d62114f50671c0eebf2515ef6d00f86975515d30a71779dbc6d5a930e6170a7",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 6,
+    "oracleLines": 13597,
+    "heldBackFiles": 104,
+    "heldBackTests": 1457
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T16:50:30.149Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/doctor.test.mjs",
+        "test/spine/merge-confidence.test.mjs",
+        "test/spine/prompts.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/verify.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/doctor.test.mjs",
+        "test/spine/merge-confidence.test.mjs",
+        "test/spine/prompts.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/verify.test.mjs"
+      ]
+    }
+  }
+}

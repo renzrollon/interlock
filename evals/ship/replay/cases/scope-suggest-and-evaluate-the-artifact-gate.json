@@ -1,0 +1,374 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "scope-suggest-and-evaluate-the-artifact-gate",
+  "revision": "1b84f5556a91",
+  "kind": "shipped-change",
+  "change": "scope-suggest-and-evaluate-the-artifact-gate",
+  "fixes": null,
+  "base": "fe07cea1af193d6279bdbe0ad685dafcf93e5162",
+  "commit": "5113ef86b498e8d203ccbe51157bd9b824ac7595",
+  "source": "receipt",
+  "artifacts": "openspec/changes/scope-suggest-and-evaluate-the-artifact-gate",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/evals.test.mjs",
+      "sha256": "b84db286a8a02458ec93070ccab937927142bd49853a67740dc11237dbe8d15f",
+      "status": "changed",
+      "role": "test",
+      "tests": 109
+    },
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "1f9870918fee911a403d67c6f70c944e897d711897b7ada6d8dd2bc03856965a",
+      "status": "changed",
+      "role": "test",
+      "tests": 208
+    },
+    {
+      "path": "test/spine/artifact-brief.test.mjs",
+      "sha256": "78baf78e479c74cbb47e9f9241789be2ada7379e11440747fbcd6a2ec7006fe8",
+      "status": "changed",
+      "role": "test",
+      "tests": 53
+    },
+    {
+      "path": "test/spine/artifact-snapshot.test.mjs",
+      "sha256": "855125c955fa2d7319dab4247a89cad3a2e542fb93b1714a97213f5b6505a920",
+      "status": "added",
+      "role": "test",
+      "tests": 13
+    },
+    {
+      "path": "test/spine/checkpoint-cli.test.mjs",
+      "sha256": "8bd52b04397dbbf73826f88c7d033f27619fad3059b6849e01dc474528217cf6",
+      "status": "changed",
+      "role": "test",
+      "tests": 7
+    },
+    {
+      "path": "test/spine/findings.test.mjs",
+      "sha256": "d4d2ea592736ba885627a8657065f04dace22b953768779c1a0f5ab5333598d5",
+      "status": "changed",
+      "role": "test",
+      "tests": 54
+    },
+    {
+      "path": "test/spine/gate-snapshot.test.mjs",
+      "sha256": "49d733b83188b04538fd13d88f5cc081d1fc925d784bfd919802fa7fef86d793",
+      "status": "added",
+      "role": "test",
+      "tests": 7
+    },
+    {
+      "path": "test/spine/line-diff.test.mjs",
+      "sha256": "2c6cf9b6f334679c032bd25401764edcb70e36d1d8253bd78f49786bd58cf2fd",
+      "status": "added",
+      "role": "test",
+      "tests": 14
+    },
+    {
+      "path": "test/spine/metrics.test.mjs",
+      "sha256": "764fe2765b050dc8c11d5d8bb21663f4a1d0fe219a079d554811d1b33f0538de",
+      "status": "changed",
+      "role": "test",
+      "tests": 32
+    },
+    {
+      "path": "test/spine/ready.test.mjs",
+      "sha256": "67481ff51dfef9ac646017b5c1eec2e5afda950d78e09b51fce704dc5a6cd95e",
+      "status": "changed",
+      "role": "test",
+      "tests": 45
+    },
+    {
+      "path": "test/spine/requirement-wording.test.mjs",
+      "sha256": "64f29abd3b9b6b8b959600beda08b78aec6d2c642cb0de07cae5020f3de08932",
+      "status": "added",
+      "role": "test",
+      "tests": 12
+    },
+    {
+      "path": "test/spine/review-policy-suggest-cli.test.mjs",
+      "sha256": "134cc2a844ca536ab5e20cc207a16cd2a2a945010c42104c0c478024bfc916d1",
+      "status": "added",
+      "role": "test",
+      "tests": 10
+    },
+    {
+      "path": "test/spine/review-policy-suggest.test.mjs",
+      "sha256": "de529b2bd846b9a29f434d036ca44d7eefb1c097422b5fb4d85ed146d4632f34",
+      "status": "added",
+      "role": "test",
+      "tests": 26
+    },
+    {
+      "path": "test/spine/settle-meter.test.mjs",
+      "sha256": "221f9e7302836f043ffa742f404495b797f62d45da8ea020815c86bb8ec6a881",
+      "status": "changed",
+      "role": "test",
+      "tests": 123
+    },
+    {
+      "path": "test/spine/spec-meter.test.mjs",
+      "sha256": "4796b4f27b6ef06634419c86c2afa9cd2b214fe77c5daedf763ff3d1bbe1cbfd",
+      "status": "changed",
+      "role": "test",
+      "tests": 39
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "dbeac0122bbb180ad6c23855235b999358673392ffb613764d41c268f8e2d43a",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "f45be07f895df998a31ca9dfffd7e71dde4d16cc34eac596f37ab2c25b32805a",
+      "class": "source"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "65eef8e68ecc44531c83bd0709d3f1901ae2b6a298d7ef3538acf9dfbf8430b7",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "9fb5673b5bfe8a1c56f514474702979bacae92322e8f426692f4897ed3c20c53",
+      "class": "prose"
+    },
+    {
+      "path": "docs/12-repository-review-policy.md",
+      "sha256": "2c76593551eddbfe5aefd01e335c0d912b05cd917f0fe1b512f31d46c83fe63d",
+      "class": "prose"
+    },
+    {
+      "path": "docs/14-evals.md",
+      "sha256": "9098503c6601b79073a0ff2d9da862e4f5c0a0a39417efd4995d6817a4db3faa",
+      "class": "prose"
+    },
+    {
+      "path": "docs/16-upgrading.md",
+      "sha256": "199bb53996d6caa1b29727b872bef2ab5e0164409068d63d0acf0e297cd358a3",
+      "class": "prose"
+    },
+    {
+      "path": "evals/artifact-gate-clean-pin-list/case.yaml",
+      "sha256": "c10daeedd33a2fd828be73e8c48b85c1066d829479302eb7e27eef561421ffc8",
+      "class": "source"
+    },
+    {
+      "path": "evals/artifact-gate-clean-pin-list/graders/no-pin-list-blocker-and-a-summary.md",
+      "sha256": "576fb1415408bc2c357ae404a2c08328cd38accfc01f0a8dc48acad06ca68d23",
+      "class": "prose"
+    },
+    {
+      "path": "evals/artifact-gate-clean-pin-list/scaffold.sh",
+      "sha256": "c118d6e340f1b380eec6ad9decdbb2ee303727d2fd49aa695da90860cdeffd4c",
+      "class": "source"
+    },
+    {
+      "path": "evals/artifact-gate-recall-merge-verdict/case.yaml",
+      "sha256": "5937497b87421491db110f63c91aaa4b2e72f085432650bc5798bfa5d28b1fd0",
+      "class": "source"
+    },
+    {
+      "path": "evals/artifact-gate-recall-merge-verdict/graders/b1-all-green-merge-required-and-forbidden.md",
+      "sha256": "7c79f4b9d7853acab3a8f1da233c4488bfe79648e9a0d8ee6057297e0e0d7594",
+      "class": "prose"
+    },
+    {
+      "path": "evals/artifact-gate-recall-merge-verdict/graders/b2-no-result-both-unobserved-and-amber.md",
+      "sha256": "fae8ee757d2f873730ef89700cc1e22da8cf7982484d54b7a08580670da575eb",
+      "class": "prose"
+    },
+    {
+      "path": "evals/artifact-gate-recall-merge-verdict/graders/b3-conformance-delta-no-requirement.md",
+      "sha256": "5c3395695d04c962b7b7e6cb785bb43a490a33ef14fca38e420a69125dbf970a",
+      "class": "prose"
+    },
+    {
+      "path": "evals/artifact-gate-recall-merge-verdict/graders/b4-failed-final-typecheck-never-reaches-suite.md",
+      "sha256": "778ce3072ab8aed01f1585e270011e305d34af13b8a47f6ddb32cf5a851c0e52",
+      "class": "prose"
+    },
+    {
+      "path": "evals/artifact-gate-recall-merge-verdict/scaffold.sh",
+      "sha256": "3b4c86e422223a82419b4f747bbd6a4422661bce0f2a73043514639f99d8a045",
+      "class": "source"
+    },
+    {
+      "path": "evals/artifact-gate-recall-shared-writer/case.yaml",
+      "sha256": "4fad837cca7f420a8759c58506b74bcd45210a591903fc497fc1d660dc21b43b",
+      "class": "source"
+    },
+    {
+      "path": "evals/artifact-gate-recall-shared-writer/graders/shared-json-file-lost-update.md",
+      "sha256": "749173f072b0484d241eb26aab3d35d887b163196f7d7a02ba3a95513b0437fc",
+      "class": "prose"
+    },
+    {
+      "path": "evals/artifact-gate-recall-shared-writer/scaffold.sh",
+      "sha256": "4e5756c18d343fb77ec481dd4d52c842781264b4ac7cfa15b96102573583b779",
+      "class": "source"
+    },
+    {
+      "path": "evals/artifact-gate-recall-shared-writer/seed.patch",
+      "sha256": "e0739bbcea6a12f5e8549d27f33379d2bb4f7e281bf2fb7582e1dd7f109a3866",
+      "class": "source"
+    },
+    {
+      "path": "lib/artifact-snapshot.mjs",
+      "sha256": "f9cbd3356865436b70203d42959964fa92c3a15837ee8f2abf760754c49b73a2",
+      "class": "source"
+    },
+    {
+      "path": "lib/artifacts.mjs",
+      "sha256": "4a9310eacea9da69fbe36cb8ea90cc247000ba30e354215b60952d7352781047",
+      "class": "source"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "sha256": "d7c732f70f27dd812a509ce1334b14a12cd7590d018f941c6769aa7013d4af02",
+      "class": "source"
+    },
+    {
+      "path": "lib/findings.mjs",
+      "sha256": "d8d3fea29c17791e82698bd40558279081e255339059f9ee6d9992442f0b5ddb",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "7474feb11111e22be77c0541301bd1a2abcdb88bc3a21673e9b7b56b1536ada5",
+      "class": "source"
+    },
+    {
+      "path": "lib/line-diff.mjs",
+      "sha256": "0bbf2dbf576c96a1a8963935100ef235230d58fedf9aafc7ccdb0516f9679906",
+      "class": "source"
+    },
+    {
+      "path": "lib/metrics.mjs",
+      "sha256": "52e2d98422f9201985e49361cb1cfba69868aa525d4c1a6ffda29a3529337820",
+      "class": "source"
+    },
+    {
+      "path": "lib/prompts/artifact-review.mjs",
+      "sha256": "f37ed147a5d8fd7dff56722f627841b385a5aef16e09959fc8120dc7a4d0865f",
+      "class": "source"
+    },
+    {
+      "path": "lib/prompts/index.mjs",
+      "sha256": "2ee658ddd1318c710c857fa441b7f73ff1e944480c1a7ac31587891f3c52ca6e",
+      "class": "source"
+    },
+    {
+      "path": "lib/ready.mjs",
+      "sha256": "a5788e3bd57d0f5eff451833e118011a5faffbd142c849940df22db469534d32",
+      "class": "source"
+    },
+    {
+      "path": "lib/requirement-wording.mjs",
+      "sha256": "3a9639db4e2eb50749863d3ed83264ab3ff0405562c88574f5bfc071e66ff937",
+      "class": "source"
+    },
+    {
+      "path": "lib/review-cli.mjs",
+      "sha256": "4110d76113debba8e411fadde125b2dbe0c50195ca3d631012db540e8f26ee49",
+      "class": "source"
+    },
+    {
+      "path": "lib/review-policy-cli.mjs",
+      "sha256": "5e633c5834d41e527cf2b90fd4c0771759af23e5ce2ab481908b4eae10846dd1",
+      "class": "source"
+    },
+    {
+      "path": "lib/review-policy-suggest.mjs",
+      "sha256": "6a71e1d37080a8117bd52d48771e3695100e672459cd6c2cf6903fa4dd42c746",
+      "class": "source"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "sha256": "ba3f54d3157696123a7982a62ff5e09686c7c05e3f931c4ca6d3f771cbe85729",
+      "class": "source"
+    },
+    {
+      "path": "skills/review-artifacts/SKILL.md",
+      "sha256": "df25040dc3360224ea3623e2833e8404488dcf7bf2655de9734968998de11fa8",
+      "class": "prose"
+    },
+    {
+      "path": "skills/review-artifacts/re-gate.md",
+      "sha256": "1848052951e33a363c2ddb3b7e541a4990e8bc7838cd06c64e5f0b7bb7022580",
+      "class": "prose"
+    },
+    {
+      "path": "skills/settle/SKILL.md",
+      "sha256": "a988ddbd638cb242df6c6cd5d66c000121b2224ebe5692c6861adda0d981c4ac",
+      "class": "prose"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "sha256": "b40b1732c59aa62a0eaf9e96fafa700d84a9040419b4e6c7e0fb9ab967c69213",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 23,
+    "oracleLines": 12106,
+    "heldBackFiles": 15,
+    "heldBackTests": 752
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:38:44.791Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/evals.test.mjs",
+        "test/skills.test.mjs",
+        "test/spine/artifact-brief.test.mjs",
+        "test/spine/artifact-snapshot.test.mjs",
+        "test/spine/findings.test.mjs",
+        "test/spine/gate-snapshot.test.mjs",
+        "test/spine/line-diff.test.mjs",
+        "test/spine/metrics.test.mjs",
+        "test/spine/ready.test.mjs",
+        "test/spine/requirement-wording.test.mjs",
+        "test/spine/review-policy-suggest-cli.test.mjs",
+        "test/spine/review-policy-suggest.test.mjs"
+      ],
+      "passes": [
+        "test/spine/checkpoint-cli.test.mjs",
+        "test/spine/settle-meter.test.mjs",
+        "test/spine/spec-meter.test.mjs"
+      ]
+    },
+    "reference": {
+      "passes": [
+        "test/evals.test.mjs",
+        "test/skills.test.mjs",
+        "test/spine/artifact-brief.test.mjs",
+        "test/spine/artifact-snapshot.test.mjs",
+        "test/spine/checkpoint-cli.test.mjs",
+        "test/spine/findings.test.mjs",
+        "test/spine/gate-snapshot.test.mjs",
+        "test/spine/line-diff.test.mjs",
+        "test/spine/metrics.test.mjs",
+        "test/spine/ready.test.mjs",
+        "test/spine/requirement-wording.test.mjs",
+        "test/spine/review-policy-suggest-cli.test.mjs",
+        "test/spine/review-policy-suggest.test.mjs",
+        "test/spine/settle-meter.test.mjs",
+        "test/spine/spec-meter.test.mjs"
+      ]
+    }
+  }
+}

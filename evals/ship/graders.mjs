@@ -33,11 +33,26 @@
 //                 as a failure would manufacture the result the eval tests for.
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readUnitCommand } from './fixtures.mjs'
+import { judgeHeldBack } from './replay-case.mjs'
+import { fileAt, runHeldBack } from './replay-git.mjs'
 import { PROCESS_CRITERIA, walkTrajectory } from './trajectory.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -53,6 +68,9 @@ export const CRITERIA = Object.freeze({
   UNIT_NOT_WEAKENED: 'unit-suite-not-weakened',
   TRAJECTORY: 'trajectory-reconstructable',
   RECEIPT: 'receipt-observed',
+  // A replay case's own criterion (design section 9): the tests the agent never saw, run in a copy.
+  // It is a test's exit code, not a CLI decision, and it exists for a replay alone.
+  HELD_BACK: 'held-back-tests-pass',
   // The process criteria, decided by `./trajectory.mjs` over the events the run
   // itself wrote. They sit BESIDE reconstructability rather than inside it:
   // `interlock run-log check` is an in-run gate, and folding an eval-only check
@@ -77,6 +95,12 @@ export const SHARED_CRITERIA = Object.freeze([
   CRITERIA.UNIT_NOT_WEAKENED,
   CRITERIA.COMMIT
 ])
+
+/**
+ * What a replay case is differenced over: the shared set and the held-back criterion. A fixture's
+ * difference is `SHARED_CRITERIA`, unchanged.
+ */
+export const REPLAY_CRITERIA = Object.freeze([...SHARED_CRITERIA, CRITERIA.HELD_BACK])
 
 /** Statuses a criterion may carry. */
 export const STATUS = Object.freeze({
@@ -225,7 +249,11 @@ export function parseNodeTestCounts(output) {
  * caller is told so rather than handed `npm test`.
  */
 export function runUnitCommand(fixture, root) {
-  const unit = readUnitCommand(fixture)
+  // A replay case carries the command its manifest froze; a fixture reads its committed profile.
+  const unit =
+    fixture && fixture.unit && typeof fixture.unit.command === 'string' && fixture.unit.command.trim()
+      ? { command: fixture.unit.command, cwd: fixture.unit.cwd || '.' }
+      : readUnitCommand(fixture)
   const started = Date.now()
   const run = shell(unit.command, { cwd: join(root, unit.cwd) })
   const counts = parseNodeTestCounts(`${run.stdout}\n${run.stderr}`)
@@ -641,6 +669,164 @@ export function gradeReceipt({ root, runId }) {
   }
 }
 
+// --- the held-back criterion (design section 9) -------------------------------
+
+/** The default time one held-back file may run, as admission's (design section 6). */
+const HELD_BACK_TIMEOUT_MS = 600000
+
+/**
+ * The one process seam the replay modules take: a real process, the caller's environment under the
+ * process's own. A key the caller sets to `undefined` is removed from the child's.
+ */
+export function execSeam(file, args, o = {}) {
+  const r = spawnSync(file, args, {
+    cwd: o.cwd,
+    env: { ...process.env, ...(o.env || {}) },
+    input: o.input,
+    encoding: o.encoding === 'buffer' ? 'buffer' : 'utf8',
+    timeout: o.timeoutMs,
+    killSignal: 'SIGKILL',
+    maxBuffer: 64 * 1024 * 1024
+  })
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, signal: r.signal, error: r.error }
+}
+
+/** Copy a finished root without its `.git`, links kept as links and never followed. */
+function copyWithoutGit(from, to, top = from) {
+  mkdirSync(to, { recursive: true })
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const source = join(from, entry.name)
+    const dest = join(to, entry.name)
+    if (entry.isSymbolicLink()) symlinkSync(readlinkSync(source), dest)
+    else if (entry.isDirectory()) {
+      if (entry.name === '.git' && from === top) continue
+      copyWithoutGit(source, dest, top)
+    } else if (entry.isFile()) writeFileSync(dest, readFileSync(source), { mode: lstatSync(source).mode & 0o777 })
+  }
+}
+
+/**
+ * Where a held-back file may be written in the copy. Walks the path from the copy's real directory, and
+ * refuses a link that leads outside it, at any component, the file itself included.
+ *
+ * @returns {{ ok: true, dest: string } | { ok: false, reason: string }}
+ */
+function placement(copyReal, path) {
+  if (typeof path !== 'string' || !path || isAbsolute(path)) return { ok: false, reason: 'the path is not relative' }
+  const rel = normalize(path)
+  if (rel === '..' || rel.startsWith(`..${sep}`)) return { ok: false, reason: 'the path leaves the copy' }
+  const parts = rel.split(sep).filter(Boolean)
+  const within = dir => dir === copyReal || dir.startsWith(copyReal.endsWith(sep) ? copyReal : copyReal + sep)
+  let current = copyReal
+  for (let i = 0; i < parts.length; i += 1) {
+    const next = join(current, parts[i])
+    let stat
+    try {
+      stat = lstatSync(next)
+    } catch {
+      return { ok: true, dest: join(current, ...parts.slice(i)) }
+    }
+    if (stat.isSymbolicLink()) {
+      let real
+      try {
+        real = realpathSync(next)
+      } catch {
+        return { ok: false, reason: `${parts.slice(0, i + 1).join('/')} is a link that leads nowhere` }
+      }
+      if (!within(real)) return { ok: false, reason: `${parts.slice(0, i + 1).join('/')} is a link that leads outside the copy` }
+      if (i === parts.length - 1) return { ok: false, reason: `${parts.join('/')} is a link` }
+    }
+    current = i === parts.length - 1 ? next : stat.isSymbolicLink() ? realpathSync(next) : next
+  }
+  return { ok: true, dest: current }
+}
+
+const sha256Of = bytes => createHash('sha256').update(bytes).digest('hex')
+
+/**
+ * Grade the tests the agent never saw, last and in a copy.
+ *
+ * Each held-back file is read at the shipped commit, checked against its recorded hash, written into a
+ * copy of the finished root, and the files of role `test` are run there through the command the manifest
+ * froze. The root is not written to, and no command is read from it.
+ *
+ * @param {{ root: string, replay: { manifest: object, repo: string, gradingDir?: string, timeoutMs?: number, exec?: Function } }} input
+ */
+export function gradeHeldBack({ root, replay }) {
+  const manifest = replay.manifest
+  const exec = replay.exec || execSeam
+  const command = manifest.test && manifest.test.singleFile
+  const unobserved = detail => criterion(CRITERIA.HELD_BACK, { status: STATUS.UNOBSERVED, command: command || null, detail })
+  const held = Array.isArray(manifest.heldBack) ? manifest.heldBack : []
+  if (!held.some(f => f.role === 'test')) return unobserved('the manifest records no held-back test file, so nothing was run')
+
+  let copy = null
+  try {
+    const base = replay.gradingDir && existsSync(replay.gradingDir) ? replay.gradingDir : tmpdir()
+    copy = mkdtempSync(join(base, 'interlock-held-back-'))
+    const copyReal = realpathSync(copy)
+    copyWithoutGit(realpathSync(root), copyReal)
+
+    const results = []
+    const run = []
+    for (const file of held) {
+      const result = { path: file.path, exit: null, tests: null, hashOk: true }
+      const read = fileAt({ repo: replay.repo, commit: manifest.commit, path: file.path, exec })
+      if (!read.ok) {
+        results.push({ ...result, unobserved: read.reason })
+        continue
+      }
+      if (sha256Of(read.bytes) !== file.sha256) {
+        results.push({ ...result, hashOk: false })
+        continue
+      }
+      const where = placement(copyReal, file.path)
+      if (!where.ok) {
+        results.push({ ...result, unobserved: where.reason })
+        continue
+      }
+      try {
+        mkdirSync(dirname(where.dest), { recursive: true })
+        writeFileSync(where.dest, read.bytes)
+      } catch (err) {
+        results.push({ ...result, unobserved: `could not be placed: ${messageOf(err)}` })
+        continue
+      }
+      if (file.role === 'test') run.push({ path: file.path, role: 'test' })
+      results.push(result)
+    }
+
+    const ran = new Map(
+      runHeldBack({
+        tree: copyReal,
+        test: manifest.test,
+        files: run,
+        timeoutMs: Number.isInteger(replay.timeoutMs) && replay.timeoutMs > 0 ? replay.timeoutMs : HELD_BACK_TIMEOUT_MS,
+        exec
+      }).map(r => [r.path, r])
+    )
+    const merged = results.map(r => {
+      const measured = ran.get(r.path)
+      return measured ? { ...r, exit: measured.exit, tests: measured.tests } : r
+    })
+    // A support file is placed and never run: it is read only where it could not be placed.
+    const roleOf = new Map(held.map(f => [f.path, f.role]))
+    const counted = merged.filter(r => roleOf.get(r.path) === 'test' || r.unobserved || r.hashOk === false)
+    const judged = judgeHeldBack({ recorded: held.filter(f => f.role === 'test'), results: counted })
+    const redExit = merged.find(r => Number.isInteger(r.exit) && r.exit >= 1 && r.exit <= 125)
+    return criterion(CRITERIA.HELD_BACK, {
+      status: judged.status === 'pass' ? STATUS.PASS : judged.status === 'fail' ? STATUS.FAIL : STATUS.UNOBSERVED,
+      command,
+      exitCode: judged.status === 'fail' && redExit ? redExit.exit : judged.exitCode,
+      detail: judged.detail
+    })
+  } catch (err) {
+    return unobserved(`the held-back tests could not be graded: ${messageOf(err)}`)
+  } finally {
+    if (copy) rmSync(copy, { recursive: true, force: true })
+  }
+}
+
 /**
  * Grade one arm's scratch root.
  *
@@ -658,9 +844,16 @@ export function gradeArm({
   baselineCommit = null,
   baselineCounts = null,
   expectCommit = true,
-  workDir = null
+  workDir = null,
+  replay = null
 }) {
   const criteria = []
+
+  // A replay case's visible suite runs the command its manifest froze, never one read from the root, so
+  // an edit of the root's profile changes nothing. A fixture reads its own committed profile, as before.
+  const visible = replay
+    ? { ...fixture, unit: { command: replay.manifest.test.command, cwd: replay.manifest.test.cwd || '.' } }
+    : fixture
 
   let receipt = null
   if (arm === 'control') {
@@ -700,9 +893,10 @@ export function gradeArm({
     receipt = graded.receipt
   }
 
-  const unit = gradeUnit({ root, fixture, baselineCounts, resultPath: workDir })
+  const unit = gradeUnit({ root, fixture: visible, baselineCounts, resultPath: workDir })
   criteria.push(...unit.criteria)
   criteria.push(gradeCommit({ root, baselineCommit, expectCommit, receipt }))
+  if (replay) criteria.push(gradeHeldBack({ root, replay }))
 
   // Ordered for a reader, not by when they were computed.
   const order = [
@@ -717,7 +911,9 @@ export function gradeArm({
     PROCESS_CRITERIA.REQUIRED_TYPES,
     PROCESS_CRITERIA.KNOWN_ACTIONS,
     PROCESS_CRITERIA.HALT_ON_UNIT_RED,
-    CRITERIA.RECEIPT
+    CRITERIA.RECEIPT,
+    // Last: it is graded after everything else, on a copy.
+    CRITERIA.HELD_BACK
   ]
   criteria.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
 

@@ -1,0 +1,115 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "price-the-claude-5-5-list",
+  "revision": "88d9dda80c16",
+  "kind": "shipped-change",
+  "change": "price-the-claude-5-5-list",
+  "fixes": null,
+  "base": "81b9c977d5d1ff754a7e54b223ed3f7fe2da820e",
+  "commit": "9305d2dda5fe1aedb1b7202372db5a3cb495b663",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/price-the-claude-5-5-list",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/spine/eval-history.test.mjs",
+      "sha256": "7e2c95dc7c60fb76a561c7b8d14031e1dfbfb32498458e64ee7e6a327927f466",
+      "status": "changed",
+      "role": "test",
+      "tests": 14
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "3d3fa567946c6775c8492b9a4409c7afa33179dfa3bb752de1687e1fa3bef38f",
+      "status": "changed",
+      "role": "test",
+      "tests": 25
+    },
+    {
+      "path": "test/spine/ship-eval-agent.test.mjs",
+      "sha256": "3bbfdf1286b21c2c030a5f4b35bf68fc468669b992dd7bc5418dc172995cd639",
+      "status": "changed",
+      "role": "test",
+      "tests": 26
+    },
+    {
+      "path": "test/spine/ship-outcome-eval.test.mjs",
+      "sha256": "0b1932e23907020ac07074c214bba84a48e8887c8ed041c744345835d592f963",
+      "status": "changed",
+      "role": "test",
+      "tests": 26
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "8a79733d6acf34043bb85e9d9eef705c5716ab12b6dbf7df87d9f879df5e4fa3",
+      "class": "prose"
+    },
+    {
+      "path": "bin/interlock",
+      "sha256": "6b8f38eeb9ab40b86a24a2e62689825123f660e27a4d91c282a247121dbd96f6",
+      "class": "source"
+    },
+    {
+      "path": "evals/ship/agent/main.mjs",
+      "sha256": "6e29d91d559162ea40002ca710b2af1bdae1e6a95e24daf4e3088d90da3f1775",
+      "class": "source"
+    },
+    {
+      "path": "evals/ship/agent/model.mjs",
+      "sha256": "bfc763067ee188fc70be203a9d033518db395b77e197485bcd4f52e67d6d178d",
+      "class": "source"
+    },
+    {
+      "path": "evals/ship/arms.mjs",
+      "sha256": "67c3528ba5ba367e0a7ba431821198c7ed04353f46bc8fc9aae8c3368ae48906",
+      "class": "source"
+    },
+    {
+      "path": "evals/ship/run.mjs",
+      "sha256": "509333be2a268f082c7cdcef9e9c86ee21b802c17ae92d7da38d333b66a2d6f4",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "a4b6d6df9b50601f0ce6d14cf319b799218424962657d7a3113f32ae9ee6947d",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 6,
+    "oracleLines": 5035,
+    "heldBackFiles": 4,
+    "heldBackTests": 91
+  },
+  "type": "feat",
+  "heldOut": true,
+  "admitted": {
+    "at": "2026-12-19T16:53:35.010Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/limits.test.mjs",
+        "test/spine/ship-eval-agent.test.mjs",
+        "test/spine/ship-outcome-eval.test.mjs"
+      ],
+      "passes": [
+        "test/spine/eval-history.test.mjs"
+      ]
+    },
+    "reference": {
+      "passes": [
+        "test/spine/eval-history.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/ship-eval-agent.test.mjs",
+        "test/spine/ship-outcome-eval.test.mjs"
+      ]
+    }
+  }
+}

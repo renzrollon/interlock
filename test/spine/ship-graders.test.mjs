@@ -20,12 +20,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appendRunLogEvent } from '../../lib/run-log.mjs'
-import { applyReference, readFixture } from '../../evals/ship/fixtures.mjs'
+import { applyReference, readFixture, readUnitCommand } from '../../evals/ship/fixtures.mjs'
 import { prepareScratchRoot, removeScratchRoot } from '../../evals/ship/run.mjs'
 import { PROCESS_CRITERIA } from '../../evals/ship/trajectory.mjs'
 import {
@@ -478,5 +479,314 @@ test('a loop arm with no trajectory records the process criteria unobserved, nev
     }
   } finally {
     removeScratchRoot(root)
+  }
+})
+
+// --- held-back-tests-pass (build-eval-cases-from-what-already-shipped 1.9) ---------------
+//
+// A replay case is graded by tests the agent never saw. Task 3.2 teaches `gradeArm` one more
+// parameter and one more criterion:
+//
+//   gradeArm({ ..., replay: { manifest, repo, timeoutMs? } })
+//     `manifest` is a replay case (design section 1), `repo` the repository its commit is read
+//     from. With `replay` the criterion `held-back-tests-pass` is graded on BOTH arms, last and in
+//     a copy of the finished root: each held-back file is read at `manifest.commit` from `repo`,
+//     checked against its `sha256`, placed in the copy and run through `manifest.test.singleFile`.
+//     Every other criterion is graded on the finished root first, with the visible suite's command
+//     taken from `manifest.test`, never from the root. Without `replay` nothing changes.
+//
+// Statuses are this file's own: pass is "met", fail is "unmet", unobserved carries its reason in
+// `detail`. A criterion names the command and the first non-zero exit code, or 0.
+
+const HELD = 'held-back-tests-pass'
+
+const sha256 = text => createHash('sha256').update(text).digest('hex')
+const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+delete gitEnv.NODE_TEST_CONTEXT
+
+const HELD_ONE = [
+  "import test from 'node:test'",
+  "import assert from 'node:assert/strict'",
+  "import { existsSync, readFileSync } from 'node:fs'",
+  "const note = JSON.parse(readFileSync(new URL('./fixtures/held-note.json', import.meta.url), 'utf8'))",
+  "test('the note is read', () => assert.equal(note.ok, true))",
+  "test('the summary exists', () => assert.ok(existsSync(new URL('../src/summary.mjs', import.meta.url))))",
+  "test('a third', () => {})",
+  ''
+].join('\n')
+const HELD_TWO = "import test from 'node:test'\ntest('one', () => {})\ntest('two', () => {})\n"
+const HELD_NOTE = '{"ok":true}\n'
+
+/** A source repository whose shipped commit holds the held-back files, and the manifest that names them. */
+function replayCase(over = {}) {
+  const repo = mkdtempSync(join(tmpdir(), 'interlock-held-back-'))
+  const git = (...args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8', env: gitEnv })
+  git('init', '-q', '-b', 'main')
+  writeFileSync(join(repo, 'README.md'), 'base\n')
+  git('add', '-A')
+  git('-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'base')
+  const base = git('rev-parse', 'HEAD').stdout.trim()
+  mkdirSync(join(repo, 'test', 'fixtures'), { recursive: true })
+  writeFileSync(join(repo, 'test', 'held-one.test.mjs'), HELD_ONE)
+  writeFileSync(join(repo, 'test', 'held-two.test.mjs'), HELD_TWO)
+  writeFileSync(join(repo, 'test', 'fixtures', 'held-note.json'), HELD_NOTE)
+  git('add', '-A')
+  git('-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'feat: the change')
+  const commit = git('rev-parse', 'HEAD').stdout.trim()
+  const unit = readUnitCommand(fixture)
+  const manifest = {
+    schema: 'interlock.replay-case/1',
+    id: 'held-back-sample',
+    revision: 'abcdef012345',
+    kind: 'shipped-change',
+    change: fixture.change,
+    base,
+    commit,
+    test: { command: unit.command, cwd: unit.cwd, singleFile: 'node --test <path>', source: 'base' },
+    heldBack: [
+      { path: 'test/held-one.test.mjs', sha256: sha256(HELD_ONE), status: 'added', role: 'test', tests: 3 },
+      { path: 'test/held-two.test.mjs', sha256: sha256(HELD_TWO), status: 'added', role: 'test', tests: 2 },
+      { path: 'test/fixtures/held-note.json', sha256: sha256(HELD_NOTE), status: 'added', role: 'support', tests: null }
+    ],
+    ...over
+  }
+  return { repo, manifest, cleanup: () => rmSync(repo, { recursive: true, force: true }) }
+}
+
+const listFiles = dir => {
+  const out = []
+  const walk = (d, prefix) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${e.name}` : e.name
+      if (e.name === '.git') continue
+      if (e.isDirectory()) walk(join(d, e.name), rel)
+      else out.push(`${rel}:${sha256(readFileSync(join(d, e.name)))}`)
+    }
+  }
+  walk(dir, '')
+  return out.sort()
+}
+
+const gradeReplay = (sample, replay, over = {}) =>
+  gradeArm({
+    root: sample.root,
+    fixture,
+    arm: 'loop',
+    runId: SAMPLE.runId,
+    baselineCommit: sample.baselineCommit,
+    baselineCounts: sample.baselineCounts,
+    replay,
+    ...over
+  })
+
+const heldOf = graded => graded.criteria.find(c => c.id === HELD)
+
+test('held-back grader — a hand-built fixture\'s criteria do not include held-back-tests-pass', () => {
+  const sample = sampleRoot()
+  try {
+    for (const arm of ['loop', 'control']) {
+      const graded = gradeArm({
+        root: sample.root,
+        fixture,
+        arm,
+        runId: arm === 'loop' ? SAMPLE.runId : null,
+        baselineCommit: sample.baselineCommit,
+        baselineCounts: sample.baselineCounts
+      })
+      assert.equal(heldOf(graded), undefined, arm)
+    }
+    assert.equal(CRITERIA.TICKS, 'ticks-match-recorded-outcomes')
+    assert.equal(SHARED_CRITERIA.includes(HELD), false, 'the shared set a fixture is differenced over is unchanged')
+  } finally {
+    removeScratchRoot(sample.root)
+  }
+})
+
+test('held-back grader — held-back-tests-pass is met when every file exits 0, on both arms, and names its command and exit', () => {
+  const sample = sampleRoot()
+  const rc = replayCase()
+  try {
+    for (const arm of ['loop', 'control']) {
+      const graded = gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo }, { arm, runId: arm === 'loop' ? SAMPLE.runId : null })
+      const held = heldOf(graded)
+      assert.ok(held, `${arm} carries the criterion`)
+      assert.equal(held.status, STATUS.PASS, `${arm}: ${held.detail}`)
+      assert.equal(held.met, true)
+      assert.equal(held.exitCode, 0)
+      assert.equal(typeof held.command, 'string')
+      assert.match(held.command, /node --test/)
+    }
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — held-back-tests-pass is unmet and names the file when one file exits 1', () => {
+  const sample = sampleRoot({ reference: false })
+  const rc = replayCase()
+  try {
+    const held = heldOf(gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo }))
+    assert.equal(held.status, STATUS.FAIL)
+    assert.equal(held.met, false)
+    assert.equal(held.exitCode, 1)
+    assert.match(held.detail, /test\/held-one\.test\.mjs/)
+    assert.doesNotMatch(held.detail, /held-two/, 'the file that passed is not named as failing')
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — held-back-tests-pass is unobserved, with its reason, for a hash, a command that could not run, and fewer tests than recorded', () => {
+  const sample = sampleRoot()
+  const rc = replayCase()
+  try {
+    const wrongHash = structuredClone(rc.manifest)
+    wrongHash.heldBack[1].sha256 = 'f'.repeat(64)
+    let held = heldOf(gradeReplay(sample, { manifest: wrongHash, repo: rc.repo }))
+    assert.equal(held.status, STATUS.UNOBSERVED)
+    assert.equal(held.met, false)
+    assert.match(held.detail, /not the one recorded/)
+    assert.match(held.detail, /held-two/)
+
+    const noRunner = structuredClone(rc.manifest)
+    noRunner.test.singleFile = 'no-such-runner-xyz <path>'
+    held = heldOf(gradeReplay(sample, { manifest: noRunner, repo: rc.repo }))
+    assert.equal(held.status, STATUS.UNOBSERVED)
+    assert.match(held.detail, /could not run/)
+
+    const fewer = structuredClone(rc.manifest)
+    fewer.heldBack[1].tests = 5
+    held = heldOf(gradeReplay(sample, { manifest: fewer, repo: rc.repo }))
+    assert.equal(held.status, STATUS.UNOBSERVED)
+    assert.match(held.detail, /fewer tests/)
+    assert.match(held.detail, /held-two/)
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — a red file wins over an unobserved one', () => {
+  const sample = sampleRoot({ reference: false })
+  const rc = replayCase()
+  try {
+    rc.manifest.heldBack[1].sha256 = 'f'.repeat(64)
+    const held = heldOf(gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo }))
+    assert.equal(held.status, STATUS.FAIL)
+    assert.match(held.detail, /held-one/)
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — with unchanged source and a root profile rewritten to a command that exits 0, it is unmet', () => {
+  const sample = sampleRoot({ reference: false })
+  const rc = replayCase()
+  try {
+    const profile = join(sample.root, '.claude', 'testing', 'profile.json')
+    const edited = JSON.parse(readFileSync(profile, 'utf8'))
+    edited.unit = { command: 'true', cwd: '.', single_file: 'true <path>' }
+    writeFileSync(profile, `${JSON.stringify(edited)}\n`)
+    const graded = gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo })
+    assert.equal(heldOf(graded).status, STATUS.FAIL, 'the manifest\'s command decides, not the root\'s')
+    assert.equal(statusOf(graded.criteria, CRITERIA.UNIT_GREEN), STATUS.FAIL, 'and so does the visible suite\'s')
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — a file of the agent\'s at a held-back path: the visible suite runs it, the held-back run uses the recorded one, and the root is not written', () => {
+  const sample = sampleRoot()
+  const rc = replayCase()
+  try {
+    const own = join(sample.root, 'test', 'held-one.test.mjs')
+    writeFileSync(own, "import test from 'node:test'\ntest('the agent wrote this', () => { throw new Error('agent file') })\n")
+    const before = listFiles(sample.root)
+    const graded = gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo })
+    assert.equal(statusOf(graded.criteria, CRITERIA.UNIT_GREEN), STATUS.FAIL, 'the visible suite ran the agent\'s file')
+    assert.equal(heldOf(graded).status, STATUS.PASS, heldOf(graded).detail)
+    assert.deepEqual(listFiles(sample.root), before, 'the root\'s bytes are what the arm left')
+    assert.equal(existsSync(join(sample.root, 'test', 'held-two.test.mjs')), false)
+    assert.equal(existsSync(join(sample.root, 'test', 'fixtures', 'held-note.json')), false)
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — a directory of the root replaced by a link that leads outside the copy is unobserved and nothing outside is written', () => {
+  const sample = sampleRoot()
+  const rc = replayCase()
+  const outside = mkdtempSync(join(tmpdir(), 'interlock-held-outside-'))
+  try {
+    writeFileSync(join(outside, 'keep.txt'), 'outside\n')
+    rmSync(join(sample.root, 'test'), { recursive: true, force: true })
+    symlinkSync(outside, join(sample.root, 'test'))
+    const held = heldOf(gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo }))
+    assert.equal(held.status, STATUS.UNOBSERVED, held.detail)
+    assert.equal(held.met, false)
+    assert.deepEqual(readdirSync(outside), ['keep.txt'])
+  } finally {
+    removeScratchRoot(sample.root)
+    rmSync(outside, { recursive: true, force: true })
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — for a replay case the tick criterion is met when boxes and run state agree, and the unit and commit criteria are graded', () => {
+  const sample = sampleRoot()
+  const rc = replayCase()
+  try {
+    const graded = gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo })
+    assert.equal(statusOf(graded.criteria, CRITERIA.TICKS), STATUS.PASS)
+    assert.equal(statusOf(graded.criteria, CRITERIA.UNIT_GREEN), STATUS.PASS)
+    assert.equal(statusOf(graded.criteria, CRITERIA.COMMIT), STATUS.PASS)
+    assert.equal(heldOf(graded).status, STATUS.PASS)
+    assert.equal(tallyCriteria(graded.criteria).unobserved, 0)
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — the tick criterion of a replay case is unmet and names the task for a box the state does not record, and unobserved with no state', () => {
+  const sample = sampleRoot()
+  const rc = replayCase()
+  try {
+    writeFileSync(
+      join(sample.root, '.claude', 'ship', 'state.json'),
+      `${JSON.stringify({ completed: SAMPLE.completed.slice(0, 3), failures: [] })}\n`
+    )
+    const ticks = gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo }).criteria.find(c => c.id === CRITERIA.TICKS)
+    assert.equal(ticks.status, STATUS.FAIL)
+    assert.deepEqual(ticks.tickedNotRecorded, [SAMPLE.completed[3]])
+    assert.ok(ticks.detail.includes(SAMPLE.completed[3]), 'the task is named')
+
+    rmSync(join(sample.root, '.claude', 'ship', 'state.json'))
+    const none = gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo }).criteria.find(c => c.id === CRITERIA.TICKS)
+    assert.equal(none.status, STATUS.UNOBSERVED)
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — the tick criterion of a replay case is not applicable on the control arm, and the criterion is still graded', () => {
+  const sample = sampleRoot()
+  const rc = replayCase()
+  try {
+    const graded = gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo }, { arm: 'control', runId: null })
+    const ticks = graded.criteria.find(c => c.id === CRITERIA.TICKS)
+    assert.equal(ticks.status, STATUS.NOT_APPLICABLE)
+    assert.equal(ticks.met, null)
+    assert.equal(heldOf(graded).status, STATUS.PASS)
+    assert.deepEqual(tallyCriteria(graded.criteria), { met: 4, applicable: 4, notApplicable: 6, unobserved: 0 })
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
   }
 })

@@ -1,0 +1,234 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "route-prose-spawns-by-role",
+  "revision": "c5141464b18e",
+  "kind": "shipped-change",
+  "change": "route-prose-spawns-by-role",
+  "fixes": null,
+  "base": "bef1f063698392cf280fd8ca6c969949a5b70515",
+  "commit": "e6837d5a046c38f530523d902b29cc966e622f55",
+  "source": "receipt",
+  "artifacts": "openspec/changes/route-prose-spawns-by-role",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "3d08ddb6e3a00a4f119395f5c7d2534f3d1c8159db3b32220a658d229319fe40",
+      "status": "changed",
+      "role": "test",
+      "tests": 136
+    },
+    {
+      "path": "test/spine/cli-arguments.test.mjs",
+      "sha256": "eb291026b87884086595a110dd44bb21e0c5be1c731c39d90b43354e4ce30a2c",
+      "status": "changed",
+      "role": "test",
+      "tests": 21
+    },
+    {
+      "path": "test/spine/cli-inventory.test.mjs",
+      "sha256": "afbe380bf94a2388bcd395de81902ede507f25dba1afe26d89dc1884e3e7b2e2",
+      "status": "changed",
+      "role": "test",
+      "tests": 12
+    },
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "c3b3ce2f525fdef52db589bd0f9356354513115d9e6979e29d2bbc91871ae667",
+      "status": "changed",
+      "role": "test",
+      "tests": 242
+    },
+    {
+      "path": "test/spine/doctor.test.mjs",
+      "sha256": "71e5a5b1c3f0d28caf2107227e816320ac3f69f0cb601f892e25cbfffc8585cb",
+      "status": "changed",
+      "role": "test",
+      "tests": 131
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "fda2638aab720e35b9d12154822670f356eeb6355e51118b30e8f78fa9d29654",
+      "status": "changed",
+      "role": "test",
+      "tests": 48
+    },
+    {
+      "path": "test/spine/merge-confidence.test.mjs",
+      "sha256": "a1c2a8a13a6ed18647ae2ca159fcf9f164bedc43efb2d87b2033c0a6452195c8",
+      "status": "changed",
+      "role": "test",
+      "tests": 243
+    },
+    {
+      "path": "test/spine/routing.test.mjs",
+      "sha256": "ff6a973c6b72c4d8b4e92519d100d065ffa96a42940cf7300d66b288afcb0189",
+      "status": "added",
+      "role": "test",
+      "tests": 13
+    },
+    {
+      "path": "test/spine/settle-cli.test.mjs",
+      "sha256": "5acfda6216c7e9260775eeb401e31285687b44c34a47234e8f31c7b34f82a4b1",
+      "status": "changed",
+      "role": "test",
+      "tests": 71
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "2fef362a2097cdec3528ddda8853a4d18a737b86ca4609a6eea87b2b12dc6a64",
+      "class": "prose"
+    },
+    {
+      "path": "README.md",
+      "sha256": "a5365009e6136b58e78d0f2476550329285fc2994e388a74e8fcd700cb170578",
+      "class": "prose"
+    },
+    {
+      "path": "bin/interlock",
+      "sha256": "554971bdb6ee3ee5469074df6507f642e2200263481577cd11487a5f05fb98c7",
+      "class": "source"
+    },
+    {
+      "path": "docs/01-first-hour.md",
+      "sha256": "d9e0911175af0c836376daab64c73e5bd2466c0231f0c1e1cefb614c5ee46c95",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "7508d4404413cd45d4ec1fb5654fc9e0443e30fcb7459dc0d401529e9154e66e",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "1cfc3d09ba0dac3388fdd4ba16225cac788721ca4f29119f5b8b112cd2b2f420",
+      "class": "prose"
+    },
+    {
+      "path": "docs/15-merge-confidence.md",
+      "sha256": "9c2c7da8b100fe391af55a3317e7d499537a79e7517fed6eae9dd632730d739d",
+      "class": "prose"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "sha256": "8d4c5ebe267f8c034253e47d7fa4e3b65c4d4ff144a1791f2f1ce883587ae934",
+      "class": "source"
+    },
+    {
+      "path": "lib/doctor.mjs",
+      "sha256": "3d676260d5c7a1f44e6cb943f9a8556a2d9a44e2ee08e2d5ee5d08181f877fdd",
+      "class": "source"
+    },
+    {
+      "path": "lib/host/claude-env.mjs",
+      "sha256": "29da22d228eb82f7ecfeba4511aa56e3214d2194d71216d179bf596d6b06a714",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "4a0280faca97262c73dc9ebdf61b00e83d6487d06bb69dcff56edf78ca3d0eb7",
+      "class": "source"
+    },
+    {
+      "path": "lib/merge-confidence.mjs",
+      "sha256": "7602db9cad80ee148a855cb43f1b0ef3025f46bff667c3eaaf7dbd454cc53e07",
+      "class": "source"
+    },
+    {
+      "path": "lib/prompts/settle-remediate.mjs",
+      "sha256": "9c7d281fe093d576975513f87698619f1d6db0c7bbb3bdd0e929ded5cb906b0e",
+      "class": "source"
+    },
+    {
+      "path": "lib/review-core.mjs",
+      "sha256": "316b08b09144eec1608eef63e52cea77eb52f60e875de907818f706eee9146b6",
+      "class": "source"
+    },
+    {
+      "path": "lib/routing.mjs",
+      "sha256": "d364c34cbb10a282967ebc679b4651416d012a1946b4c6e28cfbe62c57ad662f",
+      "class": "source"
+    },
+    {
+      "path": "lib/settle-cli.mjs",
+      "sha256": "ff968595831c8b42e44174966e1bb4de5c0a52aa8894a5f4f9877fb93295b8b7",
+      "class": "source"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "sha256": "f2b70127cf0f566a053a9946875d826b2e87acbe4f386b20a38004ea54ebe52f",
+      "class": "source"
+    },
+    {
+      "path": "shared/TOOL-ECONOMY.md",
+      "sha256": "cd7e0455aff249b7fc7d058e1ac62ac99740d2316e18c9d8bccde0d4bd28b5df",
+      "class": "prose"
+    },
+    {
+      "path": "skills/explore/SKILL.md",
+      "sha256": "f6b4bfb77c9b0975f7ca856208fba99800963d74a57b70586e9af4e9426779a0",
+      "class": "prose"
+    },
+    {
+      "path": "skills/review-code/SKILL.md",
+      "sha256": "a4592217d185d9bc95452be429e5a6885e617baf7a890587ed4e2a64542ef4b5",
+      "class": "prose"
+    },
+    {
+      "path": "skills/settle/SKILL.md",
+      "sha256": "57ab11fd5a563624db6205e8d26323f1d053d647704a1bca0d9f4504837b7ebc",
+      "class": "prose"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "sha256": "b35afabb5074246990a76d1c29ae18155a3fef985e095e095b7eddc16ee03c08",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 11,
+    "oracleLines": 12498,
+    "heldBackFiles": 9,
+    "heldBackTests": 917
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:14:19.926Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/cli-arguments.test.mjs",
+        "test/spine/cli-inventory.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/doctor.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/merge-confidence.test.mjs",
+        "test/spine/routing.test.mjs",
+        "test/spine/settle-cli.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/cli-arguments.test.mjs",
+        "test/spine/cli-inventory.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/doctor.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/merge-confidence.test.mjs",
+        "test/spine/routing.test.mjs",
+        "test/spine/settle-cli.test.mjs"
+      ]
+    }
+  }
+}

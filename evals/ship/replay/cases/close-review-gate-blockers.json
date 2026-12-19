@@ -1,0 +1,122 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "close-review-gate-blockers",
+  "revision": "9d203a89545a",
+  "kind": "shipped-change",
+  "change": "close-review-gate-blockers",
+  "fixes": null,
+  "base": "79a0ce457b8763fbc3ba8f3deda92b29906619a7",
+  "commit": "c69aaaf7048606af1f662193b74f63dae302188d",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/close-review-gate-blockers",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/hooks.test.mjs",
+      "sha256": "9d46cedc2b6b18ca6a980008b67b763d377cbe74ed8006695b8b2f687a881776",
+      "status": "changed",
+      "role": "test",
+      "tests": 26
+    },
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "043f61f4ee3d4e839f672608baab6aad6863c2e834780c4fe990ca0d2259238f",
+      "status": "changed",
+      "role": "test",
+      "tests": 95
+    },
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "67e1f11c1d239e69a096beb6adfb48b063c5308838cfa49f30fa9907276e8627",
+      "status": "changed",
+      "role": "test",
+      "tests": 125
+    },
+    {
+      "path": "test/spine/merge-lanes-fold.test.mjs",
+      "sha256": "0fbe4010e1a8142689c7f7661a9d1cbc3d5e22f92343222d456f02226a85251c",
+      "status": "added",
+      "role": "test",
+      "tests": 3
+    },
+    {
+      "path": "test/spine/merge-lanes.test.mjs",
+      "sha256": "152c0eb46c846b6617b9f697950cfc109458ac1aaa6cf5e8977cec7d60e22d00",
+      "status": "changed",
+      "role": "test",
+      "tests": 15
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "332b69b227ed794e34c2a1e5b1de810c7c8026a192f3ce966a88960e380726f8",
+      "status": "changed",
+      "role": "test",
+      "tests": 70
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "sha256": "adceaf30e651d7874fc3b8406aed54f19988e18daa935f1275811f8f550b0313",
+      "status": "changed",
+      "role": "test",
+      "tests": 169
+    }
+  ],
+  "oracle": [
+    {
+      "path": "bin/interlock",
+      "sha256": "59c3e5537589f185f86836a5950163e036d5fcc2b85b423936d68147520e0f9f",
+      "class": "source"
+    },
+    {
+      "path": "lib/merge-lanes.mjs",
+      "sha256": "89d05a58c97f902f929a8faedb8cae9c15e2fe03b732b0fc4cd440bc39656c0c",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "56f101e53453836b1120abd3081ba811f548a2f394c7e79952d23184ef722bea",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 3,
+    "oracleLines": 5893,
+    "heldBackFiles": 7,
+    "heldBackTests": 503
+  },
+  "type": "fix",
+  "heldOut": true,
+  "admitted": {
+    "at": "2026-12-19T17:42:54.631Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/merge-lanes-fold.test.mjs",
+        "test/spine/merge-lanes.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "passes": [
+        "test/hooks.test.mjs",
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs"
+      ]
+    },
+    "reference": {
+      "passes": [
+        "test/hooks.test.mjs",
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/merge-lanes-fold.test.mjs",
+        "test/spine/merge-lanes.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/workflows.test.mjs"
+      ]
+    }
+  }
+}

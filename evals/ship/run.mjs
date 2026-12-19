@@ -23,6 +23,7 @@
 // indistinguishable from a record written by a real one.
 
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -30,7 +31,19 @@ import { fileURLToPath } from 'node:url'
 import { applyStartingState, readFixture, readFixtures, listFixtureIds } from './fixtures.mjs'
 import { AGENT_IDENTITY } from './agent/main.mjs'
 import { DEFAULT_MODEL, MODEL_ENV } from './agent/model.mjs'
-import { SHARED_CRITERIA, gradeArm, interlock, runUnitCommand, tallyCriteria } from './graders.mjs'
+import {
+  CRITERIA,
+  REPLAY_CRITERIA,
+  SHARED_CRITERIA,
+  execSeam,
+  gradeArm,
+  interlock,
+  runUnitCommand,
+  tallyCriteria
+} from './graders.mjs'
+import { rowIdentity, validateManifest } from './replay-case.mjs'
+import { packageHolds, proveBoundary as proveBoundaryReal, readBoundary } from './replay-boundary.mjs'
+import { agentRoot, fileAt } from './replay-git.mjs'
 import {
   HOST_ID,
   agentsSpawnedIn,
@@ -373,6 +386,7 @@ export function measuresFor({ armResult, receipt, usage, priced }) {
  */
 export async function runArm({
   fixture,
+  replay,
   arm,
   agent,
   model,
@@ -381,8 +395,30 @@ export async function runArm({
   keep,
   env = process.env,
   timeoutMs,
-  onLog = () => {}
+  onLog = () => {},
+  boundary = null,
+  proveBoundary = proveBoundaryReal,
+  armFns = {}
 }) {
+  if (replay) {
+    return runReplayArm({
+      replay,
+      arm,
+      agent,
+      model,
+      prices,
+      tmpBase,
+      keep,
+      env,
+      timeoutMs,
+      onLog,
+      boundary,
+      proveBoundary,
+      armFns
+    })
+  }
+  const runLoop = armFns.loop || runLoopArm
+  const runControl = armFns.control || runControlArm
   const usageBase = mkdtempSync(join(realish(tmpBase || tmpdir()), `interlock-eval-usage-`))
   const usageFile = join(usageBase, 'usage.jsonl')
   let prepared = null
@@ -399,8 +435,8 @@ export async function runArm({
     onLog(`  ${fixture.id} / ${arm}: running against ${root}`)
     const armResult =
       arm === 'control'
-        ? await runControlArm({ fixture, root, agent, usageFile, env, timeoutMs, onLog })
-        : runLoopArm({ fixture, root, agent, usageFile, env, timeoutMs })
+        ? await runControl({ fixture, root, agent, usageFile, env, timeoutMs, onLog })
+        : await runLoop({ fixture, root, agent, usageFile, env, timeoutMs })
 
     // The usage object goes to the pricer exactly as `readAgentUsage` summed it
     // — cache reads and the tier-keyed write record included — and the model
@@ -480,6 +516,239 @@ export async function runArm({
   } finally {
     if (!keep) {
       if (prepared) removeScratchRoot(prepared.root)
+      rmSync(usageBase, { recursive: true, force: true })
+    }
+  }
+}
+
+// --- a replay case, end to end (design sections 9 and 15) ---------------------
+
+/** The command that shows which Interlock a loop arm's agents would call, run behind the boundary. */
+const LOOP_VERSION_COMMAND = 'interlock --version'
+
+const sha256Of = bytes => createHash('sha256').update(bytes).digest('hex')
+
+/** The fixture-shaped object a replay case is carried as: its identity, its change, its frozen command. */
+export function replayFixture(manifest) {
+  return {
+    id: rowIdentity(manifest.id, manifest.revision),
+    change: manifest.change,
+    startDir: null,
+    unit: { command: manifest.test.command, cwd: manifest.test.cwd || '.' }
+  }
+}
+
+/** A testing profile for a root whose base commit has none, from the command the manifest froze. */
+function frozenProfile(manifest) {
+  return `${JSON.stringify(
+    {
+      version: 1,
+      runner: 'node:test',
+      unit: { command: manifest.test.command, cwd: manifest.test.cwd, single_file: manifest.test.singleFile },
+      e2e: null
+    },
+    null,
+    2
+  )}\n`
+}
+
+/**
+ * A replay case's readiness, run offline before anything is spent: the case is admitted, and
+ * `interlock validate` reads its change ready. The visible suite is then run for its counts and may be
+ * green or red: red is proven already, by admission, on the tests the agent does not see.
+ */
+export function checkReplayReady(manifest, fixture, root) {
+  const tests = (manifest.heldBack || []).filter(f => f.role === 'test').map(f => f.path)
+  const a = manifest.admitted
+  const admitted =
+    a &&
+    a.base &&
+    Array.isArray(a.base.red) &&
+    a.base.red.length > 0 &&
+    a.reference &&
+    Array.isArray(a.reference.passes) &&
+    tests.length > 0 &&
+    tests.every(path => a.reference.passes.includes(path))
+  if (!admitted) {
+    return { ok: false, reason: `${fixture.id}: the case is not admitted, so a run of it proves nothing`, baselineCounts: null }
+  }
+  const validated = interlock(['validate', fixture.change, '--root', root, '--json'])
+  const report = validated.json
+  if (!report || report.ready !== true) {
+    return {
+      ok: false,
+      reason:
+        `${fixture.id}: interlock validate does not report ${fixture.change} implementable ` +
+        `(${report && Array.isArray(report.problems) ? report.problems.join('; ') : 'no readable report'})`,
+      baselineCounts: null
+    }
+  }
+  const before = runUnitCommand(fixture, root)
+  return {
+    ok: true,
+    reason: null,
+    baselineCounts: {
+      kind: 'unit',
+      command: before.command,
+      exitCode: before.exitCode,
+      total: before.total,
+      passed: before.passed,
+      failed: before.failed,
+      skipped: before.skipped
+    }
+  }
+}
+
+/** What this package ships, from its own `package.json` `files`: `null` with a reason when unreadable. */
+function shippedFiles() {
+  try {
+    const files = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).files
+    return Array.isArray(files) ? { files } : { reason: 'package.json lists no files' }
+  } catch (err) {
+    return { reason: `package.json could not be read: ${(err && err.message) || err}` }
+  }
+}
+
+/** The words a boundary check answered with, as one sentence. */
+function refusalOf(verdict) {
+  if (Array.isArray(verdict.failed) && verdict.failed.length) {
+    return verdict.failed.map(f => `${f.probe}: ${f.reason}`).join('; ')
+  }
+  return `${verdict.probe || 'a probe'}: ${verdict.reason || 'it failed'}`
+}
+
+/**
+ * Prepare, run and grade one arm of one replay case, behind a boundary proven for that arm.
+ *
+ * The same shape of answer as a fixture's: a graded result, or a no-signal one that writes no row.
+ */
+async function runReplayArm({
+  replay,
+  arm,
+  agent,
+  model,
+  prices,
+  tmpBase,
+  keep,
+  env,
+  timeoutMs,
+  onLog,
+  boundary,
+  proveBoundary,
+  armFns
+}) {
+  const { manifest, repo } = replay
+  const fixture = replayFixture(manifest)
+  const none = (reason, extra = {}) => ({ fixture: fixture.id, arm, signal: 'none', reason, ...extra })
+
+  if (manifest.kind !== 'shipped-change') return none(`${fixture.id} has no change to ship, so there is nothing to run`)
+  if (agent.source !== 'committed') {
+    return none(
+      `${fixture.id}: an operator-supplied agent is refused for a scored replay: its commands do not pass through the boundary`
+    )
+  }
+  if (!Array.isArray(boundary) || boundary.length === 0) {
+    return none(`${fixture.id}: a scored replay needs a boundary (--boundary <file>), and none was given`)
+  }
+  if (arm === 'loop') {
+    const shipped = shippedFiles()
+    if (!shipped.files) return none(`the loop arm could not check what its own package holds: ${shipped.reason}`)
+    const paths = (manifest.oracle || []).map(f => f.path)
+    const { held, total } = packageHolds(paths, shipped.files)
+    if (held.length) {
+      return none(`the loop's own package holds a later version of ${held.length} of ${total} reference files`)
+    }
+  }
+
+  const runLoop = armFns.loop || runLoopArm
+  const runControl = armFns.control || runControlArm
+  const base = realish(tmpBase || tmpdir())
+  const usageBase = mkdtempSync(join(base, 'interlock-eval-usage-'))
+  const usageFile = join(usageBase, 'usage.jsonl')
+  const gradingDir = mkdtempSync(join(base, 'interlock-eval-grade-'))
+  let root = null
+
+  try {
+    assertScratchRootOutsideRepo(base, REPO_ROOT)
+    assertScratchRootOutsideRepo(base, repo)
+    root = mkdtempSync(join(base, `interlock-eval-replay-`))
+    const built = agentRoot({ repo, manifest, root, profile: frozenProfile(manifest), exec: execSeam })
+    if (!built.ok) return none(`${fixture.id}: the root could not be built: ${built.reason}`, { root: null })
+    const head = execSeam('git', ['rev-parse', 'HEAD'], { cwd: root })
+    const commit = String(head.stdout || '').trim()
+
+    const ready = checkReplayReady(manifest, fixture, root)
+    if (!ready.ok) return none(ready.reason, { root: keep ? root : null })
+
+    const words = boundary.map(word => word.split('{root}').join(root))
+    const verdict = await proveBoundary({
+      arm,
+      root,
+      words,
+      gradingDir,
+      source: repo,
+      version: versionUnderTest(),
+      versionCommand: arm === 'loop' ? LOOP_VERSION_COMMAND : null
+    })
+    if (!verdict || verdict.ok !== true) {
+      return none(`the boundary was not proven for the ${arm} arm, so it did not start: ${refusalOf(verdict || {})}`, {
+        root: keep ? root : null
+      })
+    }
+    if (verdict.skipped && verdict.skipped.length) for (const note of verdict.skipped) onLog(`  ${fixture.id} / ${arm}: ${note}`)
+
+    onLog(`  ${fixture.id} / ${arm}: running against ${root}`)
+    const start = { fixture, root, agent, usageFile, env, timeoutMs, boundary: words }
+    const armResult = arm === 'control' ? await runControl({ ...start, onLog }) : await runLoop(start)
+
+    const usage = readAgentUsage(usageFile)
+    const priced = priceUsage(usage, model, prices)
+    const floor = typeof priced.floorUsd === 'number' ? { spendFloorUsd: priced.floorUsd } : {}
+
+    if (!armResult.ran) {
+      return none(armResult.reason || 'the arm did not run', { spendUsd: priced.usd, ...floor, root: keep ? root : null })
+    }
+    if (agent.source === 'committed' && usage.requests === null) {
+      return none(
+        `the eval's agent recorded no model request (${usage.reason}) — the model was never ` +
+          `reached, so nothing about the loop was measured`,
+        { spendUsd: priced.usd, ...floor, root: keep ? root : null }
+      )
+    }
+
+    const graded = gradeArm({
+      root,
+      fixture,
+      arm,
+      runId: armResult.runId,
+      baselineCommit: commit,
+      baselineCounts: ready.baselineCounts,
+      expectCommit: true,
+      workDir: usageBase,
+      replay: { manifest, repo, gradingDir }
+    })
+
+    return {
+      fixture: fixture.id,
+      arm,
+      signal: 'graded',
+      reason: null,
+      command: armResult.command,
+      exitCode: armResult.exitCode,
+      runId: armResult.runId,
+      criteria: graded.criteria,
+      tally: tallyCriteria(graded.criteria),
+      measures: measuresFor({ armResult, receipt: graded.receipt, usage, priced }),
+      spendUsd: priced.usd,
+      ...floor,
+      root: keep ? root : null
+    }
+  } catch (err) {
+    return none(`the arm could not be prepared or graded: ${(err && err.message) || err}`, { root: null })
+  } finally {
+    rmSync(gradingDir, { recursive: true, force: true })
+    if (!keep) {
+      if (root) removeScratchRoot(root)
       rmSync(usageBase, { recursive: true, force: true })
     }
   }
@@ -593,7 +862,9 @@ export function differenceFor(loop, control) {
     const found = (result.criteria || []).find(c => c.id === id)
     return found ? found.status : 'absent'
   }
-  const criteria = SHARED_CRITERIA.map(id => ({
+  const carriesHeldBack = result => (result.criteria || []).some(c => c.id === CRITERIA.HELD_BACK)
+  const differenced = carriesHeldBack(loop) || carriesHeldBack(control) ? REPLAY_CRITERIA : SHARED_CRITERIA
+  const criteria = differenced.map(id => ({
     criterion: id,
     loop: statusOf(loop, id),
     control: statusOf(control, id)
@@ -688,7 +959,13 @@ Usage:
       [--no-history] [--json]
 
 Flags:
-  --fixture <id>     only this fixture (repeatable); default: every fixture
+  --fixture <id>     only this fixture (repeatable); default: every fixture, or none when --case is given
+  --case <id>        a replay case built from what already shipped (repeatable); needs --boundary
+                     unless --prepare-only. A later-fix case has no change to ship and is refused
+  --boundary <file>  a JSON list of words put before \`sh -c <command>\` for every command of the
+                     agent, \`{root}\` replaced by the arm's root; proven before each arm starts
+  --replay-dir <d>   where the cases are (cases/ and retired/; default: evals/ship/replay)
+  --repo <dir>       the repository a case's commits are read from (default: this one)
   --arm <name>       loop | control | both  (default: both)
   --tmp-base <dir>   where scratch roots are created (default: the system temp dir)
   --keep             leave the scratch roots on disk and print their paths
@@ -696,7 +973,8 @@ Flags:
   --no-history       grade and print, but append no row to the committed record
   --history-root <d> where the record is appended (default: this repository)
   --timeout-ms <n>   per-agent transport budget
-  --prepare-only     prepare and discard each scratch root; no model call, no spend
+  --prepare-only     prepare and discard each scratch root; no model call, no spend. With --case it
+                     builds the case's root and checks every held-back and reference hash
   --grade-root <d>   grade an existing run in place with the loop arm's graders and append
                      one interactive-session row; no agent, no credential, no spend
   --change <name>    --grade-root: the change the run shipped
@@ -717,16 +995,21 @@ graded and would be recorded as a failure it did not earn.
 
 Exit codes:
   0  the sweep ran and every result it produced was recorded
-  1  a result could not be recorded, a fixture was named that does not exist, or
+  1  a result could not be recorded, a fixture or case was named that does not exist, a
+     scored replay was asked for with no boundary or with an operator's own agent, or
      --grade-root refused (a run that recorded no version is never appended)
   2  --grade-root was invoked without a flag it requires
 `
 
 function parseArgv(argv) {
-  const flags = { fixture: [] }
+  const flags = { fixture: [], case: [] }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--fixture') flags.fixture.push(argv[++i])
+    else if (arg === '--case') flags.case.push(argv[++i])
+    else if (arg === '--boundary') flags.boundary = argv[++i]
+    else if (arg === '--replay-dir') flags.replayDir = argv[++i]
+    else if (arg === '--repo') flags.repo = argv[++i]
     else if (arg === '--arm') flags.arm = argv[++i]
     else if (arg === '--tmp-base') flags.tmpBase = argv[++i]
     else if (arg === '--history-root') flags.historyRoot = argv[++i]
@@ -748,9 +1031,9 @@ function parseArgv(argv) {
 }
 
 /** The model-free path: prepare each scratch root, prove it landed outside, discard it. */
-function prepareOnly(fixtures, flags, agent) {
+function prepareOnly(fixtures, flags, agent, replayed = { prepared: [], failed: false }) {
   const prepared = []
-  let failed = false
+  let failed = replayed.failed
   for (const fixture of fixtures) {
     try {
       const { root, commit } = prepareScratchRoot(fixture, { tmpBase: flags.tmpBase })
@@ -766,7 +1049,8 @@ function prepareOnly(fixtures, flags, agent) {
     repoRoot: REPO_ROOT,
     agent,
     kept: Boolean(flags.keep),
-    fixtures: prepared
+    fixtures: prepared,
+    ...(replayed.prepared.length ? { cases: replayed.prepared } : {})
   }
   if (flags.json) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
@@ -781,8 +1065,93 @@ function prepareOnly(fixtures, flags, agent) {
         )
       }
     }
+    for (const entry of replayed.prepared) {
+      if (entry.error) process.stdout.write(`  case ${entry.case}: FAILED — ${entry.error}\n`)
+      else {
+        process.stdout.write(
+          `  case ${entry.case}: ${entry.change} prepared at ${entry.root}${flags.keep ? '' : ' (removed)'}\n`
+        )
+      }
+    }
   }
   return failed ? 1 : 0
+}
+
+// --- the replay path of the command ------------------------------------------
+
+/** Where the committed cases live unless `--replay-dir` names another place. */
+const DEFAULT_REPLAY_DIR = join(HERE, 'replay')
+
+/**
+ * Read the cases `--case` names. A case that is not there, a later-fix case (it has no change to ship)
+ * and a manifest that does not read are each refused with the reason, before anything is prepared.
+ *
+ * @returns {{ cases: object[] } | { refused: string }}
+ */
+function loadCases(ids, replayDir) {
+  const cases = []
+  for (const id of ids) {
+    const file = join(replayDir, 'cases', `${id}.json`)
+    let manifest
+    try {
+      manifest = JSON.parse(readFileSync(file, 'utf8'))
+    } catch (err) {
+      return {
+        refused:
+          err && err.code === 'ENOENT'
+            ? `no such case: ${id} (looked for ${file})`
+            : `the case ${id} could not be read from ${file}: ${(err && err.message) || err}`
+      }
+    }
+    if (manifest && manifest.kind === 'later-fix') {
+      return { refused: `${id} is a later-fix case: it has no change to ship, and is built for the export` }
+    }
+    const checked = validateManifest(manifest)
+    if (!checked.ok) return { refused: `the case ${id} is not a valid manifest: ${checked.problems.join('; ')}` }
+    cases.push(manifest)
+  }
+  return { cases }
+}
+
+/**
+ * The model-free path for replay cases: build each root, check the hash of every held-back and
+ * reference file at the shipped commit, discard the root. No test command runs and no boundary is needed.
+ */
+function prepareCases(cases, flags, repo) {
+  const prepared = []
+  let failed = false
+  for (const manifest of cases) {
+    const entry = { case: manifest.id, revision: manifest.revision, change: manifest.change }
+    let root = null
+    try {
+      const base = realish(flags.tmpBase || tmpdir())
+      assertScratchRootOutsideRepo(base, REPO_ROOT)
+      assertScratchRootOutsideRepo(base, repo)
+      root = mkdtempSync(join(base, 'interlock-eval-replay-'))
+      const built = agentRoot({ repo, manifest, root, profile: frozenProfile(manifest), exec: execSeam })
+      if (!built.ok) {
+        const named = built.reason.startsWith('history not readable')
+          ? `${built.reason} (base ${manifest.base}, commit ${manifest.commit})`
+          : built.reason
+        throw new Error(named)
+      }
+      const wrong = []
+      for (const file of [...(manifest.heldBack || []), ...(manifest.oracle || [])]) {
+        const read = fileAt({ repo, commit: manifest.commit, path: file.path, exec: execSeam })
+        if (!read.ok) wrong.push(`${file.path}: ${read.reason}`)
+        else if (sha256Of(read.bytes) !== file.sha256) wrong.push(`${file.path}: the content read is not the one recorded`)
+      }
+      if (wrong.length) throw new Error(`${wrong.length} file(s) cannot be checked: ${wrong.join('; ')}`)
+      prepared.push({ ...entry, root, baseline: manifest.base, kept: Boolean(flags.keep) })
+      if (flags.keep) root = null
+    } catch (err) {
+      failed = true
+      prepared.push({ ...entry, error: (err && err.message) || String(err) })
+    } finally {
+      if (root) removeScratchRoot(root)
+    }
+  }
+  return { prepared, failed }
 }
 
 export function formatSweep(sweep) {
@@ -1150,7 +1519,12 @@ async function main(argv) {
       return 1
     }
   }
-  const fixtures = flags.fixture.length ? flags.fixture.map(readFixture) : readFixtures()
+  // Naming a case without a fixture runs the case alone; with neither, every hand-built fixture, as before.
+  const fixtures = flags.fixture.length
+    ? flags.fixture.map(readFixture)
+    : flags.case.length
+      ? []
+      : readFixtures()
 
   const arms =
     flags.arm === undefined || flags.arm === 'both' ? ['loop', 'control'] : [String(flags.arm)]
@@ -1162,7 +1536,52 @@ async function main(argv) {
   }
 
   const agent = selectAgent()
-  if (flags.prepareOnly) return prepareOnly(fixtures, flags, agent)
+
+  // A replay case is refused here, before a root is made or a model reached: an unknown or later-fix
+  // case, a scored run with no boundary, and an agent whose commands cannot pass through one.
+  const repo = flags.repo ? resolve(flags.repo) : REPO_ROOT
+  let cases = []
+  let boundary = null
+  if (flags.case.length) {
+    const loaded = loadCases(flags.case, flags.replayDir ? resolve(flags.replayDir) : DEFAULT_REPLAY_DIR)
+    if (loaded.refused) {
+      process.stderr.write(`${loaded.refused}\n`)
+      return 1
+    }
+    cases = loaded.cases
+    if (!flags.prepareOnly) {
+      if (typeof flags.boundary !== 'string' || !flags.boundary.trim()) {
+        process.stderr.write(
+          'a scored replay needs a boundary: pass --boundary <file>, a JSON list of words put before ' +
+            '`sh -c <command>`. Nothing was prepared.\n'
+        )
+        return 1
+      }
+      if (agent.source !== 'committed') {
+        process.stderr.write(
+          'an operator-supplied agent is refused for a scored replay: its commands do not pass through ' +
+            'the boundary. Nothing was prepared.\n'
+        )
+        return 1
+      }
+      const read = readBoundary(flags.boundary, '{root}')
+      if (read.refused) {
+        process.stderr.write(`${read.refused}\n`)
+        return 1
+      }
+      boundary = read.words
+    }
+  }
+
+  if (flags.prepareOnly) {
+    return prepareOnly(fixtures, flags, agent, cases.length ? prepareCases(cases, flags, repo) : undefined)
+  }
+
+  // What the sweep runs: each hand-built fixture, then each replay case under its row identity.
+  const items = [
+    ...fixtures,
+    ...cases.map(manifest => ({ id: rowIdentity(manifest.id, manifest.revision), replay: { manifest, repo } }))
+  ]
 
   const { ceilingUsd, prices, reason: ceilingReason } = readPublishedLimits()
   const model = modelUnderTest(agent)
@@ -1199,7 +1618,7 @@ async function main(argv) {
   if (!ready.ok) {
     // No signal for the whole sweep, and no row for any of it. Distinct from a
     // graded failure and reported as such.
-    for (const fixture of fixtures) {
+    for (const fixture of items) {
       for (const arm of arms) {
         sweep.results.push({ fixture: fixture.id, arm, signal: 'none', reason: ready.reason })
       }
@@ -1210,12 +1629,12 @@ async function main(argv) {
     }
     await sweepArms({
       sweep,
-      fixtures,
+      fixtures: items,
       arms,
       ceilingUsd,
-      runOne: (fixture, arm) =>
+      runOne: (item, arm) =>
         runArm({
-          fixture,
+          ...(item.replay ? { replay: item.replay, boundary } : { fixture: item }),
           arm,
           agent,
           model,
@@ -1231,7 +1650,7 @@ async function main(argv) {
   sweep.spentUsd = Math.round(sweep.spentUsd * 10000) / 10000
   sweep.ceilingFloorUsd = Math.round(sweep.ceilingFloorUsd * 10000) / 10000
 
-  for (const fixture of fixtures) {
+  for (const fixture of items) {
     const loop = sweep.results.find(r => r.fixture === fixture.id && r.arm === 'loop')
     const control = sweep.results.find(r => r.fixture === fixture.id && r.arm === 'control')
     if (!loop && !control) continue

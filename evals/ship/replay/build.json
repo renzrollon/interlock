@@ -1,0 +1,957 @@
+{
+  "schema": "interlock.replay-build/1",
+  "entries": [
+    {
+      "id": "add-checkpoint-advisor",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-consumer-eval-path",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-dependency-aware-wave-planning",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-halt-resume-card",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 4247,
+      "at": "2026-12-19T17:42:22.760Z"
+    },
+    {
+      "id": "add-interlock-acp-host",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-interlock-evals",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-interlock-hooks",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-interlock-report",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-interlock-review-policy",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-lane-cohesion-and-solo-mode",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-lane-effort-routing",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-merge-confidence-gate",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 6526,
+      "at": "2026-12-19T17:41:03.223Z"
+    },
+    {
+      "id": "add-repo-root-policy",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-report-dashboard",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-ship-outcome-evals",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-ship-run-inspectability",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-ship-run-receipt",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "add-wave-handoff-and-prompt-snapshots",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "agree-with-openspec-1-15",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 7402,
+      "at": "2026-12-19T15:38:08.361Z"
+    },
+    {
+      "id": "align-evals-triage-with-harness-schema",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "answer-the-design-critique",
+      "outcome": "not admitted",
+      "reason": "the reference fails the held-back tests",
+      "type": "feat",
+      "oracleLines": 10307,
+      "at": "2026-12-19T17:45:19.627Z"
+    },
+    {
+      "id": "audit-wave-handoff-evidence",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "bound-the-reviewers-by-agent-type",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 3135,
+      "at": "2026-12-19T15:46:21.417Z"
+    },
+    {
+      "id": "brief-and-record-the-artifact-gate",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 19006,
+      "at": "2026-12-19T15:52:24.200Z"
+    },
+    {
+      "id": "build-eval-cases-from-what-already-shipped",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "carry-change-name-on-ship-run-state",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "carry-run-evidence-to-the-merge",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "check-journeys-against-living-requirements",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 1642,
+      "at": "2026-12-19T15:58:12.383Z"
+    },
+    {
+      "id": "check-recorded-runs-against-the-run-contract",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 8305,
+      "at": "2026-12-19T15:58:17.427Z"
+    },
+    {
+      "id": "ci-ship-outcome-prepare-only",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "clear-the-directory-validation-findings",
+      "outcome": "built",
+      "reason": null,
+      "type": "fix",
+      "oracleLines": 16712,
+      "at": "2026-12-19T16:02:36.154Z"
+    },
+    {
+      "id": "clear-the-plugin-directory-holds",
+      "outcome": "not admitted",
+      "reason": "the reference fails the held-back tests",
+      "type": "fix",
+      "oracleLines": 4620,
+      "at": "2026-12-19T17:37:15.279Z"
+    },
+    {
+      "id": "close-acp-model-routing",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "close-review-gate-blockers",
+      "outcome": "built",
+      "reason": null,
+      "type": "fix",
+      "oracleLines": 5893,
+      "at": "2026-12-19T17:42:54.632Z"
+    },
+    {
+      "id": "close-the-merge-request-loop",
+      "outcome": "left out",
+      "reason": "more than one change in the commit",
+      "type": "feat",
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "collapse-singleton-waves",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "complete-and-record-the-merge-verdict",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "declare-new-dependencies-in-the-design",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 4049,
+      "at": "2026-12-19T16:06:32.328Z"
+    },
+    {
+      "id": "derive-outcome-record-from-receipt",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "dispatch-published-effort",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "draw-the-settle-and-spec-panes-as-cards",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "draw-the-ship-run-live",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "draw-the-wave-board-in-the-meter-pane",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "draw-wave-plan-and-handoff-graph-from-the-cli",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "emit-strict-tail-from-cli",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "emit-wave-steps-from-cli",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "fan-out-the-strict-ship-review",
+      "outcome": "left out",
+      "reason": "no artifacts at the commit",
+      "type": "feat",
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "fit-ship-and-graph-to-compiled-repos",
+      "outcome": "built",
+      "reason": null,
+      "type": "fix",
+      "oracleLines": 18060,
+      "at": "2026-12-19T17:45:53.194Z"
+    },
+    {
+      "id": "fix-wave-boundary-cost",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "flag-the-prose-a-reviewer-left-unread",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 11685,
+      "at": "2026-12-19T16:14:53.378Z"
+    },
+    {
+      "id": "flag-weakened-tests-at-merge",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 4408,
+      "at": "2026-12-19T16:17:03.894Z"
+    },
+    {
+      "id": "fold-serial-batches-into-lanes",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "fork-isolated-lanes-from-snapshot-base",
+      "outcome": "built",
+      "reason": null,
+      "type": "fix",
+      "oracleLines": 6276,
+      "at": "2026-12-19T17:43:07.386Z"
+    },
+    {
+      "id": "give-the-changed-lines-a-reviewer",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 243,
+      "at": "2026-12-19T16:18:41.365Z"
+    },
+    {
+      "id": "grade-ship-outcome-trajectories",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "ground-evals-in-a-real-run",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "guard-ship-relaunch",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "guard-ship-relaunch-in-process",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "harden-eval-suite-hygiene",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "harden-release-upgrade-path",
+      "outcome": "left out",
+      "reason": "more than one candidate commit",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "harden-ship-relays-and-soften-wave-halts",
+      "outcome": "built",
+      "reason": null,
+      "type": "fix",
+      "oracleLines": 15436,
+      "at": "2026-12-19T16:22:15.966Z"
+    },
+    {
+      "id": "harden-substantive-gates",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "harden-the-settle-fix-round",
+      "outcome": "left out",
+      "reason": "more than one change in the commit",
+      "type": "feat",
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "harden-unattended-ship-runs",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "integrate-openspec-2-0",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "isolate-ship-waves-in-worktrees",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "join-a-run-to-what-merged-and-stop-at-a-spend-ceiling",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 17279,
+      "at": "2026-12-19T16:29:58.317Z"
+    },
+    {
+      "id": "judge-against-base-and-living-specs",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "judge-checks-from-the-measured-result",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 11623,
+      "at": "2026-12-19T16:36:12.297Z"
+    },
+    {
+      "id": "judge-size-by-what-a-person-reads",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 10125,
+      "at": "2026-12-19T16:37:39.515Z"
+    },
+    {
+      "id": "keep-the-test-gate-out-of-reach",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 7234,
+      "at": "2026-12-19T16:44:31.763Z"
+    },
+    {
+      "id": "label-and-harden-the-merge-verdict",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "let-tooling-own-the-small-checks",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 13597,
+      "at": "2026-12-19T16:50:30.149Z"
+    },
+    {
+      "id": "make-the-run-surfaces-interactive",
+      "outcome": "not admitted",
+      "reason": "the reference fails the held-back tests",
+      "type": "feat",
+      "oracleLines": 11651,
+      "at": "2026-12-19T17:38:10.544Z"
+    },
+    {
+      "id": "measure-change-width-before-the-gate",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 2056,
+      "at": "2026-12-19T16:51:35.991Z"
+    },
+    {
+      "id": "measure-cost-per-task",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 2662,
+      "at": "2026-12-19T16:51:37.560Z"
+    },
+    {
+      "id": "name-workflow-spawn-overrides-and-stops",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "observe-agents-and-resolve-state-home",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "observe-the-settle-run-live",
+      "outcome": "not admitted",
+      "reason": "the reference fails the held-back tests",
+      "type": "feat",
+      "oracleLines": 3806,
+      "at": "2026-12-19T17:37:08.601Z"
+    },
+    {
+      "id": "observe-the-spec-run-live",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "offer-a-workflow-block-for-agents-md",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 8405,
+      "at": "2026-12-19T16:51:45.718Z"
+    },
+    {
+      "id": "post-the-proof-beside-the-findings",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 9766,
+      "at": "2026-12-19T16:53:31.823Z"
+    },
+    {
+      "id": "price-the-claude-5-5-list",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 5035,
+      "at": "2026-12-19T16:53:35.010Z"
+    },
+    {
+      "id": "print-json-from-the-spec-gate-lines",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "promote-interlock-run-with-host-adapters",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "prove-the-leading-tests-fail-first",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 19520,
+      "at": "2026-12-19T17:00:32.266Z"
+    },
+    {
+      "id": "prove-the-review-covered-the-diff",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "publish-interlock-as-npm-package",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "read-plugin-options-from-the-hook-environment",
+      "outcome": "built",
+      "reason": null,
+      "type": "fix",
+      "oracleLines": 870,
+      "at": "2026-12-19T17:00:55.141Z"
+    },
+    {
+      "id": "record-ship-run-measurements",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "record-the-tier-and-lane-a-change-would-take",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 21059,
+      "at": "2026-12-19T17:09:16.540Z"
+    },
+    {
+      "id": "record-what-each-gate-caught",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 18403,
+      "at": "2026-12-19T17:10:12.542Z"
+    },
+    {
+      "id": "remove-every-credential-read",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "remove-the-push-notification",
+      "outcome": "left out",
+      "reason": "more than one candidate commit",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "remove-the-retired-push-forms",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "rename-the-review-loop-to-settle",
+      "outcome": "left out",
+      "reason": "more than one change in the commit",
+      "type": "feat",
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "replace-subagent-advisors-with-advisor-tool",
+      "outcome": "left out",
+      "reason": "more than one change in the commit",
+      "type": "feat",
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "retire-stale-suite-counts",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "review-a-teammates-pull-request-read-only",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 10826,
+      "at": "2026-12-19T17:11:51.796Z"
+    },
+    {
+      "id": "route-a-strict-artifact-reviewer",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 877,
+      "at": "2026-12-19T17:12:57.809Z"
+    },
+    {
+      "id": "route-prose-spawns-by-role",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 12498,
+      "at": "2026-12-19T17:14:19.926Z"
+    },
+    {
+      "id": "route-spawn-effort-by-the-model-guide",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 17424,
+      "at": "2026-12-19T17:20:33.434Z"
+    },
+    {
+      "id": "run-without-a-user-installed-openspec",
+      "outcome": "not admitted",
+      "reason": "the reference fails the held-back tests",
+      "type": "feat",
+      "oracleLines": 26214,
+      "at": "2026-12-19T17:51:04.004Z"
+    },
+    {
+      "id": "say-what-a-change-waits-for",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 15286,
+      "at": "2026-12-19T17:42:12.121Z"
+    },
+    {
+      "id": "say-what-must-hold-and-how-to-undo-it",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 2551,
+      "at": "2026-12-19T17:38:43.065Z"
+    },
+    {
+      "id": "scope-suggest-and-evaluate-the-artifact-gate",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 12106,
+      "at": "2026-12-19T17:38:44.792Z"
+    },
+    {
+      "id": "shape-lanes-by-parallelism",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "show-preflight-and-interrupted-runs-at-session-start",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "show-quiet-time-and-reset-the-meter-on-clear",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "slim-ship-spawn-prefix",
+      "outcome": "left out",
+      "reason": "more than one change in the commit",
+      "type": "feat",
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "speak-lane-turn-ends-and-session-cost",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "speak-permission-prompts-and-guard-denials",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "spec-several-changes-in-one-run",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 8224,
+      "at": "2026-12-19T17:38:50.886Z"
+    },
+    {
+      "id": "stop-proof-re-runs-for-unread-inputs",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 7172,
+      "at": "2026-12-19T17:40:55.655Z"
+    },
+    {
+      "id": "stop-retrying-expected-red-checks",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 14500,
+      "at": "2026-12-19T17:47:38.212Z"
+    },
+    {
+      "id": "suggest-a-session-model-per-skill",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 7212,
+      "at": "2026-12-19T17:41:04.835Z"
+    },
+    {
+      "id": "surface-prompt-cache-cost",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 6931,
+      "at": "2026-12-19T17:43:54.974Z"
+    },
+    {
+      "id": "tick-tasks-from-recorded-outcomes",
+      "outcome": "left out",
+      "reason": "no commit found",
+      "type": null,
+      "oracleLines": null,
+      "at": "2026-12-19T17:36:13.676Z"
+    },
+    {
+      "id": "total-what-a-run-spent",
+      "outcome": "built",
+      "reason": null,
+      "type": "feat",
+      "oracleLines": 13202,
+      "at": "2026-12-19T17:47:06.504Z"
+    }
+  ]
+}

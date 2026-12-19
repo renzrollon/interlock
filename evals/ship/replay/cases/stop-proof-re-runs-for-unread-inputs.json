@@ -1,0 +1,139 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "stop-proof-re-runs-for-unread-inputs",
+  "revision": "c3782818d409",
+  "kind": "shipped-change",
+  "change": "stop-proof-re-runs-for-unread-inputs",
+  "fixes": null,
+  "base": "9bd053a32543e33e1bd29536f9e5f7fb40e375e1",
+  "commit": "3123d84305f4573b15c4391dcfd8c975604555e6",
+  "source": "receipt",
+  "artifacts": "openspec/changes/stop-proof-re-runs-for-unread-inputs",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "bd6d5f447f6f230ddd3c54518b1f1bcb59267eb97c71e2efedbbb332e5eae52d",
+      "status": "changed",
+      "role": "test",
+      "tests": 170
+    },
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "75a337bd9bff5020aa6a05c228b256a822c113ba8ebcf86510890d9caf7de2f3",
+      "status": "changed",
+      "role": "test",
+      "tests": 276
+    },
+    {
+      "path": "test/spine/prompts.test.mjs",
+      "sha256": "6377727311c6e2017959179ac1b778fd7fe3f403f7d18b25f8061fa212fb3829",
+      "status": "changed",
+      "role": "test",
+      "tests": 67
+    },
+    {
+      "path": "test/spine/review-proof.test.mjs",
+      "sha256": "1af5998b50af8c656847ffd4a988be2a02acfc27801b5e9b19503621c5ce0f9a",
+      "status": "changed",
+      "role": "test",
+      "tests": 25
+    },
+    {
+      "path": "test/spine/settle-meter.test.mjs",
+      "sha256": "79b3a4f62e112c23e9e8e5d93851730916ed43b56290476e8073552881cf5128",
+      "status": "changed",
+      "role": "test",
+      "tests": 119
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "7adbc1a717659b9acd23aa81a9e38e44589885f23ac6083da0b5643fe8e2867e",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "61ceaaf1241030650bf416d227c520b79d38e016b0b4115d8df11824dfe67037",
+      "class": "source"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "0fc4931da8c81572f22f5b29e61fbe5939bd3969be02f0f8bb3de53090047e64",
+      "class": "prose"
+    },
+    {
+      "path": "docs/15-merge-confidence.md",
+      "sha256": "c53dd82daa9b9d69f265e3d1f50783b3d2a4019844e7e93a83965e7509042081",
+      "class": "prose"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "23bcd8566eeb0992d65bc26c4c46eef6c8992c208566e0affad642579bd4bddf",
+      "class": "source"
+    },
+    {
+      "path": "lib/prompts/review-dimension.mjs",
+      "sha256": "cc5afedb915a64c6e3e7a95b8596686cc5f2424ae617067c94ce37ba624bdaf2",
+      "class": "source"
+    },
+    {
+      "path": "lib/review-cli.mjs",
+      "sha256": "0c4ac50e56288c6d616a250a2d7757a5629302969b2af02f4f6b26e2da03eb86",
+      "class": "source"
+    },
+    {
+      "path": "lib/review-proof.mjs",
+      "sha256": "e521802b47129f58cdba8b33bc8881a10e71826aa9a698f0c569b2901561ced9",
+      "class": "source"
+    },
+    {
+      "path": "skills/review-code/SKILL.md",
+      "sha256": "f85d5d5d5e30cf799bf628531e12fc69c051c8059ed4deafb1de9d5bce3a2923",
+      "class": "prose"
+    },
+    {
+      "path": "skills/settle/SKILL.md",
+      "sha256": "ae8eb6bd5d47139b9cf56ea6021e79576f6f193d800c54593491ecd78dc268d2",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 5,
+    "oracleLines": 7172,
+    "heldBackFiles": 5,
+    "heldBackTests": 657
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:40:55.655Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/prompts.test.mjs",
+        "test/spine/review-proof.test.mjs"
+      ],
+      "passes": [
+        "test/spine/settle-meter.test.mjs"
+      ]
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/prompts.test.mjs",
+        "test/spine/review-proof.test.mjs",
+        "test/spine/settle-meter.test.mjs"
+      ]
+    }
+  }
+}
