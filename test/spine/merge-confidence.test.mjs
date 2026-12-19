@@ -82,9 +82,13 @@ const SPEC_ORDER = [
   'run.integrity',
   'drift.stale',
   'policy.humanPaths',
-  'plan.fidelity'
+  // Pins "Every registered signal SHALL appear in the output in a fixed order, and every gating
+  // signal SHALL have a producer": the informational signals follow the gating ones, in this order.
+  'plan.fidelity',
+  'verify.probe',
+  'run.evidence'
 ]
-const INFORMATIONAL = ['plan.fidelity']
+const INFORMATIONAL = ['plan.fidelity', 'verify.probe', 'run.evidence']
 const GATING_IDS = SPEC_ORDER.filter(id => !INFORMATIONAL.includes(id))
 
 const KINDS = ['person', 'evidence', 'finding']
@@ -528,7 +532,16 @@ const EXPECT = {
   'tests-unread-extension': { 'diff.tests': G(['skip-markers-unread']) },
   'tests-over-bound': { 'diff.tests': A('person') },
   'tests-not-gathered': { 'diff.tests': U() },
-  'tests-not-read': { 'diff.tests': U() }
+  'tests-not-read': { 'diff.tests': U() },
+  // The two informational signals of carry-run-evidence-to-the-merge: each fixture is the green
+  // input plus a `probe` or a `runEvidence`, and nothing it carries moves a gating signal.
+  'probe-red-shown': {},
+  'probe-all-pass': {},
+  'probe-other-head': {},
+  'probe-no-command': {},
+  'evidence-all-verified': {},
+  'evidence-changed-since': {},
+  'evidence-none': {}
 }
 
 test('the fixture directory holds exactly one input per state the table names', () => {
@@ -561,13 +574,15 @@ for (const [name, delta] of Object.entries(EXPECT)) {
       for (const flag of entry.flags) assert.ok(FLAGS.includes(flag), `${name}: ${id} produced unpublished flag ${flag}`)
     }
 
-    // The informational entry has evidence and no band, and never drives.
-    const fidelity = signalOf(result, 'plan.fidelity')
-    assert.equal(fidelity.gating, false)
-    assert.equal(fidelity.band, null)
-    assert.equal(fidelity.kind, null)
-    assert.ok(fidelity.evidence.length > 0)
-    assert.ok(!result.driving.some(d => d.id === 'plan.fidelity'))
+    // Each informational entry has evidence and no band, and never drives.
+    for (const id of INFORMATIONAL) {
+      const informational = signalOf(result, id)
+      assert.equal(informational.gating, false, `${name}: ${id} gating`)
+      assert.equal(informational.band, null, `${name}: ${id} band`)
+      assert.equal(informational.kind, null, `${name}: ${id} kind`)
+      assert.ok(informational.evidence.length > 0, `${name}: ${id} carries no evidence`)
+      assert.ok(!result.driving.some(d => d.id === id), `${name}: ${id} drives`)
+    }
 
     // No reason names a producer that has yet to land: every signal has one.
     for (const entry of result.signals) {
@@ -2934,8 +2949,11 @@ test('the signal table sits in exactly one collapsed section, one row per regist
   const rows = table.split('\n').filter(line => line.startsWith('| `'))
   assert.equal(rows.length, SIGNALS.length)
   // The informational signal is in the table and is not given a band.
-  const fidelity = rows.find(line => line.startsWith('| `plan.fidelity` |'))
-  assert.doesNotMatch(fidelity.split('|')[2], /green|amber|red|unobserved/)
+  for (const id of INFORMATIONAL) {
+    const row = rows.find(line => line.startsWith(`| \`${id}\` |`))
+    assert.ok(row, `${id} has no row`)
+    assert.doesNotMatch(row.split('|')[2], /green|amber|red|unobserved/, id)
+  }
 })
 
 test('a pipe in a reason never breaks a table row', () => {
@@ -4413,4 +4431,170 @@ test('shared size reading — guard: the policy.humanPaths result is what it is 
     touched.reason,
     'lib/release/publish.mjs falls under lib/release/, listed under Always Human Review in origin/main REVIEW.md'
   )
+})
+
+
+// =============================================================================
+// informational signals — verify.probe and run.evidence
+// (spec: review/merge-confidence, "The probe signal SHALL report ... and SHALL carry no band" and
+// "The run-evidence signal SHALL report how many changed paths a record covers ...")
+//
+// Both are registered after plan.fidelity with `gating` false: each reports a reason and evidence
+// lines, carries no band and no kind, and never enters the verdict, the score or the driving list.
+// The fixtures are the all-observable-green input plus a `probe` or a `runEvidence`.
+// =============================================================================
+
+const GREEN_SCORE = () => assessMergeConfidence(fixture('all-observable-green')).score
+
+test('informational signals — the registry ends plan.fidelity, verify.probe, run.evidence, and the gating count is what it was', () => {
+  const ids = SIGNALS.map(s => s.id)
+  assert.deepEqual(ids.slice(-3), ['plan.fidelity', 'verify.probe', 'run.evidence'])
+  assert.deepEqual(ids, SPEC_ORDER)
+  assert.deepEqual(SIGNALS.filter(s => !s.gating).map(s => s.id), INFORMATIONAL)
+  assert.equal(SIGNALS.filter(s => s.gating).length, 19)
+  assert.equal(assessMergeConfidence(fixture('all-observable-green')).counts.gating, 19)
+})
+
+test('informational signals — a probe that showed red reports a changed test failing at the start commit, naming each file', () => {
+  const input = fixture('probe-red-shown')
+  const entry = signalOf(assessMergeConfidence(input), 'verify.probe')
+  assert.equal(entry.band, null)
+  assert.equal(entry.gating, false)
+  assert.match(entry.reason, /fail|red/i)
+  assert.ok(said(entry).includes('test/widgets/catalogue.test.ts'), said(entry))
+  assert.ok(said(entry).includes('test/widgets/control.test.ts'), 'the control is in the evidence')
+})
+
+test('informational signals — a probe where every changed test passes says so, names every file, and moves no verdict or score', () => {
+  const input = fixture('probe-all-pass')
+  const result = assessMergeConfidence(input)
+  const entry = signalOf(result, 'verify.probe')
+  assert.equal(entry.band, null)
+  assert.match(entry.reason, /pass/i)
+  assert.match(entry.reason, /without the change|start commit/i)
+  for (const file of input.probe.files) assert.ok(said(entry).includes(file.path), `${file.path}: ${said(entry)}`)
+  assert.equal(result.verdict, 'MERGE')
+  assert.equal(result.score, GREEN_SCORE())
+})
+
+test('informational signals — a probe with no command carries the result’s own reason and says nothing was read', () => {
+  const input = fixture('probe-no-command')
+  const entry = signalOf(assessMergeConfidence(input), 'verify.probe')
+  assert.equal(entry.band, null)
+  assert.ok(entry.reason.includes(input.probe.reason), entry.reason)
+  assert.match(entry.reason, /nothing/i)
+})
+
+test('informational signals — a probe for another head is reported as not for this assessment, naming both, with no reading carried', () => {
+  const input = fixture('probe-other-head')
+  const entry = signalOf(assessMergeConfidence(input), 'verify.probe')
+  assert.equal(entry.band, null)
+  assert.match(entry.reason, /another commit|not for this/i)
+  assert.ok(said(entry).includes(input.probe.head.slice(0, 7)), said(entry))
+  assert.ok(said(entry).includes(input.headSha.slice(0, 7)), said(entry))
+  assert.ok(!said(entry).includes('test/widgets/catalogue.test.ts'), 'no file reading is reported')
+  // A probe for another change is not for this assessment either.
+  const otherChange = fixture('probe-red-shown')
+  otherChange.probe.change = 'some-other-change'
+  const other = signalOf(assessMergeConfidence(otherChange), 'verify.probe')
+  assert.match(other.reason, /another|not for this/i)
+  assert.ok(said(other).includes('some-other-change'), said(other))
+})
+
+test('informational signals — with no probe the reason says the change was not probed', () => {
+  const entry = signalOf(assessMergeConfidence(fixture('all-observable-green')), 'verify.probe')
+  assert.equal(entry.band, null)
+  assert.equal(entry.kind, null)
+  assert.match(entry.reason, /not probed/i)
+  assert.ok(entry.evidence.length > 0)
+})
+
+test('informational signals — run evidence all verified reports the counts and each counted run with its change', () => {
+  const input = fixture('evidence-all-verified')
+  const result = assessMergeConfidence(input)
+  const entry = signalOf(result, 'run.evidence')
+  assert.equal(entry.band, null)
+  assert.equal(entry.gating, false)
+  assert.equal(entry.kind, null)
+  assert.match(said(entry), /verified/)
+  assert.ok(said(entry).includes('run-evidence-1'), said(entry))
+  assert.ok(said(entry).includes(input.change.name), said(entry))
+  assert.ok(said(entry).includes(String(input.runEvidence.counts.verified)), said(entry))
+  assert.equal(result.verdict, 'MERGE')
+  assert.equal(result.score, GREEN_SCORE())
+})
+
+test('informational signals — run evidence with a path changed since names it, and a run whose unit status is not green says so', () => {
+  const input = fixture('evidence-changed-since')
+  const result = assessMergeConfidence(input)
+  const entry = signalOf(result, 'run.evidence')
+  assert.equal(entry.band, null)
+  assert.match(said(entry), /changed since/)
+  assert.ok(said(entry).includes('src/widgets/catalogue.ts'), said(entry))
+  assert.ok(said(entry).includes('red-pre-existing'), said(entry))
+  assert.equal(result.verdict, 'MERGE', 'an informational signal moves no verdict')
+  assert.equal(result.score, GREEN_SCORE())
+})
+
+test('informational signals — run evidence with no record says so and reports no path as verified', () => {
+  const input = fixture('evidence-none')
+  const entry = signalOf(assessMergeConfidence(input), 'run.evidence')
+  assert.equal(entry.band, null)
+  assert.match(entry.reason, /no .*record/i)
+  assert.ok(!/\b[1-9]\d* (?:path\(s\) )?verified/.test(said(entry)), said(entry))
+})
+
+test('informational signals — run evidence with a check that could not run says why, and with no base says there is no base', () => {
+  const unchecked = fixture('evidence-all-verified')
+  unchecked.runEvidence = {
+    schema: 'interlock.evidence-check/1',
+    base: 'origin/main',
+    mergeBase: null,
+    head: unchecked.headSha,
+    checked: false,
+    reason: 'fatal: no merge base on purpose',
+    counts: null,
+    notVerified: [],
+    runs: [],
+    unreadable: []
+  }
+  const notChecked = signalOf(assessMergeConfidence(unchecked), 'run.evidence')
+  assert.equal(notChecked.band, null)
+  assert.ok(said(notChecked).includes('no merge base on purpose'), said(notChecked))
+
+  const noBase = signalOf(assessMergeConfidence(fixture('all-observable-green')), 'run.evidence')
+  assert.equal(noBase.band, null)
+  assert.match(noBase.reason, /no base/i)
+  assert.ok(noBase.evidence.length > 0)
+})
+
+test('informational signals — neither signal enters the driving list, the worst band or the clean share, whatever it reads', () => {
+  const base = assessMergeConfidence(fixture('all-observable-green'))
+  for (const name of ['probe-red-shown', 'probe-all-pass', 'probe-other-head', 'probe-no-command', 'evidence-all-verified', 'evidence-changed-since', 'evidence-none']) {
+    const result = assessMergeConfidence(fixture(name))
+    assert.equal(result.verdict, base.verdict, name)
+    assert.equal(result.score, base.score, name)
+    assert.equal(result.worstBand, base.worstBand, name)
+    assert.deepEqual(result.driving, base.driving, name)
+    assert.equal(result.counts.clean, base.counts.clean, name)
+  }
+})
+
+test('informational signals — each informational signal has a row in the delivery page, marked not gating', () => {
+  const lines = readFileSync(DELIVERY_PAGE, 'utf8').split('\n')
+  for (const id of ['verify.probe', 'run.evidence']) {
+    const row = lines.find(line => line.startsWith(`| \`${id}\` |`))
+    assert.ok(row, `docs/15 has no row for ${id}`)
+    assert.match(row, /not gating/i, `${id}: ${row}`)
+    assert.match(row, /never banded|no band/i, `${id}: ${row}`)
+  }
+})
+
+test('informational signals — the delivery page’s recipe runs interlock evidence check, with and without --require, and says what verified does not claim', () => {
+  const page = readFileSync(DELIVERY_PAGE, 'utf8')
+  assert.match(page, /^\s*interlock evidence check --base \S+ --head \S+/m, 'a recipe line runs the installed command')
+  assert.match(page, /interlock evidence check [^\n]*--require/, 'the gating form is given too')
+  assert.doesNotMatch(page, /node cli\/interlock evidence check/, 'the recipe is for a consumer, who has no cli/ directory')
+  assert.match(page, /not (?:a claim|that) a suite passed|no claim that a suite passed|does not (?:claim|say) that a suite passed/i)
+  assert.match(page, /merge base/i)
 })

@@ -230,3 +230,25 @@ jobs:
       # No install step: the repository has no dependencies.
       - name: Prepare every outcome fixture without a model
         run: node evals/ship/run.mjs --prepare-only
+
+  # The run evidence check, model-free. It reads git objects only and reports; without
+  # `--require` it never fails the build on an unverified path. The base and the head reach
+  # the script through env, so no branch name is pasted into it.
+  run-evidence:
+    name: Run evidence (model-free)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Check which changed paths a run verified
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node cli/interlock evidence check --base "origin/$BASE_REF" --head "$HEAD_SHA"

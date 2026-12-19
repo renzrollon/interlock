@@ -2471,7 +2471,7 @@ test('the loop pins fail on a doctored copy, naming what was dropped', () => {
   fails(problemsOf(t => t.replace(/^gh pr ready <n>$/m, 'gh pr ready <n>\ngh pr merge <n>')), 'gh pr merge')
 
   // The assessment reads round 0 after a fix commit.
-  fails(problemsOf(t => t.replace('--review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --json', '--review .claude/ship/settle/review-r0.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --json')), 'review-r<last>.json')
+  fails(problemsOf(t => t.replace('--review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --probe .claude/ship/settle/probe.json --json', '--review .claude/ship/settle/review-r0.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --probe .claude/ship/settle/probe.json --json')), 'review-r<last>.json')
 
   // A GitLab loop line that loses its marker.
   fails(problemsOf(t => t.replace('# GitLab — not exercised\nglab mr update', '# GitLab\nglab mr update')), 'glab mr update --ready')
@@ -3565,7 +3565,7 @@ function validationSkillProblems(text) {
   const summaryLine = fencedAt(/^interlock settle validation\b[^\n]*--summary/)
   if (posting === -1) problems.push('no fenced `interlock settle validation … | gh pr comment … --body-file -` line')
   else {
-    needFlags(posting, ['--head', '--plan', '--results', '--verify', '--exec .claude/ship/settle/exec.jsonl', '--pipeline', '--handoff', '--review', '--coverage', '--changed'], 'the posting line')
+    needFlags(posting, ['--head', '--plan', '--results', '--verify', '--exec .claude/ship/settle/exec.jsonl', '--pipeline', '--handoff', '--review', '--coverage', '--evidence .claude/ship/settle/evidence.json', '--changed'], 'the posting line')
     if (markdown === -1 || posting < markdown) problems.push('the posting line does not come after the `interlock merge-confidence … --markdown` line')
     if (summaryLine === -1 || posting > summaryLine) problems.push('the posting line does not come before the `--summary` line')
     const section = sectionOf(/^###\s+6d\b/, 3)
@@ -5045,4 +5045,48 @@ test('intake skills — only the report and the intake record import readIntake'
   }
   const stray = importers.filter(f => f !== 'lib/report.mjs' && f !== 'lib/intake-record.mjs')
   assert.deepEqual(stray, [], 'a module other than lib/report.mjs reads the intake record')
+})
+
+// --- the probe and the evidence check in the settle skill (design section 9 of carry-run-evidence-to-the-merge) ---
+
+test('probe prose — the settle skill fences the probe line before the first merge-confidence line and carries --probe', () => {
+  const text = readFileSync(join(SKILLS_DIR, 'settle', 'SKILL.md'), 'utf8')
+  const lines = fencedLines(join(SKILLS_DIR, 'settle', 'SKILL.md'))
+  const probe = lines.findIndex(l => /^interlock verify probe\b/.test(l))
+  const first = lines.findIndex(l => /^interlock merge-confidence\b/.test(l))
+  assert.ok(probe !== -1, 'a fenced `interlock verify probe` line')
+  assert.ok(first !== -1 && probe < first, 'the probe line comes before the first merge-confidence line')
+  assert.match(lines[probe], /--out \.claude\/ship\/settle\/probe\.json/)
+  for (const token of ['PROBE: not available in this CLI', 'PROBE NOT RUN:', 'PROBE NOT READ:']) assert.ok(text.includes(token), `SKILL.md holds ${token}`)
+  const full = lines.filter(l => /^interlock merge-confidence <change>\s/.test(l) && /--pipeline\b/.test(l))
+  assert.equal(full.length, 3, 'three full merge-confidence lines')
+  for (const l of full) assert.ok(l.includes('--probe .claude/ship/settle/probe.json'), `--probe on: ${l.slice(0, 60)}`)
+})
+
+test('probe prose — the settle skill fences the evidence check before the posting lines and both carry --evidence', () => {
+  const text = readFileSync(join(SKILLS_DIR, 'settle', 'SKILL.md'), 'utf8')
+  const lines = fencedLines(join(SKILLS_DIR, 'settle', 'SKILL.md'))
+  const check = lines.findIndex(l => /^interlock evidence check\b/.test(l))
+  const firstPost = lines.findIndex(l => /^interlock settle validation\b/.test(l) && !l.includes('--summary'))
+  assert.ok(check !== -1, 'a fenced `interlock evidence check` line')
+  assert.ok(firstPost !== -1 && check < firstPost, 'the check comes before the first posting line')
+  assert.match(lines[check], /--out|> \.claude\/ship\/settle\/evidence\.json/)
+  assert.ok(text.includes('EVIDENCE NOT READ:'), 'SKILL.md holds EVIDENCE NOT READ:')
+  const posting = lines.filter(l => /^interlock settle validation\b/.test(l) && !l.includes('--summary'))
+  assert.equal(posting.length, 2, 'two posting lines')
+  for (const l of posting) assert.ok(l.includes('--evidence .claude/ship/settle/evidence.json'), `--evidence on: ${l.slice(0, 60)}`)
+  for (const l of lines.filter(x => /^interlock settle validation\b/.test(x) && x.includes('--summary'))) {
+    assert.ok(!l.includes('--evidence'), 'the --summary line does not carry --evidence')
+  }
+})
+
+test('probe prose — docs/07 and the CHANGELOG name the verbs, the flags and the signals', () => {
+  const docs = readFileSync(join(ROOT, 'docs', '07-cli-and-configuration.md'), 'utf8')
+  for (const token of ['interlock evidence check', 'interlock verify probe', '--probe', '--evidence']) assert.ok(docs.includes(token), `docs/07 names ${token}`)
+  const positional = docs.split('\n').find(l => l.includes('A change as a positional')) || ''
+  assert.ok(/verify probe/.test(positional), 'the positional line lists the probe beside the two tasks verbs')
+  const changelog = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8')
+  const sections = changelog.split(/^## /m)
+  const tokens = ['interlock evidence check', 'interlock verify probe', 'verify.probe', 'run.evidence']
+  assert.ok(sections.some(s => tokens.every(t => s.includes(t))), 'one CHANGELOG section names all four')
 })

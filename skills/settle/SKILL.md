@@ -460,6 +460,14 @@ interlock verify coverage --base origin/<target branch> --json > .claude/ship/se
 
 A non-zero exit printed nothing: report its reason. When the plan skipped coverage, write no coverage file; the skip in the verdict is what the coverage signal reads.
 
+With `--review`, also probe the change's tests at the merge base, so the assessment can say whether they were shown red there:
+
+```bash
+interlock verify probe <change> --base origin/<target branch> --out .claude/ship/settle/probe.json || rm -f .claude/ship/settle/probe.json
+```
+
+Run it with the Bash tool's timeout of the plan's unit step. It exits 0 in every state it reports, so a non-zero exit means it did not run. When standard error names `Unknown command` or `unknown verify subcommand`, the CLI is older than this skill: print `PROBE: not available in this CLI` and carry on without the file. Any other non-zero exit prints `PROBE NOT RUN: <first line of its standard error>`. Neither stops the pass, and neither writes a file in its place. The probe is informational: it never lifts or lowers the verdict.
+
 ### 5g. Wait for the platform's checks
 
 ```bash
@@ -520,12 +528,13 @@ A non-zero exit of `interlock pipeline` stops the assessment: it printed nothing
 ### 6b. The verdict
 
 ```bash
-interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --json --metrics <change> --pr <n>
+interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --probe .claude/ship/settle/probe.json --json --metrics <change> --pr <n>
 ```
 
 - Pass `--run .claude/ship/merge-confidence.json` only when that file exists (Glob for it). It is the evidence a ship run's close wrote. The command decides whether it may be used, and says why on standard error when it takes nothing from it, or when it carries the run record to a later commit and drops the rest: report that reason.
 - Pass `--review`, `--verify` and `--handoff` only with `--review`, and only for files this pass of the loop wrote. `<last>` is the round of the last re-review (§5c), the highest-numbered `review-r<r>.json` in `.claude/ship/settle/`: the record whose head is the pushed head. It is `review-r0.json` only when no round pushed a fix. Pass `--handoff` only when §5e's `handoff-check` wrote the file.
 - Pass `--coverage .claude/ship/settle/coverage.json` under the same condition as `--run`: only when that file exists (Glob for it), which is only when the loop's verification ran a coverage step (§5f).
+- Pass `--probe .claude/ship/settle/probe.json` under the condition `--coverage` has: only when this pass wrote the file (§5f), so only with `--review`. When standard error names `unknown flag --probe`, run the line once more without it and print `PROBE NOT READ: this CLI does not accept --probe`.
 - The command refuses a review, verification or handoff record that describes another commit, and says so on standard error: report that reason.
 - Without `--review`, pass nothing from `.claude/ship/settle/`. Never pass a review, verification, handoff or coverage file left in the working directory by any other means.
 - When no change resolves, the command says so and the signals that need one read amber. Report that. Do not guess a change.
@@ -554,7 +563,7 @@ When the `ci.pipeline` signal says the pipeline input describes another commit, 
 The same inputs, with `--markdown` in place of `--json`:
 
 ```bash
-interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --markdown
+interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --probe .claude/ship/settle/probe.json --markdown
 ```
 
 It prints one block, beginning with its own `## Merge confidence` heading. That block goes into the description **as printed**: no line changed, reordered, summarised or dropped. It names the commit and the base it was computed for.
@@ -567,15 +576,23 @@ The comment says, for the pushed head, what each planned command returned, the p
 
 Pass each record flag only for a file this pass wrote: `--exec` only when §5f ran a step, `--pipeline` only when §6a wrote the pipeline input, `--handoff` only when §5e's check wrote the file, `--review` the same `review-r<last>.json` §6b was passed, and `--coverage` only when that file exists. `<files>` is the changed-file list §5e read again after the rounds, the one the confirmation and the assessment are passed, and not the list of §3: a screen a fix round added is listed. When the loop did not start, or stopped early before §5f, this pass wrote no verdict: print `VALIDATION NOT POSTED: the loop did not start` or `VALIDATION NOT POSTED: the loop stopped early, before the final verification`, and run no posting line. Whatever `.claude/ship/settle/` still holds an earlier pass wrote, and nothing of it is rendered.
 
+Check the pushed head's run evidence first, so the comment can say how much of the diff a run recorded:
+
 ```bash
-interlock settle validation --head <sha> --plan .claude/ship/settle/plan.json --results .claude/ship/settle/results.json --verify .claude/ship/settle/verify.json --exec .claude/ship/settle/exec.jsonl --pipeline .claude/ship/pipeline.json --handoff .claude/ship/settle/handoff.json --review .claude/ship/settle/review-r<last>.json --coverage .claude/ship/settle/coverage.json --changed <files> | gh pr comment <n> --body-file -
+interlock evidence check --base origin/<target branch> --head <sha> --json > .claude/ship/settle/evidence.json || rm -f .claude/ship/settle/evidence.json
+```
+
+It reports and does not gate: without `--require` it exits 0 whatever it finds. A non-zero exit printed nothing usable: print `EVIDENCE NOT READ: <first line of its standard error>` and post the comment without `--evidence`. Pass `--evidence .claude/ship/settle/evidence.json` only when this pass wrote the file, and never to the `--summary` line.
+
+```bash
+interlock settle validation --head <sha> --plan .claude/ship/settle/plan.json --results .claude/ship/settle/results.json --verify .claude/ship/settle/verify.json --exec .claude/ship/settle/exec.jsonl --pipeline .claude/ship/pipeline.json --handoff .claude/ship/settle/handoff.json --review .claude/ship/settle/review-r<last>.json --coverage .claude/ship/settle/coverage.json --evidence .claude/ship/settle/evidence.json --changed <files> | gh pr comment <n> --body-file -
 ```
 
 On GitLab the same command pipes into a note, not exercised: written from glab's documentation, and the GitHub line is the one this repository runs.
 
 ```bash
 # GitLab — not exercised: `glab mr note create` reads the body from standard input
-interlock settle validation --head <sha> --plan .claude/ship/settle/plan.json --results .claude/ship/settle/results.json --verify .claude/ship/settle/verify.json --exec .claude/ship/settle/exec.jsonl --pipeline .claude/ship/pipeline.json --handoff .claude/ship/settle/handoff.json --review .claude/ship/settle/review-r<last>.json --coverage .claude/ship/settle/coverage.json --changed <files> | glab mr note create <iid> --resolvable=false
+interlock settle validation --head <sha> --plan .claude/ship/settle/plan.json --results .claude/ship/settle/results.json --verify .claude/ship/settle/verify.json --exec .claude/ship/settle/exec.jsonl --pipeline .claude/ship/pipeline.json --handoff .claude/ship/settle/handoff.json --review .claude/ship/settle/review-r<last>.json --coverage .claude/ship/settle/coverage.json --evidence .claude/ship/settle/evidence.json --changed <files> | glab mr note create <iid> --resolvable=false
 ```
 
 When `interlock settle validation` exits non-zero it rendered nothing: print `VALIDATION NOT POSTED: <first line of its standard error>`, and post nothing in its place. When the platform refuses the post, print `VALIDATION NOT POSTED: <the platform's message>`. Either way the pass carries on: the comment never stops it, and §7 marks the summary line `--unposted`. A disagreement between the session's exit code and the observed one, or a halted verification, is said inside the comment, which is posted all the same. The comment fits the bound `interlock limits` publishes; past it the CLI drops the least useful rows and says how many.
@@ -737,7 +754,7 @@ Only with `--confidence-comment`. Post the block from §6c as a comment, unedite
 
 ```bash
 # GitHub — straight from the command, so nothing is retyped
-interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --markdown | gh pr comment <n> --body-file -
+interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --probe .claude/ship/settle/probe.json --markdown | gh pr comment <n> --body-file -
 # GitLab — not exercised
 glab mr note <iid> -m "<the block, as printed>"
 ```

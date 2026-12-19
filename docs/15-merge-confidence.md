@@ -36,6 +36,8 @@ One row per registered signal. A signal reads green, amber, red or `unobserved`;
 | `drift.stale` | Living-spec citations of files this change removed, and other complete, unarchived changes on its capabilities | Amber, needing a fix, for a citation of a file this change removed. Amber, needing a person, for another unarchived change on a shared capability. `unobserved` when drift was not gathered. Green otherwise. Flag: `no-graph` |
 | `policy.humanPaths` | The always-human-review list in the `REVIEW.md` committed at the base, against the changed paths | Amber, needing a person, when a changed path falls under a listed path, when `REVIEW.md` differs from the base, or when the base's section has a problem (a glob-shaped item is one). `unobserved` with no base. Green otherwise |
 | `plan.fidelity` | Whether the run record carries the planned and the touched path sets | Informational, not gating: it is reported and never banded, and it never enters the verdict or the score |
+| `verify.probe` | The result `interlock verify probe` wrote, given with `--probe`: the change's added or changed test files run against the merge base, in a temporary tree, with a control file that must pass first | Informational, not gating: it is reported and never banded, and it never enters the verdict or the score. It says a changed test fails without the change (`red shown`), that every one passes without it (`all pass`), or that nothing could be read (`no command`, `could not run`, `no test file`, `no control`, `not built`). A result for another change, commit or merge base is named as not for this assessment and none of its readings is carried. With no `--probe` it says the change was not probed |
+| `run.evidence` | The run evidence records the diff brings, placed against the diff by blob id: how many paths read verified, changed since or unrecorded, each run with its change and unit status, and each path not verified. It is the object `interlock evidence check` prints, read from git objects alone, so uncommitted work and `--changed` move nothing | Informational, not gating: it is reported and never banded, and it never enters the verdict or the score. With no base it says there is no base to diff against; a check that could not run says why; a diff with no record says none was found |
 
 ## The flags
 
@@ -466,6 +468,24 @@ merge-gate:
 ```
 
 `$STALE_LABELS` is the verdict and score labels the pull request carries, which the job reads from the same API response before removing them. Both jobs need a project token. `merge-gate` is the gate's own check: it fails until the pull request is labelled, so run the skill with `--gate-check merge-gate`, and because a label change starts no pipeline, retry the job after labelling. A team that also accepts a human approval adds that test beside the label's.
+
+## Run evidence in CI: `interlock evidence check`
+
+A ship run commits a record beside the change, `openspec/changes/<change>/evidence/<runId>.json`, listing the blob id of every path it verified. `interlock evidence check` places each path of a pull request's diff against the records the diff brings: `verified` when the head holds the content a record lists, `changed since` when it holds something else, `unrecorded` when no record lists it. It reads git objects and writes nothing, and it prints counts and never a verdict.
+
+A consumer has `interlock` installed, so the job runs it after the install step, with the base and the head passed through the step's `env` and not pasted into the script. The checkout needs `fetch-depth: 0` so the merge base can be read, and `--head` names the pull request's head, because GitHub's own checkout is a merge commit no run saw.
+
+```bash
+interlock evidence check --base "origin/$BASE_REF" --head "$HEAD_SHA"
+```
+
+It reports and exits 0 by default, because a settle fix round or a hand edit after the run makes paths read `changed since`, which is true and common. To fail the job when a path is not verified, or when the check could not run, add `--require`:
+
+```bash
+interlock evidence check --base "origin/$BASE_REF" --head "$HEAD_SHA" --require
+```
+
+**What `verified` does not claim.** It is a claim about content: the file at the head is the file a record lists. It does not claim that a suite passed, because a run that ended `red-pre-existing`, with a failed end-to-end suite or with a skipped verification still leaves a record, and each run's line prints its unit and end-to-end status. It does not claim that this merge base was verified, because a record's base is never compared and a rebase would otherwise lose the reading. And it does not claim that a run wrote the record: anyone can commit a file of that shape. The same reading is the `run.evidence` signal above, which is never banded.
 
 ## A CI job that reassesses
 

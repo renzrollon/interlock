@@ -293,6 +293,7 @@ export const INVENTORY = [
   { bin: I, argv: ['review', 'proof', '--review', '{in}/review-draft.json'], codes: [1], check: r => (/^re-run: qa$/m.test(r.stdout.split('\n')[0]) ? '' : `the first line is not the re-run answer: ${r.stdout.split('\n')[0]}`) },
   { bin: I, argv: ['review', 'brief', '--dimension', 'regression', '--base', 'HEAD~1'], codes: [0], check: r => (/^# Dimension: regression$/m.test(r.stdout) ? '' : 'the bundled regression rubric was not read from the install') },
   { bin: I, argv: ['review', 'brief', '--skeptics', '--findings', '{in}/blocker.json', '--json'], codes: [0], keys: ['prompts'], check: r => (stepOf(r).prompts.length === 2 ? '' : 'not two skeptic prompts') },
+  { bin: I, argv: ['evidence', 'check', '--base', 'HEAD~1', '--json'], codes: [0], keys: ['schema', 'checked', 'counts', 'notVerified', 'runs'] },
   { bin: I, argv: ['review-policy', '--base', 'HEAD~1', '--json'], codes: [0], keys: ['humanPaths', 'excludePaths'] },
   { bin: I, argv: ['review', 'brief', '--artifacts', CHANGE], codes: [0], check: r => (/ARTIFACT BRIEF|REVIEW LENSES:/.test(r.stdout) ? '' : 'the artifact brief did not print, or the bundled rubric was not read from the install') },
   { bin: I, argv: ['routing', 'artifact-reviewer', '--caller', 'spec', '--json'], codes: [0], keys: ['depth', 'banners'] },
@@ -585,6 +586,7 @@ export const INVENTORY = [
   },
   { bin: I, argv: ['verify', 'baseline', '--report', '{in}/lcov.info', '--json'], codes: [0], keys: ['totalPct', 'sha'] },
   { bin: I, argv: ['verify', 'coverage', '--report', '{in}/lcov.info', '--base', 'HEAD~1', '--json'], codes: [0], keys: ['configured', 'headTotalPct', 'diffPct'] },
+  { bin: I, argv: ['verify', 'probe', '--base', 'HEAD', '--json'], codes: [0], keys: ['schema', 'state', 'counts'] },
   { bin: I, argv: ['verify', 'exec', '--kind', 'unit', '--command', 'exit 3'], codes: [3] },
   { bin: I, argv: ['verify', 'spill', '--run-id', 'pi', '--kind', 'unit', '--input', '{in}/big.txt', '--json'], codes: [0], keys: ['bytes', 'truncated'] },
 

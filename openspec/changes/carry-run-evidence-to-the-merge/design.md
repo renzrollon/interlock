@@ -34,9 +34,9 @@
 
 ## Decisions
 
-### 1. Transport: a committed file (D1, awaiting the owner)
+### 1. Transport: a committed file (D1)
 
-Revisit owner decision 3 asks whether evidence travels as a file committed on the branch or as a block in the validation comment. **This design builds on the committed file. The row is the owner's.**
+Revisit owner decision 3 asks whether evidence travels as a file committed on the branch or as a block in the validation comment. **This design builds on the committed file.** The owner launched the ship of it as written (D1).
 
 | | Committed file | Block in the validation comment |
 |---|---|---|
@@ -47,7 +47,7 @@ Revisit owner decision 3 asks whether evidence travels as a file committed on th
 | Can be forged by the author | yes | yes |
 
 - The committed file is the only one that meets "no secret" in CI, and the only one a plain `/interlock:ship` produces.
-- If the owner answers the other way, sections 2 and 3 keep the record and its content binding and write it to the state home; section 4's check reads the block from a comments document on standard input, as `interlock pipeline` reads its document; section 5's job needs a token; the commit prompt is not edited. Tasks 2.1, 2.5, 3.1 and 3.6 are the ones that move.
+- If the owner reverses D1 before the merge, sections 2 and 3 keep the record and its content binding and write it to the state home; section 4's check reads the block from a comments document on standard input, as `interlock pipeline` reads its document; section 5's job needs a token; the commit prompt is not edited. Tasks 2.1, 2.5, 3.1 and 3.6 are the ones that move.
 
 ### 2. The record (D3, D4, D16)
 
@@ -256,7 +256,7 @@ Both new lines run only with `--review`, because only that pass writes and passe
 | `cli/interlock` | about 900 more for the two verbs, the flag and their usage lines; about 2,300 fewer when `computeBaselineAt` moves to `lib/coverage-base.mjs` |
 
 - `computeBaselineAt` moves unchanged, with the entry file's helpers passed in as the other `*-cli.mjs` modules receive theirs. Its behaviour and its tests do not change.
-- The two earlier changes of this batch take at most 250 of `lib/run.mjs`. With them, 356 bytes are left after this one. A task that finds less room than its budget stops and reports.
+- This change is built on the merge of pull request #58, where `lib/run.mjs` is 245,167 bytes and `cli/interlock` is 245,274, under a limit of 245,760. With this change they are 245,511 and 245,152, so 249 bytes of `lib/run.mjs` are left. A task that finds less room than its budget stops and reports.
 
 ### 11. Where the requirements live (D24, D32)
 
@@ -312,7 +312,7 @@ Both new lines run only with `--review`, because only that pass writes and passe
 - **[`verified` read as "the suite passed"]** → The output defines the word each time it prints it, and each run's line carries its unit and end-to-end status.
 - **[A fix round turns paths `changed since`]** → Intended, and the reason the check reports by default. The count is on the validation comment, where the person merging reads it.
 - **[A long-lived branch that merges its target back in]** → Records another pull request brought to the target are then at the merge base and stop counting for this one, which is right. This branch's own records are not at the merge base and still count.
-- **[One more file in every ship commit]** → It is small, sits in the change directory and is archived with it. D1 is the owner's because of this footprint.
+- **[One more file in every ship commit]** → It is small, sits in the change directory and is archived with it. D1 was put to the owner because of this footprint.
 - **[`openspec validate` meets a directory it does not know]** → Measured on 2026-12-19: a change directory holding `evidence/<file>.json` still passes `openspec validate --strict` on OpenSpec 2.0.0 and reads ready on `interlock validate`.
 - **[A run whose manifest holds no start commit]** → No record is written and the banner says the start commit is not known. The record's base is never guessed.
 - **[The commit agent does not stage the record]** → The record is then untracked, the next run or a person can still commit it, and the check reads `unrecorded`. A test pins the prompt's sentence.
@@ -324,7 +324,7 @@ Both new lines run only with `--review`, because only that pass writes and passe
 
 ## Rollout and undo
 
-- **Not to ship before D1 and D2 are answered.** D2: the probe copies the red proof's file rule and exit table, and the record copies the measured judge's verdict. Neither has been seen in a recorded run: no trajectory holds a `red-proof` event and none is strict (measured 2026-12-19, 61 run files). The first strict ship of the first change of this batch is the run to read.
+- **Ships before a strict run has shown what it copies (D2).** The probe copies the red proof's file rule and exit table, and the record copies the measured judge's verdict. Neither has been seen in a recorded run: no trajectory holds a `red-proof` event and none is strict (measured 2026-12-19, 61 run files). The first strict ship of this batch, `add0c2a2`, ran on a release that predates the red proof and shows neither. The first strict run on a release that has it is the one to read.
 - Lands in one commit. An older CLI ignores the records. A newer CLI on a branch with no record reads `none recorded`.
 - To undo: remove the call in `commitStep` and the sentence of the commit prompt, and no new record is written; remove the settle lines and the job. Records already committed are inert files in change directories.
 - No existing record, verdict or score changes.
