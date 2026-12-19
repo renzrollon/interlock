@@ -415,6 +415,10 @@ Only when a review's surviving findings carried `specGap: true` and the notes co
 
 The exit code never moves because of it. The table is a convenience layered on findings the review already recorded, so this is the outcome-corpus side of the split loss semantics, not the trajectory's. Fix the cause and run `interlock note derive --findings <survivors.json> --change <name>` to append what the run could not.
 
+### `RUN EVIDENCE NOT WRITTEN`
+
+The commit step could not write `openspec/changes/<change>/evidence/<runId>.json`, the record of the content the run changed and of its final verdict. The degradation block carries `RUN EVIDENCE NOT WRITTEN: <reason>`, and the commit briefing then names no record to stage. One reason is that the files untracked before the run are not known: the record is committed, so it never lists a file that may be the person's own. It says that for a run that was started by an older release and finished by this one, for a git that could not list them, and for a start with more untracked files than the `run evidence paths` row of `interlock limits`. The exit code never moves: a merge without a record reads as unverified, which is the truth, not a failure.
+
 ### `RESUME CARD NOT WRITTEN`
 
 Only on a halt, and only when the [halt resume card](#reading-a-ship-halted-run) could not be written — a read-only checkout, a full disk, a `.claude/` nothing can create a directory under. The degradation block carries `RESUME CARD NOT WRITTEN: <reason>` with the reason the filesystem gave, and the `resume card:` row is then absent, so a halt that left no card cannot be mistaken for one whose card you simply have not found.

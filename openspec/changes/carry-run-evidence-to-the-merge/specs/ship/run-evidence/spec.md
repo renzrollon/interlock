@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Says what a ship run writes down about the content it verified, so that the statement travels with the branch: one record per run, committed with the run's own commit, bound to the content of the changed files and not to a commit id.
+Says what a ship run writes down about the content it changed and the final verdict it reached, so that the statement travels with the branch: one record per run, committed with the run's own commit, bound to the content of the changed files and not to a commit id.
 
 ## ADDED Requirements
 
@@ -95,7 +95,7 @@ The record SHALL hold what the judge returned and nothing it did not: for the un
 
 ### Requirement: The record SHALL bind to content, not to a commit
 
-The record SHALL list every path that differs from the start commit in the working tree when it is written, each with git's blob id of its content, or null for a deleted path. A symbolic link's id SHALL be that of its target text, as git stores it. Run evidence records SHALL NOT be listed. The record SHALL hold no id of a commit the run makes.
+The record SHALL list every path that differs from the start commit in the working tree when it is written, save the ones the next requirement leaves out, each with git's blob id of its content, or null for a deleted path. A symbolic link's id SHALL be that of its target text, as git stores it. Run evidence records SHALL NOT be listed. The record SHALL hold no id of a commit the run makes.
 
 #### Scenario: Happy path — an edited and an added file
 
@@ -114,6 +114,50 @@ The record SHALL list every path that differs from the start commit in the worki
 - **GIVEN** a record written before the run's commit, and a branch later rebased so the commit's id changed
 - **WHEN** the record is read at the new head
 - **THEN** every listed path whose content is unchanged still matches
+
+### Requirement: The record SHALL leave out files that are not the run's
+
+The record is committed, so it SHALL list no file that was untracked when the run started, no untracked file with a secret's name, and none of the run's own work files. A file untracked at the start SHALL be listed when a task reported it, when it is in the change's own directory, or when an earlier run of the change that committed nothing created it. The close SHALL say how many were left out and SHALL name none.
+
+#### Scenario: Happy path — a new file of the run
+
+- **GIVEN** a run that started with no untracked file and created `lib/new.mjs`
+- **WHEN** its record is written
+- **THEN** `lib/new.mjs` is listed
+- **AND** the close has no line about files left out
+
+#### Scenario: Failure — a personal file beside the run
+
+- **GIVEN** an untracked `notes/salary.txt` that was there before the run started
+- **WHEN** the record is written
+- **THEN** neither its name nor its blob id is in the record
+- **AND** the close says one file untracked before the run was left out, and does not name it
+
+#### Scenario: Failure — a secret that appeared during the run
+
+- **GIVEN** an untracked `.env` created after the run started, which a task reported
+- **WHEN** the record is written
+- **THEN** it is not listed
+- **AND** a new `.env.example` and an edited `.env` that git already tracks are
+
+#### Scenario: Edge case — artifacts not committed before the ship
+
+- **GIVEN** a change whose `proposal.md` and `tasks.md` were untracked when the run started
+- **WHEN** the record is written
+- **THEN** both are listed
+
+#### Scenario: Edge case — a run started again after a halt
+
+- **GIVEN** a run that created `lib/new.mjs` and halted with no commit, and a second run of the same change
+- **WHEN** the second run's record is written
+- **THEN** `lib/new.mjs` is listed
+- **AND** a file that was untracked before the first run is not
+
+#### Scenario: Failure — what was untracked is not known
+
+- **GIVEN** a run whose start could not list the untracked files, or found more than the published bound of a record's paths
+- **WHEN** the commit step is built
+- **THEN** no record is written, and the banner says the files untracked before the run are not known
 
 ### Requirement: The commit step SHALL be told to stage the record
 
@@ -139,7 +183,7 @@ When a record was written, the commit step's prompt SHALL name the record's path
 
 ### Requirement: A record that cannot be written, or that is over the bound, SHALL be said and SHALL stop nothing
 
-When the changed paths are more than the bound `interlock limits` prints for a record, when they cannot be listed, when this run's final verdict cannot be read back, or when the write fails, the run program SHALL write no record, SHALL raise one banner beginning `RUN EVIDENCE NOT WRITTEN:` that names the cause, and SHALL emit the step it would have emitted. The run's exit code and its verdicts SHALL NOT change.
+When the changed paths are more than the bound `interlock limits` prints for a record, when they cannot be listed, when the manifest's change or run id is not one plain name, when this run's final verdict cannot be read back, or when the write fails, the run program SHALL write no record, SHALL raise one banner beginning `RUN EVIDENCE NOT WRITTEN:` that names the cause, and SHALL emit the step it would have emitted. The run's exit code and its verdicts SHALL NOT change.
 
 #### Scenario: Happy path — a write that fails
 
@@ -159,6 +203,12 @@ When the changed paths are more than the bound `interlock limits` prints for a r
 - **GIVEN** a git that exits non-zero when asked for the changed paths
 - **WHEN** the commit step is built
 - **THEN** no record is written, the banner quotes git's message, and no path is recorded as unchanged
+
+#### Scenario: Failure — a run id that is a path
+
+- **GIVEN** a run manifest edited to hold the run id `../../outside`
+- **WHEN** the commit step is built
+- **THEN** no file is written anywhere, and the banner says the run id is not one file name
 
 #### Scenario: Failure — the stored final verdict is another run's
 
