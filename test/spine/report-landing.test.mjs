@@ -775,3 +775,188 @@ test('report landing — a history with no conventional subject leaves the later
     assert.equal(laterFixes[key], null, key)
   }
 })
+
+// --- the later revert (change record-the-tier-and-lane-a-change-would-take, task 1.5) -------
+//
+// `landingFigures` returns a third part, `laterReverts`, beside `landing` and `laterFixes`, and
+// an unprinted per-run list, `placed`: one `{ runId, state, laterFixes, reverts, windowClosed }`
+// for every run the landing figure places. Task 2.4 turns these green. A revert is counted from
+// the history the later-fix figure already read; no git call is added.
+
+const WIDGET = [{ status: 'M', path: 'src/widget.js' }]
+const OTHER = [{ status: 'M', path: 'src/other.js' }]
+const revert = (n, at, files, subject = 'revert: drop the widget', body = '') => ({ ...c(H(n), [], at, subject, files, body) })
+const reverts = async (runs, read, over = {}) => (await figures(runs, read, over)).laterReverts
+
+test('report reverts — a revert: commit on a file the run added counts the run in laterReverts and in laterFixes', async () => {
+  const tail = [revert(20, T0 + 2 * DAY, WIDGET)]
+  const out = await figures([run('a', H(2))], readOf(world(tail)))
+  assert.equal(out.laterReverts.rate.value, 1)
+  assert.equal(out.laterReverts.rate.observedOf, 1)
+  assert.equal(out.laterReverts.runsReverted, 1)
+  assert.equal(out.laterReverts.revertCommits, 1)
+  assert.equal(out.laterReverts.windowDays, WINDOW)
+  assert.equal(typeof out.laterReverts.note, 'string')
+  assert.equal(out.laterFixes.rate.value, 1)
+  assert.equal(out.laterFixes.runsWithALaterFix, 1)
+})
+
+test('report reverts — a Revert "..." commit on a file the run did not add does not count', async () => {
+  const tail = [revert(20, T0 + 2 * DAY, OTHER, 'Revert "feat: add something else"')]
+  const lr = await reverts([run('a', H(2))], readOf(world(tail)))
+  assert.equal(lr.rate.value, 0)
+  assert.equal(lr.rate.observedOf, 1)
+  assert.equal(lr.runsReverted, 0)
+  assert.equal(lr.revertCommits, 0)
+})
+
+test('report reverts — the Revert "..." and revert(scope): spellings both count', async () => {
+  for (const subject of ['Revert "feat: add widget"', 'revert: add widget', 'revert(widget): add widget']) {
+    const lr = await reverts([run('a', H(2))], readOf(world([revert(20, T0 + DAY, WIDGET, subject)])))
+    assert.equal(lr.runsReverted, 1, subject)
+    assert.equal(lr.rate.value, 1, subject)
+  }
+})
+
+test('report reverts — a fix: commit counts in laterFixes only', async () => {
+  const tail = [revert(20, T0 + 2 * DAY, WIDGET, 'fix(widget): stop the crash')]
+  const out = await figures([run('a', H(2))], readOf(world(tail)))
+  assert.equal(out.laterFixes.rate.value, 1)
+  assert.equal(out.laterReverts.rate.value, 0)
+  assert.equal(out.laterReverts.rate.observedOf, 1)
+  assert.equal(out.laterReverts.runsReverted, 0)
+  assert.equal(out.laterReverts.revertCommits, 0)
+})
+
+test('report reverts — a This reverts commit line naming the landing counts a run that added no file, and the later fix still reads it as not observed', async () => {
+  const tail = [revert(20, T0 + 2 * DAY, OTHER, 'chore: back it out', `This reverts commit ${H(3)}.`)]
+  const out = await figures([run('a', H(2))], readOf(world(tail, { branchFiles: [{ status: 'M', path: 'src/old.js' }] })))
+  assert.equal(out.laterReverts.rate.value, 1)
+  assert.equal(out.laterReverts.rate.observedOf, 1)
+  assert.equal(out.laterReverts.runsReverted, 1)
+  assert.equal(out.laterFixes.noFileAdded, 1)
+  assert.equal(out.laterFixes.rate.value, null)
+  assert.equal(out.laterFixes.rate.notObserved, 1)
+})
+
+test('report reverts — a This reverts commit line naming the run commit counts the run', async () => {
+  const tail = [revert(20, T0 + 2 * DAY, OTHER, 'chore: back it out', `This reverts commit ${H(2)}.`)]
+  const lr = await reverts([run('a', H(2))], readOf(world(tail)))
+  assert.equal(lr.runsReverted, 1)
+  assert.equal(lr.rate.value, 1)
+})
+
+test('report reverts — a twelve-character id in the body is matched by prefix, a six-character one is not', async () => {
+  const long = [revert(20, T0 + DAY, OTHER, 'chore: back it out', `This reverts commit ${H(2).slice(0, 12)}`)]
+  assert.equal((await reverts([run('a', H(2))], readOf(world(long)))).runsReverted, 1)
+  const short = [revert(20, T0 + DAY, OTHER, 'chore: back it out', `This reverts commit ${H(2).slice(0, 6)}`)]
+  const lr = await reverts([run('a', H(2))], readOf(world(short)))
+  assert.equal(lr.runsReverted, 0)
+  assert.equal(lr.rate.value, 0)
+})
+
+test('report reverts — a two-parent commit with a Revert subject on a file the run added does not count', async () => {
+  const merge = c(H(3), [H(1), H(2)], T0, 'Merge pull request #7 from team/add-widget')
+  const branch = c(H(2), [H(1)], T0 - 3600, 'feat(widget): add the widget', ADDED)
+  const base = c(H(1), [], T0 - DAY, 'chore: base')
+  const two = c(H(20), [H(3), H(30)], T0 + DAY, 'Revert "feat: add widget"', WIDGET)
+  const tip = c(H(9), [H(20)], T0 + 30 * DAY, 'chore: tip')
+  const out = await figures([run('a', H(2))], readOf([tip, two, merge, branch, base]))
+  assert.equal(out.laterReverts.rate.value, 0)
+  assert.equal(out.laterReverts.rate.observedOf, 1)
+  assert.equal(out.laterReverts.runsReverted, 0)
+  assert.equal(out.laterFixes.rate.value, 0, 'the later-fix figure does not count the merge either')
+})
+
+test('report reverts — a revert outside the window, before the landing or after the window, does not count', async () => {
+  const tail = [revert(21, T0 + (WINDOW + 1) * DAY, WIDGET), revert(20, T0 - 60, WIDGET)]
+  const lr = await reverts([run('a', H(2))], readOf(world(tail, { tipAt: T0 + (WINDOW + 5) * DAY })))
+  assert.equal(lr.runsReverted, 0)
+  assert.equal(lr.rate.value, 0)
+})
+
+test('report reverts — in a history with no typed subject, a commit that names the landing in its body still counts, and the later fix reads as today', async () => {
+  const list = [
+    c(H(9), [H(8)], T0 + 30 * DAY, 'WIP: tip'),
+    c(H(8), [H(3)], T0 + DAY, 'WIP undo the widget', [], `This reverts commit ${H(3)}.`),
+    c(H(3), [H(1), H(2)], T0, 'Merge pull request #7 from team/add-widget'),
+    c(H(2), [H(1)], T0 - 3600, 'Add the widget', ADDED),
+    c(H(1), [], T0 - DAY, 'Initial commit')
+  ]
+  const out = await figures([run('a', H(2))], readOf(list))
+  assert.equal(out.laterReverts.runsReverted, 1)
+  assert.equal(out.laterReverts.rate.value, 1)
+  assert.equal(out.laterFixes.rate.value, null)
+  assert.match(out.laterFixes.rate.reason, /conventional type/)
+})
+
+test('report reverts — a run whose window is open is in rate.notObserved and windowOpen, and a revert inside it is not counted', async () => {
+  const open = { tipAt: T0 + 5 * DAY }
+  for (const tail of [[], [revert(20, T0 + 2 * DAY, WIDGET)]]) {
+    const lr = await reverts([run('a', H(2))], readOf(world(tail, open)))
+    assert.equal(lr.windowOpen, 1)
+    assert.equal(lr.rate.value, null)
+    assert.equal(lr.rate.observedOf, 0)
+    assert.equal(lr.rate.notObserved, 1)
+    assert.equal(lr.runsReverted, 0, 'a revert seen inside an open window does not move the run into the rate')
+  }
+})
+
+test('report reverts — observedOf plus notObserved equals the landed runs', async () => {
+  const files = [{ status: 'A', path: 'src/second.js' }]
+  const second = c(H(5), [H(1)], T0 + 20 * DAY - 3600, 'feat: second', files)
+  const mergeTwo = c(H(6), [H(3), H(5)], T0 + 20 * DAY, 'Merge pull request #8 from team/second')
+  const tip = c(H(9), [H(6)], T0 + 25 * DAY, 'chore: tip')
+  const merge = c(H(3), [H(1), H(2)], T0, 'Merge pull request #7 from team/add-widget')
+  const branch = c(H(2), [H(1)], T0 - 3600, 'feat(widget): add the widget', ADDED)
+  const base = c(H(1), [], T0 - DAY, 'chore: base')
+  const read = readOf([tip, mergeTwo, second, merge, branch, base])
+  const out = await figures([run('a', H(2)), run('b', H(5), { startedAt: iso(T0 + 20 * DAY - 7200) })], read)
+  assert.equal(out.landing.landed, 2)
+  assert.equal(out.laterReverts.rate.observedOf + out.laterReverts.rate.notObserved, out.landing.landed)
+  assert.equal(out.laterReverts.windowOpen, 1)
+})
+
+test('report reverts — a failed history read gives a null rate carrying the later-fix figure reason', async () => {
+  const reason = 'git history read failed: not a git repository'
+  const out = await figures([run('a', H(2))], { ok: false, reason })
+  assert.equal(out.laterReverts.rate.value, null)
+  assert.equal(out.laterReverts.rate.reason, out.laterFixes.rate.reason)
+  assert.ok(out.laterReverts.rate.reason.includes(reason))
+  for (const key of ['runsReverted', 'revertCommits', 'windowOpen']) assert.equal(out.laterReverts[key], null, key)
+})
+
+test('report reverts — a truncated history read that does not hold the commit gives a null rate carrying the later-fix reason', async () => {
+  const out = await figures([run('a', H(2))], readOf(world().filter(x => x.sha !== H(2)), { truncated: true }))
+  assert.equal(out.laterReverts.rate.value, null)
+  assert.equal(out.laterReverts.rate.reason, out.laterFixes.rate.reason)
+})
+
+test('report reverts — no receipt carries a commit: the figure is absent with the landing reason', async () => {
+  const out = await figures([run('a', null)], null)
+  assert.equal(out.laterReverts.rate.value, null)
+  assert.match(out.laterReverts.rate.reason, /no receipt carries a commit/)
+})
+
+test('report reverts — the unprinted per-run list holds runId, state, laterFixes, reverts and windowClosed for every placed run, and perRun keeps the fields it has', async () => {
+  const tail = [revert(20, T0 + 2 * DAY, WIDGET)]
+  const out = await figures([run('a', H(2)), run('b', H(77), { startedAt: iso(T0 + 1) })], readOf(world(tail)))
+  assert.ok(Array.isArray(out.placed), 'the unprinted list is `placed`')
+  assert.equal(out.placed.length, 2)
+  for (const entry of out.placed) assert.deepEqual(Object.keys(entry).sort(), ['laterFixes', 'reverts', 'runId', 'state', 'windowClosed'])
+  const a = out.placed.find(e => e.runId === 'a')
+  assert.deepEqual(a, { runId: 'a', state: 'landed', laterFixes: 1, reverts: 1, windowClosed: true })
+  const b = out.placed.find(e => e.runId === 'b')
+  assert.equal(b.windowClosed, false)
+  assert.equal(b.reverts, null)
+  assert.notEqual(b.state, 'landed')
+  assert.deepEqual(Object.keys(out.landing.perRun[0]).sort(), ['change', 'commit', 'landedAt', 'landing', 'laterFixes', 'pr', 'runId', 'state'])
+  assert.equal(JSON.stringify(out.landing).includes('windowClosed'), false, 'the printed figure does not carry it')
+})
+
+test('report reverts — the unprinted list is not bounded by maxListed', async () => {
+  const runs = [run('a', H(2)), run('b', H(2), { startedAt: iso(T0 - 3600) }), run('c', H(2), { startedAt: iso(T0 - 1800) })]
+  const out = await figures(runs, readOf(world()), { maxListed: 1 })
+  assert.equal(out.landing.perRun.length, 1)
+  assert.equal(out.placed.length, 3)
+})

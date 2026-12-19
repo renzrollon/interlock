@@ -1,7 +1,7 @@
 # report/corpus-reading Specification
 
 ## Purpose
-Defines how the report reads the four corpora it may read — the three Interlock writes during real work (outcome records, run trajectories, review metrics) and the committed outcome-eval history, which records fixture runs rather than real ones — covering classification, damage tolerance, scan bounds, the isolation that keeps a fixture result out of a real-run figure, and the absolute prohibition on writing, so a reader that runs against a torn, heterogeneous or oversized corpus produces a report rather than an exception.
+Defines how the report reads the five corpora it may read — the three Interlock writes during real work (outcome records, run trajectories, review metrics), the committed outcome-eval history, which records fixture runs rather than real ones, and the intake record, which holds the tier each point of the flow would have assigned and routes nothing — covering classification, damage tolerance, scan bounds, the isolation that keeps a fixture result out of a real-run figure, and the absolute prohibition on writing, so a reader that runs against a torn, heterogeneous or oversized corpus produces a report rather than an exception.
 
 ## Requirements
 

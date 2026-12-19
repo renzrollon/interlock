@@ -4913,3 +4913,109 @@ test('spend ceiling flag — the ship skill offers --max-spend-usd and maps it t
   const sections = changelog.split(/\n(?=## \[)/).filter(s => s.startsWith('## ['))
   assert.ok(sections.some(s => tokens.every(t => s.includes(t))), `no one CHANGELOG.md section names all of ${tokens.join(', ')}`)
 })
+
+// record-the-tier-and-lane-a-change-would-take: the skill prose, docs and changelog that
+// carry the intake record. Red until the prose lands (task 3.4).
+const INTAKE_TOKENS = ['INTAKE NOT RECORDED:', 'INTAKE: not recorded by this CLI']
+
+/** Fenced lines of a skill file with their 1-based line numbers and the fence they sit in. */
+function fencedWithFences(file) {
+  const out = []
+  let fence = null
+  readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+    if (/^\s*```/.test(line)) {
+      fence = fence ? null : { start: i + 1, lines: [] }
+      return
+    }
+    if (fence) {
+      fence.lines.push(line.trim())
+      out.push({ line: line.trim(), n: i + 1, fence })
+    }
+  })
+  return out
+}
+
+test('intake skills — dispatch fences the dispatch record line after the routing table, outside Step 0', () => {
+  const file = join(SKILLS_DIR, 'dispatch', 'SKILL.md')
+  const text = readFileSync(file, 'utf8')
+  const hit = fencedWithFences(file).find(l => l.line === 'interlock intake record --point dispatch --route <skill>')
+  assert.ok(hit, 'skills/dispatch/SKILL.md fences no dispatch record line')
+  const lineAt = at => text.split('\n').slice(0, at).join('\n').length
+  const table = text.indexOf('## Routing table')
+  const step0 = text.indexOf('## Step 0')
+  assert.ok(table !== -1 && step0 !== -1)
+  const pos = lineAt(hit.n)
+  assert.ok(pos > table, 'the dispatch record line must come after the routing table heading')
+  const nextAfterStep0 = text.indexOf('\n## ', step0 + 1)
+  assert.ok(pos > nextAfterStep0, 'the dispatch record line must sit outside Step 0')
+  for (const t of INTAKE_TOKENS) assert.ok(text.includes(t), `skills/dispatch/SKILL.md lacks ${t}`)
+})
+
+test('intake skills — spec fences the spec record line in section 4, between Journeys and Width, alone in its fence', () => {
+  const file = join(SKILLS_DIR, 'spec', 'SKILL.md')
+  const text = readFileSync(file, 'utf8')
+  const hit = fencedWithFences(file).find(l => l.line === 'interlock intake record --point spec --change "<name>"')
+  assert.ok(hit, 'skills/spec/SKILL.md fences no spec record line')
+  assert.deepEqual(hit.fence.lines.filter(Boolean), [hit.line], 'the spec record line is not alone in its fence')
+  const lines = text.split('\n')
+  const at = (re, from = 0) => lines.findIndex((l, i) => i >= from && re.test(l))
+  const sec4 = at(/^## 4\. /)
+  const journeys = at(/^\*\*Journeys\.\*\*/, sec4)
+  const width = at(/^\*\*Width\.\*\*/, sec4)
+  assert.ok(sec4 !== -1 && journeys !== -1 && width !== -1, 'section 4, Journeys or Width paragraph missing')
+  assert.ok(hit.n - 1 > journeys && hit.n - 1 < width, 'the spec record line must sit between the Journeys and Width paragraphs')
+  for (const t of INTAKE_TOKENS) assert.ok(text.includes(t), `skills/spec/SKILL.md lacks ${t}`)
+})
+
+test('intake skills — the only fenced intake lines under skills/ are the two record lines', () => {
+  const allowed = new Set([
+    'interlock intake record --point dispatch --route <skill>',
+    'interlock intake record --point spec --change "<name>"'
+  ])
+  const seen = []
+  for (const file of filesUnder(SKILLS_DIR, '.md')) {
+    for (const line of fencedLines(file)) if (line.startsWith('interlock intake')) seen.push(line)
+  }
+  assert.deepEqual(seen.filter(l => !allowed.has(l)), [], 'a skill fences an intake line other than the record lines')
+  for (const a of allowed) assert.ok(seen.includes(a), `no skill fences: ${a}`)
+})
+
+test('intake skills — no skill sentence pairs a tier number with a lean, strict or person word', () => {
+  const offenders = []
+  for (const file of filesUnder(SKILLS_DIR, '.md')) {
+    const sentences = readFileSync(file, 'utf8').split(/(?<=[.!?])\s+|\n\s*\n/)
+    for (const s of sentences) {
+      if (/\btier [123]\b/i.test(s) && /\b(lean|strict|person)\b/i.test(s)) offenders.push(`${file}: ${s.trim().slice(0, 80)}`)
+    }
+  }
+  assert.deepEqual(offenders, [], 'a skill ties a tier number to a lane')
+})
+
+test('intake skills — the report skill, the indicators doc and the changelog carry the new figures', () => {
+  const skill = readFileSync(join(SKILLS_DIR, 'report', 'SKILL.md'), 'utf8')
+  for (const t of ['later revert', 'recorded tier', 'by run id', 'Licenses nothing']) {
+    assert.ok(skill.includes(t), `skills/report/SKILL.md lacks ${t}`)
+  }
+  const doc = readFileSync(join(ROOT, 'docs', '11-the-indicators.md'), 'utf8')
+  for (const t of ['later revert', 'intake record', 'tier at close', 'by run id']) {
+    assert.ok(doc.includes(t), `docs/11-the-indicators.md lacks ${t}`)
+  }
+  const changelog = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8')
+  const tokens = ['interlock intake', 'laterReverts', 'intake', 'tierOutcomes']
+  const sections = changelog.split(/\n(?=## \[)/).filter(s => s.startsWith('## ['))
+  assert.ok(sections.some(s => tokens.every(t => s.includes(t))), `no one CHANGELOG.md section names all of ${tokens.join(', ')}`)
+})
+
+test('intake skills — only the report and the intake record import readIntake', () => {
+  const importers = []
+  for (const dir of ['lib', 'cli']) {
+    for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+      if (!entry.isFile()) continue
+      const rel = `${dir}/${entry.name}`
+      const body = readFileSync(join(ROOT, rel), 'utf8')
+      if (/\breadIntake\b/.test(body)) importers.push(rel)
+    }
+  }
+  const stray = importers.filter(f => f !== 'lib/report.mjs' && f !== 'lib/intake-record.mjs')
+  assert.deepEqual(stray, [], 'a module other than lib/report.mjs reads the intake record')
+})

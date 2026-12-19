@@ -369,3 +369,163 @@ test('settle record — recordSettlePass never throws, for a home it cannot use'
   assert.doesNotThrow(() => recordSettlePass(undefined, passInput(), () => {}))
   assert.doesNotThrow(() => recordSettlePass({ home: join(tmp, 'nope'), resolvedFrom: 'git' }, passInput(), () => {}))
 })
+
+// --- the settle point of the intake record (change record-the-tier-and-lane-a-change-would-take, task 1.8) -----
+//
+// `recordSettlePass(home, input, warn)` calls `recordSettlePoint` for a pass it attributes, when `input` carries the
+// gathered merge input (`input.input`) and the root (`input.root`) `cli/interlock` hands it beside what it passes today.
+// The row is written to `<home>/.claude/learning/intake.jsonl`; `depthRan` is `input.input.review.dimensions.depth` when
+// that is `lean` or `strict`, and null otherwise. Task 3.5 turns these green.
+
+import { execFileSync, spawnSync } from 'node:child_process'
+import { realpathSync, readFileSync as readText } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname } from 'node:path'
+
+const INTAKE = join('.claude', 'learning', 'intake.jsonl')
+const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'merge-confidence', 'all-observable-green.json')
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'cli', 'interlock')
+
+const intakeRows = root => {
+  const p = join(root, INTAKE)
+  return existsSync(p) ? readText(p, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []
+}
+
+/** The gathered merge input, its review shaped as `interlock review --out` writes it: `dimensions.depth`, no top-level depth.
+ *  `null` leaves the depth out; `undefined` would take the default. */
+function gathered(depth = 'strict', head = SHA_A) {
+  const input = JSON.parse(readText(FIXTURE, 'utf8'))
+  input.review = { ...input.review, head, dimensions: { ...input.review.dimensions, ...(depth === null ? {} : { depth }) } }
+  return input
+}
+
+const withIntake = (over = {}) => passInput({ input: gathered(), root: tmp, ...over })
+
+test('settle intake — recordSettlePass appends one intake row with the point settle, the head and depthRan from dimensions.depth', async () => {
+  const { recordSettlePass } = await load()
+  const lines = []
+  recordSettlePass(resolved(tmp), withIntake(), line => lines.push(line))
+  assert.deepEqual(lines, [])
+  const written = intakeRows(tmp)
+  assert.equal(written.length, 1)
+  assert.equal(written[0].point, 'settle')
+  assert.equal(written[0].head, SHA_A)
+  assert.equal(written[0].depthRan, 'strict')
+  assert.equal(written[0].change, 'x')
+  assert.equal(written[0].schema, 'interlock.intake/1')
+  assert.equal(written[0].inputs.basis, 'diff')
+  assert.equal(filesIn(tmp).length, 1, 'the settle-pass record is written as well')
+})
+
+test('settle intake — depthRan reads lean from a lean record', async () => {
+  const { recordSettlePass } = await load()
+  recordSettlePass(resolved(tmp), withIntake({ input: gathered('lean') }), () => {})
+  assert.equal(intakeRows(tmp)[0].depthRan, 'lean')
+})
+
+test('settle intake — a review record with no dimensions.depth, or only a top-level depth, gives depthRan null and the row is still written', async () => {
+  const { recordSettlePass } = await load()
+  const none = gathered(null)
+  recordSettlePass(resolved(tmp), withIntake({ input: none }), () => {})
+  const top = gathered(null)
+  top.review.depth = 'strict'
+  recordSettlePass(resolved(tmp), withIntake({ input: top }), () => {})
+  const written = intakeRows(tmp)
+  assert.equal(written.length, 2)
+  for (const row of written) assert.equal(row.depthRan, null)
+})
+
+test('settle intake — a depth that is neither lean nor strict, and a review with no record at all, give depthRan null', async () => {
+  const { recordSettlePass } = await load()
+  recordSettlePass(resolved(tmp), withIntake({ input: gathered('deep') }), () => {})
+  const noReview = gathered()
+  noReview.review = null
+  recordSettlePass(resolved(tmp), withIntake({ input: noReview }), () => {})
+  const written = intakeRows(tmp)
+  assert.equal(written.length, 2)
+  for (const row of written) assert.equal(row.depthRan, null)
+})
+
+test('settle intake — a pass that is refused, for another change or for none resolved, writes no intake row', async () => {
+  const { recordSettlePass } = await load()
+  recordSettlePass(resolved(tmp), withIntake({ change: 'y', name: 'x' }), () => {})
+  recordSettlePass(resolved(tmp), withIntake({ name: null }), () => {})
+  assert.deepEqual(intakeRows(tmp), [])
+  assert.equal(existsSync(join(tmp, INTAKE)), false)
+})
+
+test('settle intake — without an input the settle-pass record is written as today and no intake row is', async () => {
+  const { recordSettlePass } = await load()
+  const lines = []
+  recordSettlePass(resolved(tmp), passInput(), line => lines.push(line))
+  assert.deepEqual(lines, [])
+  assert.equal(filesIn(tmp).length, 1)
+  assert.equal(existsSync(join(tmp, INTAKE)), false)
+})
+
+test('settle intake — a failed intake write leaves the settle-pass record written and calls warn one time', async () => {
+  const { recordSettlePass } = await load()
+  mkdirSync(join(tmp, '.claude'), { recursive: true })
+  writeFileSync(join(tmp, '.claude', 'learning'), 'in the way')
+  const lines = []
+  assert.doesNotThrow(() => recordSettlePass(resolved(tmp), withIntake(), line => lines.push(line)))
+  assert.equal(filesIn(tmp).length, 1, 'the settle-pass record is on disk')
+  assert.equal(lines.length, 1, lines.join(' | '))
+  assert.match(lines[0], /intake not recorded/)
+})
+
+test('settle intake — a throwing intake reader never stops the settle pass', async () => {
+  const { recordSettlePass } = await load()
+  const hostile = withIntake({ input: { get review() { throw new Error('boom') } } })
+  assert.doesNotThrow(() => recordSettlePass(resolved(tmp), hostile, () => {}))
+  assert.equal(filesIn(tmp).length, 1)
+})
+
+// --- one end-to-end run ----------------------------------------------------------------------
+
+test('settle intake — merge-confidence --metrics over a scratch repository leaves one settle row with depthRan strict', async () => {
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 'test@example.invalid',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 'test@example.invalid',
+    GIT_CONFIG_NOSYSTEM: '1'
+  }
+  const git = args => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const repo = join(tmp, 'repo')
+  const state = join(tmp, 'state')
+  mkdirSync(state, { recursive: true })
+  const change = join(repo, 'openspec', 'changes', 'add-widget')
+  mkdirSync(join(change, 'specs', 'widget'), { recursive: true })
+  writeFileSync(join(change, 'proposal.md'), '# Proposal\n\nAdd a widget.\n')
+  writeFileSync(join(change, 'design.md'), '# Design\n')
+  writeFileSync(join(change, 'specs', 'widget', 'spec.md'), '# Delta\n')
+  writeFileSync(join(change, 'tasks.md'), '# Tasks\n\n- [ ] 1.1 Edit `lib/a.mjs`\n')
+  git(['init', '-q', '-b', 'main'])
+  git(['add', '-A'])
+  git(['commit', '-qm', 'base'])
+  git(['checkout', '-q', '-b', 'feat'])
+  mkdirSync(join(repo, 'lib'), { recursive: true })
+  writeFileSync(join(repo, 'lib', 'a.mjs'), 'export const a = 1\n')
+  git(['add', '-A'])
+  git(['commit', '-qm', 'feat: a'])
+  const head = git(['rev-parse', 'HEAD']).trim()
+  const review = gathered('strict', head).review
+  writeFileSync(join(tmp, 'review.json'), JSON.stringify(review))
+
+  const r = spawnSync(
+    process.execPath,
+    [CLI, 'merge-confidence', 'add-widget', '--root', realpathSync(repo), '--state-home', state, '--base', 'main', '--review', join(tmp, 'review.json'), '--metrics', 'add-widget', '--json'],
+    { encoding: 'utf8', cwd: tmp, input: '' }
+  )
+  assert.ok([0, 1].includes(r.status), `${r.status}: ${r.stderr}`)
+  assert.doesNotMatch(r.stderr, /describes another commit/, 'the fixture record names the head it was made for')
+  const written = intakeRows(state)
+  assert.equal(written.length, 1, r.stderr)
+  assert.equal(written[0].point, 'settle')
+  assert.equal(written[0].head, head)
+  assert.equal(written[0].depthRan, 'strict')
+  assert.equal(written[0].change, 'add-widget')
+  assert.equal(existsSync(join(repo, INTAKE)), false, 'nothing is written under the root')
+})

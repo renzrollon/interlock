@@ -229,6 +229,15 @@ test('the index is at most 30 lines and names every top-level command in USAGE',
   for (const c of commands) assert.ok(listed.has(c), `the index must name "${c}"`)
 })
 
+// change record-the-tier-and-lane-a-change-would-take, task 1.7 (red until 3.1): the verb is in the index.
+test('intake verb — the help index names intake, and its usage names both forms', () => {
+  const index = run([]).stdout
+  assert.ok(new Set(index.split(/\s+/)).has('intake'), 'the index must name "intake"')
+  const usage = run(['--help']).stdout
+  assert.match(usage, /^ {2}interlock intake <change>/m)
+  assert.match(usage, /interlock intake record --point/)
+})
+
 test('`help <command>` prints exactly what `<command> --help` prints', () => {
   for (const name of ['doctor', 'validate', 'settle', 'run']) {
     const viaHelp = run(['help', name])

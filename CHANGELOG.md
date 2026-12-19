@@ -5,6 +5,14 @@ All notable changes to this project are documented here.
 The format follows Keep a Changelog 1.1.0, and
 this project adheres to Semantic Versioning 2.0.0.
 
+## [Unreleased]
+
+### Added
+
+- `interlock intake <change> [--base <ref>] [--json]` prints the change tier a change would take: tier 1, 2 or 3, read from four signals (`wide`, `long`, `devops`, `human`) and mapped to a lane and a review depth by a new published table in `interlock limits` (`changeTier` under `--json`). It writes nothing. A signal that cannot be established is named with its reason, and a tier that cannot be read is null, never 1. `interlock intake record --point dispatch|spec` appends one row to `.claude/learning/intake.jsonl`; the settle pass (`merge-confidence --metrics`) and the ship close write their own rows. A repository that commits `.claude/learning/` should add `.claude/learning/intake.jsonl` to its `.gitignore`, because an unignored row makes `interlock settle tree-check` answer `dirty`. The record is a shadow: no lane, review depth or autonomy level reads a tier, and a failed write is a warning that never stops a run. The dispatch and spec skills each carry one line that records their point, and print `INTAKE NOT RECORDED:` or `INTAKE: not recorded by this CLI` when it could not.
+
+- `interlock report` gains three figures, none read as a verdict. `laterReverts` counts landed runs a later revert undid, by subject on a file the run's commit added or by a `This reverts commit` body line, and is observed for every landed run whose window has closed. `intake` counts the intake record's rows by point and tier and gives the agreement between the spec point and the close, in runs. `tierOutcomes` groups runs by the tier their close row recorded, joined by run id, and reads no outcome row. The source `intake-record` is new, the schema id is unchanged, and no git call is added. `docs/11-the-indicators.md` and the report skill document the reading.
+
 ## [1.26.0] - 2026-12-15
 
 ### Fixed

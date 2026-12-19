@@ -4291,3 +4291,126 @@ test('merge-confidence --base reads a moved package.json against its old path, s
   assert.equal(entry.band, 'green', `${entry.reason}\n${entry.evidence.join('\n')}`)
   assert.match(said(entry), /app\/package\.json: renamed from svc\/package\.json/)
 })
+
+// --- one reading of size, shared by the signals and the change tier (change record-the-tier-and-lane-a-change-would-take, task 1.6) ---
+//
+// The count of the source class and the always-human prefix test move out of `diff.shape` and
+// `policy.humanPaths` into two exported helpers, so the change tier reads what the signals read.
+// The helpers are read through a namespace import, so a missing export fails its own test by name.
+//
+//   sourceCountOf(diff, policy) -> { lines, files, reason }
+//     the source class's changed lines and files; `{ lines: null, files: null, reason }` when the
+//     classes cannot be told apart (no per-file counts, no policy, or a Counts as Source problem).
+//   touchedHumanPaths(policy, changedPaths) -> [{ path, under }]
+//     each changed path that falls under a prefix the policy lists, with the canonical prefix.
+//
+// The guard tests pin that the two signals' results are what they are today.
+
+import * as sharedReading from '../../lib/merge-confidence.mjs'
+
+const helper = name => {
+  assert.equal(typeof sharedReading[name], 'function', `lib/merge-confidence.mjs exports ${name}`)
+  return sharedReading[name]
+}
+
+test('shared size reading — the source count helper returns the lines and files the diff-shape evidence states', () => {
+  const sourceCountOf = helper('sourceCountOf')
+  const files = [
+    row('lib/a.mjs', 3),
+    row('lib/b.mjs', 4),
+    row('test/spine/a.test.mjs', LINE_CAP + 1),
+    row('docs/note.md', 7)
+  ]
+  const input = sizedInput(files)
+  const counted = sourceCountOf(input.diff, input.reviewPolicy)
+  assert.equal(counted.lines, 7)
+  assert.equal(counted.files, 2)
+  assert.equal(counted.reason, null)
+  // The same figures, as the signal's own evidence line states them.
+  const entry = signalOf(assessMergeConfidence(input), 'diff.shape')
+  assert.ok(lineOf(entry, 'source').includes(`${counted.lines} changed line(s) in ${counted.files} file(s)`), said(entry))
+})
+
+test('shared size reading — the source count helper follows the policy counts-as-source list', () => {
+  const sourceCountOf = helper('sourceCountOf')
+  const files = [row('scripts/build.sh', 5), row('lib/a.mjs', 2), row('docs/a.md', 9)]
+  const plain = sizedInput(files)
+  const listed = sizedInput(files, { sourcePaths: ['docs'] })
+  const a = sourceCountOf(plain.diff, plain.reviewPolicy)
+  const b = sourceCountOf(listed.diff, listed.reviewPolicy)
+  assert.ok(b.lines > a.lines, 'a listed prefix moves its files into the source class')
+  const entry = signalOf(assessMergeConfidence(listed), 'diff.shape')
+  assert.ok(lineOf(entry, 'source').includes(`${b.lines} changed line(s) in ${b.files} file(s)`), said(entry))
+})
+
+test('shared size reading — the source count helper gives a reason and no counts when the classes cannot be told apart', () => {
+  const sourceCountOf = helper('sourceCountOf')
+  const noRows = sizedInput([row('lib/a.mjs', 3)])
+  delete noRows.diff.files
+  const noRowsRead = sourceCountOf(noRows.diff, noRows.reviewPolicy)
+  assert.equal(noRowsRead.lines, null)
+  assert.equal(noRowsRead.files, null)
+  assert.match(noRowsRead.reason, /per-file counts/)
+
+  const noPolicy = sizedInput([row('lib/a.mjs', 3)], null)
+  const noPolicyRead = sourceCountOf(noPolicy.diff, noPolicy.reviewPolicy)
+  assert.equal(noPolicyRead.lines, null)
+  assert.ok(noPolicyRead.reason, 'a missing policy carries a reason')
+
+  const problem = sizedInput([row('lib/a.mjs', 3)], { sourceProblems: ['the section is malformed'] })
+  const problemRead = sourceCountOf(problem.diff, problem.reviewPolicy)
+  assert.equal(problemRead.lines, null)
+  assert.equal(problemRead.files, null)
+  assert.ok(problemRead.reason.includes('the section is malformed'), problemRead.reason)
+  // The signal over the same input keeps its fallback to the totals.
+  assert.ok(said(signalOf(assessMergeConfidence(problem), 'diff.shape')).includes(FELL_BACK))
+})
+
+test('shared size reading — the always-human helper returns the paths and prefixes the signal evidence states', () => {
+  const touchedHumanPaths = helper('touchedHumanPaths')
+  const input = fixture('policy-listed-path-touched')
+  const hits = touchedHumanPaths(input.reviewPolicy, input.changedPaths)
+  assert.deepEqual(hits, [{ path: 'lib/release/publish.mjs', under: 'lib/release' }])
+  const entry = signalOf(assessMergeConfidence(input), 'policy.humanPaths')
+  assert.ok(said(entry).includes(hits[0].path), said(entry))
+  assert.ok(said(entry).includes(`${hits[0].under}/`), said(entry))
+
+  const green = fixture('all-observable-green')
+  assert.deepEqual(touchedHumanPaths(green.reviewPolicy, green.changedPaths), [])
+  assert.deepEqual(touchedHumanPaths({ humanPaths: [] }, ['lib/a.mjs']), [])
+})
+
+test('shared size reading — guard: the diff.shape result over the green fixture and the sized fixtures is what it is today', () => {
+  const green = signalOf(assessMergeConfidence(fixture('all-observable-green')), 'diff.shape')
+  assert.equal(green.band, 'green')
+  assert.equal(
+    green.reason,
+    '120 changed line(s) and 2 changed file(s), at or under MERGE_BANDS.maxChangedLinesForMerge = 400 and MERGE_BANDS.maxChangedFilesForMerge = 20'
+  )
+  assert.deepEqual(green.evidence, [
+    '120 changed line(s) (added plus deleted), 2 changed file(s)',
+    'every changed line and file was counted: the diff carries no per-file counts'
+  ])
+  const over = sizeOf([row('lib/a.mjs', LINE_CAP + 1)])
+  assert.equal(over.band, 'amber')
+  assert.equal(over.kind, 'person')
+  assert.ok(over.reason.includes(`${LINE_CAP + 1} source line(s) exceed MERGE_BANDS.maxChangedLinesForMerge = ${LINE_CAP}`), over.reason)
+  assert.ok(lineOf(over, 'source').includes('counted toward the caps'))
+})
+
+test('shared size reading — guard: the policy.humanPaths result is what it is today', () => {
+  const green = signalOf(assessMergeConfidence(fixture('all-observable-green')), 'policy.humanPaths')
+  assert.equal(green.band, 'green')
+  assert.equal(green.reason, 'no changed path falls under the 1 always-human-review path(s) listed at origin/main')
+  assert.deepEqual(green.evidence, [
+    'always-human-review paths read from origin/main: lib/release',
+    '2 changed path(s), none under a listed path'
+  ])
+  const touched = signalOf(assessMergeConfidence(fixture('policy-listed-path-touched')), 'policy.humanPaths')
+  assert.equal(touched.band, 'amber')
+  assert.equal(touched.kind, 'person')
+  assert.equal(
+    touched.reason,
+    'lib/release/publish.mjs falls under lib/release/, listed under Always Human Review in origin/main REVIEW.md'
+  )
+})

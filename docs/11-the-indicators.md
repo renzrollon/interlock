@@ -15,7 +15,8 @@ interlock report --json --since 2026-08-01T00:00:00Z --change add-widget
 
 ## Why a reader had to exist before the corpora filled
 
-Interlock writes three corpora and, until this command, read none of them.
+Interlock wrote three corpora and, until this command, read none of them. The
+settle records and the intake record came later; the table lists all five.
 
 | corpus | writer | what it holds |
 |---|---|---|
@@ -23,10 +24,11 @@ Interlock writes three corpora and, until this command, read none of them.
 | `.claude/ship/runs/*.jsonl` | `interlock wave-state`, `verify`, `run-log append` | one trajectory per run: wave actions, command exits, agent spawns, and a closing receipt |
 | `.claude/metrics/settle-replies-*.json`, `settle-pass-*.json` | `interlock settle replies --metrics`, `interlock merge-confidence --metrics` | what each settle round did with its findings, and which head was assessed; read by [the settle figures](#settle--source-settle-metrics) |
 | `.claude/metrics/review-*.json` | `interlock review --metrics`, `interlock gate --metrics` and a ship run's review step | one review's four counts — raised, dismissed, dropped by quality, surviving — and what ran: its `stage`, `depth`, `reviewer` and `lenses` ([below](#what-a-review-record-says-ran)) |
+| `.claude/learning/intake.jsonl` | `interlock intake record`, `interlock merge-confidence --metrics` and a ship run's close | one line per recorded point: the tier a change would take, a shadow label nothing routes on ([below](#intake--source-intake-record)) |
 
 A halted run also leaves a **resume card** at
-`.claude/handoff/ship-<change>-<runId>.md`, and it is not a fourth corpus. It is
-one markdown file written for a person, pointing at the three above; it holds no
+`.claude/handoff/ship-<change>-<runId>.md`, and it is not a corpus. It is
+one markdown file written for a person, pointing at the run's records; it holds no
 counts of its own, `interlock report` never opens it, and no indicator on this
 page has it as a source. It is documented where the halts are, in
 [04 — When it stops](04-when-it-stops.md#reading-a-ship-halted-run).
@@ -118,7 +120,7 @@ per-run working state stays with the run:
 | files | lives in | what it is |
 |---|---|---|
 | `.claude/ship/runs/` | state home | trajectories — fatal-class |
-| `.claude/learning/outcomes.jsonl`, `.claude/metrics/` | state home | outcome records and review metrics — outcome-class |
+| `.claude/learning/outcomes.jsonl`, `.claude/learning/intake.jsonl`, `.claude/metrics/` | state home | outcome records, intake rows and review metrics — outcome-class |
 | `.claude/handoff/`, `.claude/ship/interrupted/`, `.claude/autonomy.json` | state home | resume cards, interrupted-run notes, the autonomy ledger — outcome-class |
 | `.claude/ship/run.json`, the wave state, briefings, `.claude/ship/spill/`, the stage marker, the launch ledger, `.claude/ship/agent-usage/` | working root | per-run working state, read back by the same run in the same tree |
 | `.claude/testing/profile.json`, `.claude/graph/` | working root first, then the state home | inputs, read through and never copied |
@@ -144,7 +146,7 @@ rather than a corpus a run appends to, so it is read from the root.
 
 ## Whether to keep them
 
-The three corpora above are runtime state, and whether they belong in git depends
+The corpora above are runtime state, and whether they belong in git depends
 on what the repository *is*. There is one rule and it has two sides.
 
 **A repository that runs `/interlock:ship` against its own product should commit
@@ -174,10 +176,19 @@ would have been committing pollution and calling it an audit trail.
 
 ```gitignore
 # Repo that ships its own product with Interlock: keep the audit trail.
-# Ignore only the volume, not the record.
+# Ignore only the volume, not the record, and the shadow intake rows.
 .claude/ship/spill/
 .claude/handoff/
+.claude/learning/intake.jsonl
 ```
+
+`.claude/learning/intake.jsonl` is ignored on both sides, on this one by its own
+line. It is a shadow label, not an audit trail, and dispatch, spec, settle and
+the ship close each append to it. When it is not ignored, a row dirties the main
+checkout, and `interlock settle tree-check` answers `dirty`, so the next
+`/interlock:settle --review` in that checkout does not start its loop.
+**Nothing adds the line for you:** a repository that took the older two-line
+block, or that has no such block, adds it by hand.
 
 `.claude/handoff/` is on **both** sides, which is the one line that does not
 follow the volume-versus-record split above. It holds explore briefs and halt
@@ -205,10 +216,11 @@ there rather than riding along with the change they describe.
 
 **`outcomes.jsonl` is a single append-only file, and therefore a merge-conflict
 site.** Two branches that each ship a change both append to the same file at the
-same end, and git will ask a human to resolve it. The other two corpora are
-conflict-free by construction — a trajectory is one file per run and a metrics
-record is one file per review, so parallel work writes to different paths and
-never collides. If the conflicts become tiresome, the honest fix is a merge
+same end, and git will ask a human to resolve it. `intake.jsonl` has the
+same shape and is written more often, which is one more reason to ignore it. The
+other corpora are conflict-free by construction — a trajectory is one file per
+run and a metrics record is one file per review, so parallel work writes to
+different paths and never collides. If the conflicts become tiresome, the honest fix is a merge
 driver or a union merge attribute on that one path, not gitignoring the corpus
 and losing the record.
 
@@ -567,6 +579,50 @@ whose commit added no file is not observed. When no commit subject in the read
 carries a conventional type, the whole figure is absent: a fix cannot be told from
 any other commit, and the reason says so. The figure does not attribute a fix to
 a line, and says nothing about a defect that was fixed under another subject.
+
+### later revert — source: git-history
+
+How many landed runs were reverted. A commit is a revert by subject when it
+matches `revert:` or `revert(<scope>):`, or begins `Revert "`. A run is reverted
+when a commit inside the window, with fewer than two parents, is a revert by
+subject on a file the run's commit added, or names the run in a body line that
+reads `This reverts commit <id>`, where the id and the run's commit or landing
+commit share a prefix of seven characters or more. The window is the `later-fix`
+window of `interlock limits`. Unlike later fix, a run that added no file is still
+observed, and a repository that writes no typed subjects can still count a body
+line that names a run, so the figure is observed for every landed run whose
+window has closed. No git call is added: it reads the history the landing figures
+already read. The figure says nothing about whether the revert was right.
+
+### intake — source: intake record
+
+The intake record is the fifth corpus the report may read: one line a point in
+`.claude/learning/intake.jsonl`, written by `interlock intake record` at the
+dispatch and spec points and by the settle pass and the ship close. Each row
+holds the tier the change would have taken, a label from `interlock limits`'s
+change tier table, with the signals and counts it was read from, or no tier and
+the reason it was not established. It is a shadow: nothing routes on it, and a
+tier names a lane the run did not take. The report prints the rows by point, at
+each tier and with none, the routes dispatch recorded, and an agreement.
+
+The agreement is counted in runs: of the runs that have a close row and the
+newest spec row of their change at or before the run's start, each with a tier,
+the share whose two tiers are equal. A run missing either row, or either tier, is
+not observed. Two runs of one change are two units. The filters `--since` and
+`--change` apply to the rows first, and a row they leave out is counted in
+`filteredOut` and nowhere else.
+
+### landing by tier at close — source: git-history and the intake record
+
+Five groups in a fixed order: tier 1, tier 2, tier 3, a close row with no tier,
+and no close row. Each holds its runs, how many landed, and its later fix and
+later revert rates, each over that group's own denominator. A close row is joined
+by run id (the `tier at close` is read from the intake record, never from an
+outcome row, because the outcome row is not edited); two rows for one run use the
+newest and count a repeat, and a row whose run was not scanned is counted as
+unmatched. A group is a count of runs, never a ranking. It licenses nothing about
+which tier is safer, and no duration is set for the shadow: read each denominator
+before its rate.
 
 ## Why it gates nothing
 

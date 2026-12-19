@@ -543,7 +543,7 @@ Read the JSON by key:
 
 When standard error names `unknown flag --metrics` or `unknown flag --pr`, an older `interlock` refused the line: run it once without `--metrics <change>` and `--pr <n>`, print `SETTLE RECORD UNAVAILABLE: <the first line of the refusal on standard error>`, and read the verdict from the rerun. A second refusal is handled below.
 
-When standard error carries `not recorded:` or `state home not resolved`, the pass was not recorded: print that line verbatim, and say it again in the report. When the line names `EPERM`, add the two ways out: settle from the main working tree, or allow writes to the named directory through `/sandbox`. The pass's comments, labels and verdict are unaffected.
+When standard error carries `not recorded:` or `state home not resolved`, a record was not written where it belongs: print each such line verbatim, and say it again in the report. The line's first words say which record. `settle pass not recorded:` means this pass is missing. `intake not recorded:` means only the shadow intake row is missing: the pass itself stands, so do not call it unrecorded. When the line names `EPERM`, add the two ways out: settle from the main working tree, or allow writes to the named directory through `/sandbox`. The pass's comments, labels and verdict are unaffected.
 
 **Exit 1 with a verdict on standard output is the verdict `BLOCK`, not a failed command.** Carry on: a blocking verdict is published like any other. Exit 1 with nothing on standard output is a failed command (an input it could not read): that stops the assessment, as above.
 

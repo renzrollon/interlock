@@ -115,6 +115,7 @@ import {
   MERGE_BANDS,
   SPAWN_ROUTING,
   REVIEW_DEPTH,
+  CHANGE_TIER,
   CALLER_DEPTH,
   SESSION_ADVICE,
   SESSION_ADVICE_BASIS,
@@ -202,6 +203,7 @@ import { runLogCriteria } from '../lib/run-criteria-cli.mjs'
 import { openspecCommand } from '../lib/openspec-cli.mjs'
 import { SETTLE_HELP, settleCommand } from '../lib/settle-cli.mjs'
 import { recordSettlePass, settlePassFlags } from '../lib/settle-record.mjs'
+import { intakeCommand } from '../lib/intake-cli.mjs'
 import { domainContextCommand, reviewCommand } from '../lib/review-cli.mjs'
 import { firstUnknownFlag, helpFor } from '../lib/cli-flags.mjs'
 import { INDEX, helpCommand, unknownCommand } from '../lib/help-cli.mjs'
@@ -458,6 +460,9 @@ Usage:
                                            Absent → empty
   interlock risk [change]                   Classify blast radius for the continuity gate
   interlock ledger [change]                 Summarize the decision ledger
+  interlock intake <change> [--base <ref>]  Read the change tier and lane (shadow)
+  interlock intake record --point <p> [--route <skill>] [--change <name>]
+                                            Append one intake row
   interlock ready [change] --findings <f>    Decide whether continuity may skip the human
   interlock outcomes append --record <f>    Append one run outcome to the corpus
   interlock outcomes list                   Read the outcome corpus back
@@ -3633,7 +3638,7 @@ async function main() {
         )
       }
       if (flags.metrics !== undefined && !markdown) {
-        recordSettlePass(corpusHome(root, flags), { ...result, change: pass.change, name, pr: pass.pr, head: headSha, base: assessedBase }, warn)
+        recordSettlePass(corpusHome(root, flags), { ...result, change: pass.change, name, pr: pass.pr, head: headSha, base: assessedBase, input, root }, warn)
       }
       // HUMAN exits 0: a change that needs a reviewer is not a failed command.
       const failed = flags['require-merge'] === true ? result.verdict !== 'MERGE' : result.verdict === 'BLOCK'
@@ -3675,6 +3680,7 @@ async function main() {
           // of null-able strings, never entries of the iteration-count limits.
           routing: SPAWN_ROUTING,
           reviewDepth: REVIEW_DEPTH,
+          changeTier: CHANGE_TIER,
           callerDepth: CALLER_DEPTH,
           sessionAdvice: SESSION_ADVICE,
           sessionAdviceBasis: SESSION_ADVICE_BASIS
@@ -3958,6 +3964,12 @@ async function main() {
 
       const result = classifyRisk({ changedPaths, artifacts })
       emit(json, { change, ...result }, formatRisk(result))
+      break
+    }
+
+    case 'intake': {
+      const git = { diffShape, nameStatus, listFiles, readAtRef, gitText }
+      intakeCommand({ ...cliIo, warn, baseRefOf, headShaOf, git, home: () => corpusHome(root, flags) }, root, positional, flags, json)
       break
     }
 

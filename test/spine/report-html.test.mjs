@@ -14,7 +14,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -560,4 +560,95 @@ test('landing rows — the first outcome-eval row is numbered 15', () => {
     }
   })
   assert.ok(rowText(doc, '15').includes('Outcome evals'))
+})
+
+// --- record-the-tier-and-lane-a-change-would-take: the three intake figures ------------------
+//
+// One row each for the later-revert figure, the intake agreement and the grouped outcomes by tier,
+// with the values the JSON holds, and no existing row renumbered. The rows are found by title,
+// because the numbers are the next free ones and the eval rows' count varies with the corpus.
+
+const INTAKE_ROWS = [
+  { title: 'Later revert', key: 'laterReverts', rate: r => r.indicators.laterReverts.rate },
+  { title: 'Intake tier agreement', key: 'intake', rate: r => r.indicators.intake.agreement },
+  { title: 'Landing by change tier', key: 'tierOutcomes', rate: null }
+]
+
+/** A root with the populated corpus and an intake record holding a spec row and a close row for run-a. */
+function intakeRoot() {
+  const dir = populatedRoot()
+  // The run's start carries a time, so a spec row before it can be the one it is joined to.
+  const log = join(dir, '.claude', 'ship', 'runs', 'run-a.jsonl')
+  const lines = readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
+  lines[0].ts = '2026-01-02T00:00:00.000Z'
+  writeFileSync(log, lines.map(e => JSON.stringify(e)).join('\n') + '\n')
+  const signals = { wide: false, long: false, devops: false, human: false }
+  const inputs = { basis: 'planned' }
+  const base = { schema: 'interlock.intake/1', change: 'add-widget', route: null, runId: null, commit: null, head: null, depthRan: null, tier: 1, lane: 'lean', depth: 'lean', signals, inputs, notEstablished: [] }
+  const rows = [
+    { ...base, ts: '2026-01-01T00:00:00.000Z', point: 'spec' },
+    { ...base, ts: '2026-01-03T00:00:00.000Z', point: 'close', runId: 'run-a', commit: 'a'.repeat(40), depthRan: 'strict' }
+  ]
+  writeFileSync(join(dir, '.claude', 'learning', 'intake.jsonl'), rows.map(r => JSON.stringify(r)).join('\n') + '\n')
+  return dir
+}
+
+/** Every numbered row of a document as { no, text }. */
+function rowsOf(doc) {
+  return [...doc.matchAll(/<div class="ind-no">([^<]*)<\/div>/g)].map((m, index, all) => {
+    const end = index + 1 < all.length ? all[index + 1].index : undefined
+    return { no: m[1], text: textOf(doc.slice(m.index, end)) }
+  })
+}
+
+test('report intake html — the document holds one row for each of the three figures, with the values the JSON holds', () => {
+  withRoot(intakeRoot, dir => {
+    const report = buildReport(dir)
+    assert.equal(report.coverage.intake.rows, 2, 'the fixture is read')
+    const doc = renderReportHtml(report)
+    const rows = rowsOf(doc)
+    for (const { title, key, rate } of INTAKE_ROWS) {
+      assert.ok(report.indicators[key], `the report object carries ${key}`)
+      const matching = rows.filter(r => r.text.includes(title))
+      assert.equal(matching.length, 1, `exactly one row is titled ${title}`)
+      if (!rate) continue
+      const figure = rate(report)
+      if (typeof figure.value === 'number') {
+        assert.ok(matching[0].text.includes(`${(figure.value * 100).toFixed(1)}%`), matching[0].text)
+        assert.ok(matching[0].text.includes(`of ${figure.observedOf} observed`), matching[0].text)
+      } else {
+        assert.ok(matching[0].text.includes('UNOBSERVED'), matching[0].text)
+        assert.ok(figure.reason && matching[0].text.includes(figure.reason), 'the reason is the cell content')
+      }
+    }
+  })
+})
+
+test('report intake html — an empty corpus renders the three rows unobserved, never as a numeral', () => {
+  withRoot(emptyRoot, dir => {
+    const rows = rowsOf(renderReportHtml(buildReport(dir)))
+    for (const { title } of INTAKE_ROWS) {
+      const found = rows.find(r => r.text.includes(title))
+      assert.ok(found, `a row is titled ${title}`)
+      assert.ok(found.text.includes('UNOBSERVED'), found.text)
+    }
+  })
+})
+
+test('report intake html — no existing row is renumbered or renamed, and every row number is unique', () => {
+  withRoot(intakeRoot, dir => {
+    const full = buildReport(dir)
+    const stripped = { ...full, indicators: { ...full.indicators } }
+    for (const { key } of INTAKE_ROWS) delete stripped.indicators[key]
+    const before = rowsOf(renderReportHtml(stripped))
+    const after = rowsOf(renderReportHtml(full))
+    assert.ok(before.length >= 9, 'the baseline has its rows')
+    assert.equal(after.length, before.length + INTAKE_ROWS.length, 'exactly three rows are added')
+    for (const old of before) {
+      const same = after.find(r => r.no === old.no)
+      assert.ok(same, `row ${old.no} is still numbered ${old.no}`)
+      assert.equal(same.text, old.text, `row ${old.no} reads as it did`)
+    }
+    assert.equal(new Set(after.map(r => r.no)).size, after.length, 'no number is used twice')
+  })
 })

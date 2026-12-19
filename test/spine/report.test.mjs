@@ -3213,7 +3213,9 @@ test('lean first pass — the new keys follow spend in order and shipOutcomeEval
     const keys = Object.keys(buildReport(dir).indicators)
     const from = keys.indexOf('spend')
     assert.ok(from !== -1)
-    assert.deepEqual(keys.slice(from), ['spend', 'leanFirstPass', 'landing', 'laterFixes', 'shipOutcomeEval'])
+    // Moved by change record-the-tier-and-lane-a-change-would-take (task 1.9, red until 3.2): the three
+    // new figures sit after `laterFixes` and before `shipOutcomeEval`, which stays last.
+    assert.deepEqual(keys.slice(from), ['spend', 'leanFirstPass', 'landing', 'laterFixes', 'laterReverts', 'intake', 'tierOutcomes', 'shipOutcomeEval'])
     assert.equal(keys[keys.length - 1], 'shipOutcomeEval')
     assert.equal(REPORT_SCHEMA, 'interlock.report/1')
   } finally {
@@ -3567,6 +3569,466 @@ test('landing figures — an absent figure and a null count read unobserved on e
     const doc = renderReportHtml(report)
     const unobserved = readings(doc).filter(([headline, basis]) => headline === 'UNOBSERVED' && /git/.test(basis))
     assert.ok(unobserved.length >= 2, 'the landing and later-fix rows both read UNOBSERVED, naming git')
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+// --- the intake record, the later revert and the grouped figure (change record-the-tier-and-lane-a-change-would-take, task 1.9) ---
+//
+// Task 3.2 turns these green. The shapes the tests read:
+//   coverage.intake            { exists, rows, unreadable, otherSchema, filteredOut, repeats, unmatched }; `rows` is the kept
+//                              rows, as `coverage.outcomes.records` is
+//   indicators.laterReverts    { windowDays, rate, runsReverted, revertCommits, windowOpen, note }; rate.source 'git-history'
+//   indicators.intake          { rows, points: { <point>: { rows, tier1, tier2, tier3, noTier } }, points.dispatch.routes,
+//                              agreement, reason }; agreement.source 'intake-record'; with no row, rows 0 and a reason
+//   indicators.tierOutcomes    { groups: [{ group, runs, landed, laterFix, reverts }] }, five groups in the order
+//                              'tier-1', 'tier-2', 'tier-3', 'no-tier', 'no-row'; laterFix and reverts are indicators
+//                              over the group's own landed runs, source 'git-history'
+// The rows are read from `<state home>/.claude/learning/intake.jsonl`, joined to runs by run id (close) or change name (spec).
+
+const BLANK_SIGNALS = { wide: null, long: null, devops: null, human: null }
+const BLANK_INPUTS = { basis: null, capabilities: null, tasks: null, sourceLines: null, sourceFiles: null, devopsPaths: null, humanPaths: null, riskClass: null }
+
+const intakeRow = (over = {}) => ({
+  schema: 'interlock.intake/1',
+  ts: '2026-08-20T00:00:00.000Z',
+  point: 'spec',
+  change: null,
+  route: null,
+  runId: null,
+  commit: null,
+  head: null,
+  depthRan: null,
+  tier: null,
+  lane: null,
+  depth: null,
+  signals: BLANK_SIGNALS,
+  inputs: BLANK_INPUTS,
+  notEstablished: [],
+  ...over
+})
+
+function intake(dir, rows) {
+  const learning = join(dir, '.claude', 'learning')
+  mkdirSync(learning, { recursive: true })
+  writeFileSync(join(learning, 'intake.jsonl'), rows.map(r => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n') + '\n')
+}
+
+/** A run with a start and a receipt and no commit, for the figures that join on a run id and a change. */
+const plainRun = (dir, runId, change, start) =>
+  trajectory(dir, runId, [{ ...LEAN_START, ts: start }, { ...LEAN_RECEIPT, ts: start.replace('T00', 'T01') }], { change })
+
+const closeRow = (runId, change, tier, over = {}) => intakeRow({ point: 'close', runId, change, tier, ts: '2026-08-30T00:00:00.000Z', ...over })
+const specRow = (change, tier, ts, over = {}) => intakeRow({ point: 'spec', change, tier, ts, ...over })
+
+const group = (report, name) => report.indicators.tierOutcomes.groups.find(g => g.group === name)
+
+test('report intake — coverage.intake reports rows read, unreadable, otherSchema, filteredOut, repeats and unmatched, and exists false with no file', () => {
+  const dir = root()
+  try {
+    const none = buildReport(dir).coverage.intake
+    assert.equal(none.exists, false)
+    assert.equal(none.rows, 0)
+
+    intake(dir, [
+      specRow('a', 1, '2026-08-20T00:00:00.000Z'),
+      specRow('b', 2, '2026-08-20T00:00:00.000Z'),
+      intakeRow({ schema: 'interlock.intake/2', point: 'spec' }),
+      '{"schema":"interlock.intake/1","ts":"2026-08-2',
+      closeRow('ghost', 'a', 1)
+    ])
+    const c = buildReport(dir).coverage.intake
+    assert.equal(c.exists, true)
+    assert.equal(c.rows, 3)
+    assert.equal(c.unreadable, 1)
+    assert.equal(c.otherSchema, 1)
+    assert.equal(c.filteredOut, 0)
+    assert.equal(c.repeats, 0)
+    assert.equal(c.unmatched, 1, 'a close row whose run was not scanned')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('report intake — indicators.intake counts rows by point, by tier and with no tier, and dispatch rows by route', () => {
+  const dir = root()
+  try {
+    intake(dir, [
+      specRow('a', 1, '2026-08-20T00:00:00.000Z'),
+      specRow('b', 1, '2026-08-20T00:00:00.000Z'),
+      specRow('c', 1, '2026-08-20T00:00:00.000Z'),
+      specRow('d', 1, '2026-08-20T00:00:00.000Z'),
+      closeRow('r1', 'a', 2),
+      closeRow('r2', 'b', 2),
+      intakeRow({ point: 'dispatch', route: 'spec' }),
+      intakeRow({ point: 'dispatch', route: 'spec', change: 'a', tier: 3 }),
+      intakeRow({ point: 'dispatch', route: 'none' })
+    ])
+    const { intake: figure } = buildReport(dir).indicators
+    assert.equal(figure.rows, 9)
+    assert.deepEqual(figure.points.spec, { rows: 4, tier1: 4, tier2: 0, tier3: 0, noTier: 0 })
+    assert.deepEqual(figure.points.close, { rows: 2, tier1: 0, tier2: 2, tier3: 0, noTier: 0 })
+    const dispatch = figure.points.dispatch
+    assert.equal(dispatch.rows, 3)
+    assert.equal(dispatch.noTier, 2, 'a dispatch row with no change has no tier and is in no tier')
+    assert.equal(dispatch.tier3, 1)
+    assert.equal(dispatch.tier1 + dispatch.tier2, 0)
+    assert.deepEqual(dispatch.routes, { spec: 2, none: 1 })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('report intake — with no record the intake figure is absent with a reason, and the report still reads', () => {
+  const dir = root()
+  try {
+    const report = buildReport(dir)
+    assert.equal(report.indicators.intake.rows, 0)
+    assert.equal(typeof report.indicators.intake.reason, 'string')
+    assert.equal(report.indicators.intake.agreement.value, null)
+    assert.equal(report.indicators.intake.agreement.source, 'intake-record')
+    for (const g of report.indicators.tierOutcomes.groups) if (g.group !== 'no-row') assert.equal(g.runs, 0, g.group)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('report intake — the agreement of three runs of three changes reads two of three', () => {
+  const dir = root()
+  try {
+    for (const [id, change] of [['r1', 'c1'], ['r2', 'c2'], ['r3', 'c3']]) plainRun(dir, id, change, '2026-08-21T00:00:00.000Z')
+    intake(dir, [
+      specRow('c1', 1, '2026-08-20T00:00:00.000Z'),
+      specRow('c2', 2, '2026-08-20T00:00:00.000Z'),
+      specRow('c3', 1, '2026-08-20T00:00:00.000Z'),
+      closeRow('r1', 'c1', 1),
+      closeRow('r2', 'c2', 2),
+      closeRow('r3', 'c3', 3)
+    ])
+    const a = buildReport(dir).indicators.intake.agreement
+    assert.equal(a.source, 'intake-record')
+    assert.equal(a.observedOf, 3)
+    assert.equal(a.notObserved, 0)
+    assert.equal(a.value, 0.6667)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('report intake — the agreement counts runs: one change with one spec row and two runs reading 1 and 2 gives one of two', () => {
+  const dir = root()
+  try {
+    plainRun(dir, 'x1', 'x', '2026-08-21T00:00:00.000Z')
+    plainRun(dir, 'x2', 'x', '2026-08-22T00:00:00.000Z')
+    intake(dir, [specRow('x', 1, '2026-08-20T00:00:00.000Z'), closeRow('x1', 'x', 1), closeRow('x2', 'x', 2)])
+    const a = buildReport(dir).indicators.intake.agreement
+    assert.equal(a.observedOf, 2)
+    assert.equal(a.value, 0.5)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('report intake — a spec row dated after the run start, and a run whose spec and close rows have no tier, each leave the run not observed', () => {
+  const dir = root()
+  try {
+    plainRun(dir, 'late', 'late-change', '2026-08-21T00:00:00.000Z')
+    plainRun(dir, 'blank', 'blank-change', '2026-08-21T00:00:00.000Z')
+    intake(dir, [
+      specRow('late-change', 1, '2026-08-22T00:00:00.000Z'),
+      closeRow('late', 'late-change', 1),
+      specRow('blank-change', null, '2026-08-20T00:00:00.000Z'),
+      closeRow('blank', 'blank-change', null)
+    ])
+    const a = buildReport(dir).indicators.intake.agreement
+    assert.equal(a.observedOf, 0)
+    assert.equal(a.notObserved, 2)
+    assert.equal(a.value, null, 'two absent tiers are not read as the same tier')
+    assert.equal(typeof a.reason, 'string')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('report intake — the newest spec row at or before the run start is the one compared', () => {
+  const dir = root()
+  try {
+    plainRun(dir, 'r1', 'c1', '2026-08-21T00:00:00.000Z')
+    intake(dir, [
+      specRow('c1', 2, '2026-08-19T00:00:00.000Z'),
+      specRow('c1', 1, '2026-08-20T00:00:00.000Z'),
+      specRow('c1', 3, '2026-08-25T00:00:00.000Z'),
+      closeRow('r1', 'c1', 1)
+    ])
+    const a = buildReport(dir).indicators.intake.agreement
+    assert.equal(a.observedOf, 1)
+    assert.equal(a.value, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('report intake — --since drops the rows before it, a spec row a kept run would have joined included, and counts them in filteredOut', () => {
+  const dir = root()
+  try {
+    plainRun(dir, 'r1', 'c1', '2026-08-21T00:00:00.000Z')
+    intake(dir, [specRow('c1', 1, '2026-08-19T00:00:00.000Z'), closeRow('r1', 'c1', 1), intakeRow({ point: 'dispatch', route: 'none', ts: '2026-08-18T00:00:00.000Z' })])
+    const report = buildReport(dir, { since: '2026-08-20T00:00:00.000Z' })
+    assert.equal(report.coverage.intake.filteredOut, 2)
+    assert.equal(report.coverage.intake.rows, 1)
+    assert.equal(report.indicators.intake.rows, 1)
+    assert.equal(report.indicators.intake.points.spec.rows, 0)
+    assert.equal(report.indicators.intake.agreement.observedOf, 0)
+    assert.equal(report.indicators.intake.agreement.notObserved, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('report intake — --change x keeps the rows of x and drops a dispatch row with no change, counting both in filteredOut', () => {
+  const dir = root()
+  try {
+    plainRun(dir, 'rx', 'x', '2026-08-21T00:00:00.000Z')
+    intake(dir, [
+      specRow('x', 1, '2026-08-20T00:00:00.000Z'),
+      specRow('y', 1, '2026-08-20T00:00:00.000Z'),
+      intakeRow({ point: 'dispatch', route: 'none' })
+    ])
+    const report = buildReport(dir, { change: 'x' })
+    assert.equal(report.indicators.intake.points.spec.rows, 1)
+    assert.equal(report.indicators.intake.points.dispatch.rows, 0)
+    assert.equal(report.coverage.intake.filteredOut, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// -- the grouped figure and the revert figure, over a scratch repository --
+
+/**
+ * Four branches merged as pull requests 7 to 10 and a tip on 2026-09-20: `a` has a later fix, `b` none, `c` a later
+ * `revert:` commit, and `d` merged two days before the tip, so its 14-day window is open.
+ */
+function tierRepo() {
+  const tmp = root()
+  const dir = join(tmp, 'repo')
+  mkdirSync(dir)
+  gitIn(dir, ['init', '-q', '-b', 'main'])
+  gitIn(dir, ['config', 'user.email', 'test@example.invalid'])
+  gitIn(dir, ['config', 'user.name', 'Test'])
+  writeFileSync(join(dir, 'README.md'), 'fixture\n')
+  gitIn(dir, ['add', 'README.md'])
+  gitAt(dir, ['commit', '-qm', 'chore: base'], '2026-08-20T12:00:00Z')
+  mkdirSync(join(dir, 'src'))
+  const commits = {}
+  const land = (name, pr, branchAt, mergeAt) => {
+    gitIn(dir, ['checkout', '-q', '-b', name])
+    writeFileSync(join(dir, 'src', `${name}.js`), `export const ${name} = 1\n`)
+    gitIn(dir, ['add', `src/${name}.js`])
+    gitAt(dir, ['commit', '-qm', `feat(${name}): add ${name}`], branchAt)
+    commits[name] = gitIn(dir, ['rev-parse', 'HEAD'])
+    gitIn(dir, ['checkout', '-q', 'main'])
+    gitAt(dir, ['merge', '--no-ff', '-q', '-m', `Merge pull request #${pr} from team/${name}`, name], mergeAt)
+  }
+  const touch = (name, subject, at) => {
+    writeFileSync(join(dir, 'src', `${name}.js`), `export const ${name} = 2\n`)
+    gitIn(dir, ['add', `src/${name}.js`])
+    gitAt(dir, ['commit', '-qm', subject], at)
+  }
+  land('a', 7, '2026-08-22T12:00:00Z', '2026-08-23T12:00:00Z')
+  land('b', 8, '2026-08-23T13:00:00Z', '2026-08-24T12:00:00Z')
+  touch('a', 'fix(a): stop the crash', '2026-08-25T12:00:00Z')
+  land('c', 9, '2026-08-25T13:00:00Z', '2026-08-26T12:00:00Z')
+  touch('c', 'revert: drop c', '2026-08-27T12:00:00Z')
+  land('d', 10, '2026-09-17T12:00:00Z', '2026-09-18T12:00:00Z')
+  gitAt(dir, ['commit', '-q', '--allow-empty', '-m', 'chore: tip'], '2026-09-20T12:00:00Z')
+  const real = realpathSync(dir)
+  return { tmp, dir: real, commits, given: { home: real, surface: 'main', reason: null, resolvedFrom: 'git' } }
+}
+
+const START = '2026-08-21T00:00:00.000Z'
+function landedRun(fx, runId, name, change = name, start = START) {
+  trajectory(fx.dir, runId, [{ ...LEAN_START, ts: start }, { ...LEAN_RECEIPT, commit: fx.commits[name], ts: '2026-08-24T00:00:00.000Z' }], { change })
+}
+const reportOf = (fx, opts = {}) => buildReport(fx.dir, { stateHome: fx.given, exec: recordingExec([]), ...opts })
+
+test('report intake — indicators.laterReverts reads the revert figure, with the git history as its source, and the later fix still counts the revert', () => {
+  const fx = tierRepo()
+  try {
+    landedRun(fx, 'run-a', 'a')
+    landedRun(fx, 'run-b', 'b')
+    landedRun(fx, 'run-c', 'c')
+    landedRun(fx, 'run-d', 'd', 'd', '2026-09-17T00:00:00.000Z')
+    const { laterReverts, laterFixes } = reportOf(fx).indicators
+    assert.equal(laterReverts.rate.source, 'git-history')
+    assert.equal(laterReverts.rate.observedOf, 3)
+    assert.equal(laterReverts.rate.notObserved, 1, 'the run whose window is open')
+    assert.equal(laterReverts.rate.value, 0.3333)
+    assert.equal(laterReverts.runsReverted, 1)
+    assert.equal(laterReverts.revertCommits, 1)
+    assert.equal(laterReverts.windowOpen, 1)
+    assert.equal(laterReverts.windowDays, REPORT_CAPS.laterFixWindowDays)
+    assert.equal(laterFixes.runsWithALaterFix, 2, 'a fix and a revert are both later fixes')
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('report intake — tierOutcomes has five groups in a fixed order whose runs sum to the runs the landing figure places', () => {
+  const fx = tierRepo()
+  try {
+    landedRun(fx, 'run-a', 'a')
+    landedRun(fx, 'run-b', 'b')
+    landedRun(fx, 'run-c', 'c')
+    landedRun(fx, 'run-d', 'd', 'd', '2026-09-17T00:00:00.000Z')
+    landedRun(fx, 'run-e', 'a', 'e')
+    intake(fx.dir, [closeRow('run-a', 'a', 1), closeRow('run-b', 'b', 1), closeRow('run-c', 'c', 2), closeRow('run-d', 'd', 3), closeRow('run-e', 'e', null)])
+    const report = reportOf(fx)
+    const groups = report.indicators.tierOutcomes.groups
+    assert.deepEqual(groups.map(g => g.group), ['tier-1', 'tier-2', 'tier-3', 'no-tier', 'no-row'])
+    assert.equal(groups.reduce((n, g) => n + g.runs, 0), report.indicators.landing.perRun.length)
+    assert.equal(report.indicators.landing.perRun.length, 5)
+
+    const t1 = group(report, 'tier-1')
+    assert.equal(t1.runs, 2)
+    assert.equal(t1.landed, 2)
+    assert.equal(t1.laterFix.observedOf, 2)
+    assert.equal(t1.laterFix.value, 0.5)
+    assert.equal(t1.laterFix.source, 'git-history')
+    assert.equal(t1.reverts.value, 0)
+    assert.equal(t1.reverts.observedOf, 2)
+
+    const t2 = group(report, 'tier-2')
+    assert.equal(t2.runs, 1)
+    assert.equal(t2.laterFix.value, 1)
+    assert.equal(t2.reverts.value, 1)
+
+    const t3 = group(report, 'tier-3')
+    assert.equal(t3.runs, 1)
+    assert.equal(t3.landed, 1)
+    assert.equal(t3.laterFix.value, null, 'a group with no closed window has a null rate')
+    assert.equal(typeof t3.laterFix.reason, 'string')
+    assert.equal(t3.reverts.value, null)
+    assert.equal(typeof t3.reverts.reason, 'string')
+    assert.equal(t3.laterFix.notObserved, 1)
+
+    assert.equal(group(report, 'no-tier').runs, 1, 'a close row with no tier is its own group')
+    assert.equal(group(report, 'no-row').runs, 0)
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('report intake — a run with no close row is in the last group and in no tier denominator', () => {
+  const fx = tierRepo()
+  try {
+    landedRun(fx, 'run-a', 'a')
+    landedRun(fx, 'run-b', 'b')
+    intake(fx.dir, [closeRow('run-a', 'a', 1)])
+    const report = reportOf(fx)
+    assert.equal(group(report, 'no-row').runs, 1)
+    assert.equal(group(report, 'tier-1').runs, 1)
+    assert.equal(group(report, 'tier-1').laterFix.observedOf, 1)
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('report intake — with no intake record every run is in the no-row group and no tier is derived', () => {
+  const fx = tierRepo()
+  try {
+    landedRun(fx, 'run-a', 'a')
+    landedRun(fx, 'run-b', 'b')
+    const report = reportOf(fx)
+    assert.equal(group(report, 'no-row').runs, 2)
+    for (const name of ['tier-1', 'tier-2', 'tier-3', 'no-tier']) assert.equal(group(report, name).runs, 0, name)
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('report intake — two close rows for one run use the newest and count one repeat, and a row for an unscanned run counts as unmatched', () => {
+  const fx = tierRepo()
+  try {
+    landedRun(fx, 'run-a', 'a')
+    intake(fx.dir, [
+      closeRow('run-a', 'a', 1, { ts: '2026-08-30T00:00:00.000Z' }),
+      closeRow('run-a', 'a', 2, { ts: '2026-08-31T00:00:00.000Z' }),
+      closeRow('ghost', 'a', 3)
+    ])
+    const report = reportOf(fx)
+    assert.equal(report.coverage.intake.repeats, 1)
+    assert.equal(report.coverage.intake.unmatched, 1)
+    assert.equal(group(report, 'tier-2').runs, 1)
+    assert.equal(group(report, 'tier-1').runs, 0)
+    assert.equal(group(report, 'tier-3').runs, 0, 'the unmatched row changes no group')
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('report intake — the git calls made are the ones made before, and shipOutcomeEval is still the last key under the same schema id', () => {
+  const fx = tierRepo()
+  try {
+    landedRun(fx, 'run-a', 'a')
+    intake(fx.dir, [closeRow('run-a', 'a', 1), specRow('a', 1, '2026-08-20T00:00:00.000Z')])
+    const calls = []
+    const report = buildReport(fx.dir, { stateHome: fx.given, exec: recordingExec(calls) })
+    assert.deepEqual(calls.map(verbOf), ['worktree', 'for-each-ref', 'log'])
+    const keys = Object.keys(report.indicators)
+    assert.equal(keys.at(-1), 'shipOutcomeEval')
+    for (const key of ['laterReverts', 'intake', 'tierOutcomes']) assert.ok(keys.indexOf(key) < keys.indexOf('shipOutcomeEval'), key)
+    assert.equal(report.schema, 'interlock.report/1')
+    assert.equal(SOURCES.INTAKE, 'intake-record')
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('report intake — a history that cannot be read leaves the revert figure and the grouped rates absent with a reason, and the report exits normally', () => {
+  const fx = tierRepo()
+  try {
+    landedRun(fx, 'run-a', 'a')
+    intake(fx.dir, [closeRow('run-a', 'a', 1)])
+    const report = buildReport(fx.dir, { stateHome: fx.given, exec: missingGit })
+    assert.equal(report.indicators.laterReverts.rate.value, null)
+    assert.equal(typeof report.indicators.laterReverts.rate.reason, 'string')
+    assert.equal(group(report, 'tier-1').runs, 1)
+    assert.equal(group(report, 'tier-1').reverts.value, null)
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('report intake — the text report holds the tokens later revert, intake and by tier at close, and no sentence that tells the reader what to do with a tier', () => {
+  const fx = tierRepo()
+  try {
+    landedRun(fx, 'run-a', 'a')
+    landedRun(fx, 'run-c', 'c')
+    intake(fx.dir, [closeRow('run-a', 'a', 3), closeRow('run-c', 'c', 2)])
+    const text = formatReport(reportOf(fx))
+    assert.match(text, /later revert/)
+    assert.match(text, /intake/)
+    assert.match(text, /by tier at close/)
+    assert.doesNotMatch(text, /\b(should|recommend|safe|risky)\b[^\n]*tier/i)
+  } finally {
+    rmSync(fx.tmp, { recursive: true, force: true })
+  }
+})
+
+test('report intake — the three figures read the same on the JSON and the text surfaces', () => {
+  const fx = tierRepo()
+  try {
+    landedRun(fx, 'run-a', 'a')
+    landedRun(fx, 'run-c', 'c')
+    intake(fx.dir, [closeRow('run-a', 'a', 1), closeRow('run-c', 'c', 2)])
+    const report = reportOf(fx)
+    const json = JSON.parse(JSON.stringify(report))
+    assert.deepEqual(json.indicators.laterReverts, report.indicators.laterReverts)
+    assert.deepEqual(json.indicators.intake, report.indicators.intake)
+    assert.deepEqual(json.indicators.tierOutcomes, report.indicators.tierOutcomes)
+    assert.equal(json.indicators.laterReverts.rate.value, 0.5)
   } finally {
     rmSync(fx.tmp, { recursive: true, force: true })
   }
