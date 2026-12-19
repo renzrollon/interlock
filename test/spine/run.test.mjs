@@ -14072,6 +14072,30 @@ test('run evidence write — a lean run whose final verification passes has its 
   }
 })
 
+test('run evidence write — a file untracked before the run is in no record, the close says one was left out, and the run’s own new file is recorded', () => {
+  const { root, change } = shippedRepo()
+  try {
+    file(root, '.env', 'KEY=secret\n')
+    file(root, 'private/plan.txt', 'mine\n')
+    const batch = toFirstBatch(root, change, [])
+    assert.deepEqual(manifestOf(root).untracked, { paths: ['.env', 'private/plan.txt'], reason: null })
+    writeFileSync(join(root, 'README.md'), 'hello\nand the thing\n')
+    file(root, 'docs/guide.md', '# Guide\n')
+    const verified = run(root, [...batch.then.argv], {
+      results: batch.spawns.map((_, i) => laneOk(batch.lanes[i].map(t => t.id)))
+    }).step
+    const commit = run(root, [...verified.then.argv]).step
+    assert.equal(commit.action, 'commit')
+    const record = evidenceRecordOf(root, change, `${manifestOf(root).runId}.json`)
+    assert.deepEqual(record.paths.map(p => p.path).filter(p => !p.startsWith('openspec/')), ['README.md', 'docs/guide.md'])
+    const closed = run(root, [...commit.then.argv], { results: [{ ok: true, sha: 'abc1234' }] }).step
+    assert.match(closed.summary, /run evidence leaves out 1 file\(s\) untracked before the run and 1 new file\(s\) with a secret's name/)
+    assert.ok(!closed.summary.includes('private/plan.txt'))
+  } finally {
+    cleanup(root)
+  }
+})
+
 test('run evidence write — a lean run whose final verification was skipped writes a record of nulls', () => {
   const { root, change } = shippedRepo()
   try {

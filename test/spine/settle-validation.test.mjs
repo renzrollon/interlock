@@ -1149,6 +1149,22 @@ test('evidence line — a result for another head says another commit and shows 
   assert.ok(!line.includes(RUN_ID), 'no run of that result is named')
 })
 
+test('evidence line — an abbreviated --head and the full id the check records are one commit, either way round', async () => {
+  for (const [head, checked] of [[H.slice(0, 7), H], [H, H.slice(0, 7)], [H.slice(0, 7).toUpperCase(), H]]) {
+    const { line } = await evidenceLine(evidence({ head: checked }), { head })
+    assert.match(line, /\b4 of 4 paths verified\b/, `${head} and ${checked}`)
+  }
+  const { line: other } = await evidenceLine(evidence({ head: OTHER }), { head: H.slice(0, 7) })
+  assert.match(other, /another commit/)
+})
+
+test('evidence line — the line that counts verified paths says what verified means, and the others do not', async () => {
+  const { line } = await evidenceLine(evidence())
+  assert.match(line, /verified: the content matches a record, not that a suite passed/)
+  const { line: none } = await evidenceLine(evidence({ runs: [], counts: { verified: 0, changedSince: 0, unrecorded: 2 } }))
+  assert.doesNotMatch(none, /matches a record/)
+})
+
 test('evidence line — no result given reads not checked', async () => {
   const { line } = await evidenceLine(undefined)
   assert.equal(line, 'Run evidence: not checked')

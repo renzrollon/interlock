@@ -77,11 +77,23 @@ Revisit owner decision 3 asks whether evidence travels as a file committed on th
 
 `lib/run-evidence.mjs` exports `writeRunEvidence({ root, manifest, state, workDir, deps })` and returns `{ written, path, reason }`. It never throws.
 
+0. The manifest's `change` and `runId` must each be one plain name (`isChangeName`, `isSafeId`). Both name a path, and the manifest is a file anyone can edit (D36).
 1. The final verdict: `verify-final.json` in the work directory, read only when its `runId` is this run's. Otherwise the reason is that this run's final verdict could not be read back. A skipped verification left a verdict of nulls, and is recorded as one.
 2. The changed paths: `git status --porcelain -z --untracked-files=all`, both sides of a rename, as `observedChangedPaths` reads them (`cli/interlock:2020-2051`), plus `git diff --name-only -z <base>` for a run that started on a dirty tree. A failure is a reason, never an empty list.
-3. Run evidence records are dropped from the list. More than the bound is a reason.
+3. Run evidence records, and the files that are not the run's, are dropped from the list. More than the bound is a reason.
 4. Blob ids: one `git hash-object --stdin-paths` call for the files that exist, one `--stdin` call per symbolic link, null for the rest.
 5. The file is written through a temporary file and a rename.
+
+**What is not the run's (D35).** The record is committed and the files beside it may not be, so listing a person's untracked file would publish its name and a digest of its content. `untrackedAtStart(root, manifest, prior)` is called by `run start`, and its answer is kept on the manifest as `untracked: { paths, reason }`. When the record is written, these are left out:
+
+- a path untracked at the start, unless a task reported it changed it, or it is the compound-notes table;
+- a path the start commit does not hold whose name is a secret's by custom (`.env`, `.env.*` save the templates, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa` and its like; the whole list is `isSecretName`), whoever reported it;
+- `.claude/ship/`, in a repository that does not ignore it.
+
+Two cases keep the rule from dropping the run's own work. The change's own directory is never in the list, because its artifacts are often still uncommitted when a ship starts. And a run that follows one of the same change that made no commit keeps the earlier list, because what a halted run created is untracked when the next one starts. A `--no-commit` run keeps its list only while its start commit is the head: once the person commits its work, what is untracked is theirs.
+
+- The close summary says how many files were left out, and names none. The record does not hold the count.
+- A list that could not be made, or that is over `LIMITS.maxEvidencePaths`, is a reason to write no record. So is a manifest with no list, which a run started by an older release has. Guessing there would publish what the rule is for.
 
 **The call is in `commitStep` (D5)**, before either of the steps it returns. That is one call for both tails. In a lean run it happens inside the final judge, and with a handoff it happens inside `run commit`, when every file the handoff agent wrote is on disk. A halt returns before `commitStep`, so a halted run writes none. An `--apply-only` run, or one with no remaining work, verifies nothing, never reaches it and writes none either (`lib/run.mjs:1429-1433, 3121-3125`).
 
@@ -113,6 +125,7 @@ It hands them to the pure `placePaths(records, diffPaths, headBlobs)`, also an e
 - This is the diff's own binding and needs no change name, which a CI job does not have.
 - It is on purpose not the rule of `.claude/ship/merge-confidence.json`, which refuses a file that names another change (`lib/merge-evidence.mjs:707-711`). That file feeds gating signals about one change. This one answers for a whole diff, and a branch may carry several changes. So every record the diff brings counts, whatever its change, and each is printed with the change it names.
 - An archive move brings no new file name, so a moved record covers nothing.
+- A record larger than `LIMITS.maxEvidenceRecordBytes` is unreadable, by the size `git ls-tree -l` gives, and is never loaded (D37). Records come from the branch under review. Measured on 2026-12-19: one of 260 MiB passed the read buffer and turned the whole check into `checked: false`, the honest records with it.
 
 **Which record decides (D26).** The newest by `writtenAt` that lists the path. Equal times are ordered by run id, the greater first, so the answer never depends on the order git lists files. A missing or unparseable time makes the record unreadable: guessing its place would let it decide.
 
@@ -170,7 +183,7 @@ It is not in `REQUIRED_CHECKS` and no existing job is renamed.
 
 1. **The start (D14).** The merge base of `--base` and `HEAD`.
 2. **The files.** The paths of `git diff --name-status --no-renames <merge base> HEAD` with status added or changed that the red proof's test-file rule accepts. None: state `no test file`.
-3. **The commands (D28).** `planRedProof`, given those paths and the profile, with the temporary directory as its root. It gives one command per file up to `LIMITS.maxRedProofFiles`, and the files left out with their causes. When it skips, the state is `no command` with its reason.
+3. **The commands (D28).** `planRedProof`, given those paths and the profile, with the temporary directory as its root, because it spells a name that begins with `-` by its absolute path and under the repository's root that is the live file (D38). It is asked once before the tree exists too, only for whether there is a command. It gives one command per file up to `LIMITS.maxRedProofFiles`, and the files left out with their causes. When it skips, the state is `no command` with its reason.
    - The verb reads the profile where `interlock verify coverage` does: `.claude/testing/profile.json` in the working tree, else in the state home. It does not use that command's reader, which ends the process on a file it cannot parse. An absent, unreadable or malformed file is `profileReason`, and so the state `no command` with exit 0.
    - An absolute `unit.cwd` is made relative to the repository first. One that leaves it is `no command` too, so no command runs outside the temporary tree.
 4. **The tree (D13, D30).** `writeTreeAt` restores the merge base into a new directory under the system temporary directory:
@@ -225,10 +238,10 @@ The result:
 
 `interlock settle validation` gains `--evidence <file>`, the object `interlock evidence check --json` printed. `lib/settle-cli.mjs` reads the file as it reads its other optional records and hands it over parsed; `renderValidation` gains one line under the commands table. The renderer stays pure, the command still starts no process, and the comment's counts are the check's by construction.
 
-- `Run evidence: run <id> — <n> of <m> paths verified; <k> not verified`, with `; unit <status>` after the id of a run whose unit status is not `green`
+- `Run evidence: run <id> — <n> of <m> paths verified; <k> not verified (verified: the content matches a record, not that a suite passed)`, with `; unit <status>` after the id of a run whose unit status is not `green`
 - `Run evidence: none recorded for this head`
 - `Run evidence: not checked`, with the reason when the result says `checked: false`, and for a comment rendered with no `--evidence`
-- `Run evidence: the result describes another commit, <sha>` when its `head` is not the comment's
+- `Run evidence: the result describes another commit, <sha>` when its `head` is not the comment's. The check records the full id and `--head` may be an abbreviation, so one being the start of the other is the same commit (D39)
 - `; <n> record(s) could not be read` is added when `unreadable` is not empty.
 - Every id, status and reason is an inline code span, as the living requirement on inert text asks. `--json` carries the line's facts as `commands.runEvidence`.
 - The cut keeps the line as it keeps a marker line (`openspec/specs/review/validation-comment/spec.md:408`).
@@ -305,6 +318,11 @@ Both new lines run only with `--review`, because only that pass writes and passe
 | D32 | 6, 11 |
 | D33 | 2, 4 |
 | D34 | 5 |
+| D35 | 3 |
+| D36 | 3 |
+| D37 | 4 |
+| D38 | 6 |
+| D39 | 8 |
 
 ## Risks / Trade-offs
 
@@ -316,7 +334,9 @@ Both new lines run only with `--review`, because only that pass writes and passe
 - **[`openspec validate` meets a directory it does not know]** → Measured on 2026-12-19: a change directory holding `evidence/<file>.json` still passes `openspec validate --strict` on OpenSpec 2.0.0 and reads ready on `interlock validate`.
 - **[A run whose manifest holds no start commit]** → No record is written and the banner says the start commit is not known. The record's base is never guessed.
 - **[The commit agent does not stage the record]** → The record is then untracked, the next run or a person can still commit it, and the check reads `unrecorded`. A test pins the prompt's sentence.
-- **[A run started on a dirty tree]** → Paths the person had already edited are recorded too. They are not in the commit, so the check never asks about them.
+- **[A run started on a dirty tree]** → Tracked paths the person had already edited are recorded too. Their names are in git already. They are not in the commit, so the check never asks about them. Untracked ones are left out (section 3).
+- **[A file left out that the commit took]** → It reads `unrecorded`, which is the safe way to be wrong. The close says how many were left out.
+- **[A person's file that appears while the run works, or between a halted run and the next]** → It cannot be told from the run's own and is listed, unless its name is a secret's.
 - **[A red that is only a link failure]** → Read as red, as the red proof reads it. Test support files are placed, so what is missing is production code or a helper kept outside the test directories. The result names each file, and the signal is informational.
 - **[The probe hangs]** → The caller's timeout ends it; the `finally` still removes the directory when the process is alive to run it. A killed process leaves a directory under the system temporary directory.
 - **[A consumer whose tests need installed dependencies]** → The control fails, the state is `could not run`, and nothing reads red. The probe is then of no use there, and says so.

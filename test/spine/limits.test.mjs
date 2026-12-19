@@ -1431,6 +1431,12 @@ test('evidence bound — LIMITS.maxEvidencePaths is a positive integer', () => {
   assert.ok(LIMITS.maxEvidencePaths > 0)
 })
 
+test('evidence bound — LIMITS.maxEvidenceRecordBytes leaves room for a record of the most paths, and `interlock limits` prints it', () => {
+  assert.ok(Number.isInteger(LIMITS.maxEvidenceRecordBytes))
+  assert.ok(LIMITS.maxEvidenceRecordBytes >= LIMITS.maxEvidencePaths * 1024, 'a record the writer may write is one the check reads')
+  assert.match(formatLimits(), new RegExp(`^\\s+run evidence bytes read \\(max, per record\\)\\s+${LIMITS.maxEvidenceRecordBytes}\\s*$`, 'm'))
+})
+
 test('evidence bound — `interlock limits` prints one row for it', () => {
   const result = spawnSync(process.execPath, [join(ROOT, 'cli', 'interlock'), 'limits'], { encoding: 'utf8', cwd: ROOT })
   assert.equal(result.status, 0, result.stderr)

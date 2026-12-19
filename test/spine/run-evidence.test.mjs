@@ -12,7 +12,8 @@
 //
 // `gitText(root, args, { input })` returns git's stdout and throws on failure, as the entry
 // file's own helper does. The manifest is the run manifest's shape: runId, change, startSha
-// and flags.review / flags.strict. `workDir` is the absolute directory that holds
+// flags.review / flags.strict and `untracked`, the `{ paths, reason }` that
+// `untrackedAtStart(root, manifest, prior, deps)` gave when the run started. `workDir` is the absolute directory that holds
 // `verify-final.json`. Every test builds what it reads in a scratch git repository with no
 // global or system config, no network and no model.
 //
@@ -104,6 +105,7 @@ function manifestOf(root, overrides = {}) {
     change: CHANGE,
     startSha: git(root, 'rev-parse', 'HEAD'),
     flags: { review: true, strict: true },
+    untracked: { paths: [], reason: null },
     ...overrides
   }
 }
@@ -415,6 +417,162 @@ test('run evidence — a change directory that cannot be written writes nothing,
 })
 
 // =============================================================================
+// what is the person's and not the run's (PR #59 review, M2 and M5)
+// =============================================================================
+
+const listedIn = root => readRecord(root).paths.map(p => p.path)
+
+/** A run that starts now, over whatever the tree holds: its manifest, as `run start` builds it. */
+async function startRun(root, { prior = null, change = CHANGE, ...overrides } = {}) {
+  const { untrackedAtStart } = await evidenceModule()
+  const manifest = manifestOf(root, { change, ...overrides })
+  return { ...manifest, untracked: untrackedAtStart(root, manifest, prior) }
+}
+
+test('run evidence — a file untracked before the run is not listed, and a file the run creates is', async () => {
+  await withRepo(async root => {
+    write(root, 'notes/salary.txt', 'mine\n')
+    const manifest = await startRun(root)
+    assert.deepEqual(manifest.untracked, { paths: ['notes/salary.txt'], reason: null })
+    write(root, 'lib/new.mjs', 'export {}\n')
+    write(root, 'lib/a.mjs', 'export const a = 20\n')
+    const result = await run(root, { manifest })
+    assert.equal(result.written, true, result.reason)
+    const text = readFileSync(join(root, recordPath()), 'utf8')
+    assert.deepEqual(listedIn(root), ['lib/a.mjs', 'lib/new.mjs'])
+    assert.ok(!text.includes('salary'), 'the name is nowhere in the committed file')
+    assert.ok(!text.includes(blobOf(root, 'notes/salary.txt')), 'nor is its digest')
+    assert.match(result.note, /\b1 file\(s\) untracked before the run/)
+    assert.ok(!result.note.includes('salary'), 'the note counts and names nothing')
+  })
+})
+
+test('run evidence — an untracked file with a secret’s name is not listed, whenever it appeared; a template and a tracked one are', async () => {
+  await withRepo(async root => {
+    write(root, 'config/.env', 'TRACKED=1\n')
+    commitAll(root, 'a tracked .env')
+    write(root, '.env', 'KEY=before\n')
+    const manifest = await startRun(root, { startSha: git(root, 'rev-parse', 'HEAD') })
+    write(root, '.env.local', 'KEY=during\n')
+    write(root, 'certs/server.pem', 'pem\n')
+    write(root, 'certs/staged.key', 'key\n')
+    git(root, 'add', '-N', 'certs/staged.key')
+    write(root, '.env.example', 'KEY=\n')
+    write(root, 'config/.env', 'TRACKED=2\n')
+    // A task that says it wrote one does not bring it back.
+    const result = await run(root, { manifest, state: { reportedPaths: { 1.1: ['.env.local'] } } })
+    assert.equal(result.written, true, result.reason)
+    assert.deepEqual(listedIn(root), ['.env.example', 'config/.env'])
+    assert.match(result.note, /\b4 new file\(s\) with a secret's name/)
+  })
+})
+
+test('run evidence — a file untracked before the run is listed when a task reports it, and so are the change’s own artifacts', async () => {
+  await withRepo(async root => {
+    write(root, 'lib/draft.mjs', 'export const draft = 1\n')
+    write(root, 'docs/notes/compound.md', '| note |\n')
+    write(root, `openspec/changes/${CHANGE}/tasks.md`, '- [ ] 1.1 Do it\n')
+    const manifest = await startRun(root, { notesPath: 'docs/notes/compound.md' })
+    write(root, 'lib/draft.mjs', 'export const draft = 2\n')
+    const result = await run(root, { manifest, state: { reportedPaths: { 1.1: ['./lib/draft.mjs'] } } })
+    assert.equal(result.written, true, result.reason)
+    assert.deepEqual(listedIn(root), ['docs/notes/compound.md', 'lib/draft.mjs', `openspec/changes/${CHANGE}/tasks.md`])
+    assert.equal(result.note, null, 'nothing was left out, so nothing is said')
+  })
+})
+
+test('run evidence — a run that follows one of its change that committed nothing lists what that run created', async () => {
+  await withRepo(async root => {
+    write(root, 'mine.txt', 'mine\n')
+    const halted = { ...(await startRun(root)), halted: 'the suite is red', commit: null }
+    write(root, 'lib/from-the-halted-run.mjs', 'export {}\n')
+
+    const again = await startRun(root, { prior: halted })
+    assert.deepEqual(again.untracked.paths, ['mine.txt'])
+    const result = await run(root, { manifest: again })
+    assert.equal(result.written, true, result.reason)
+    assert.deepEqual(listedIn(root), ['lib/from-the-halted-run.mjs'])
+
+    // The head moved after the halt (a rebase, a fix committed by hand): the list is still the halted run's.
+    assert.deepEqual((await startRun(root, { prior: { ...halted, startSha: 'f'.repeat(40) } })).untracked.paths, ['mine.txt'])
+    // So is the list of a run told not to commit, until the person commits its work.
+    const noCommit = { ...halted, halted: null, commitSkipped: true }
+    assert.deepEqual((await startRun(root, { prior: noCommit })).untracked.paths, ['mine.txt'])
+
+    // Any other prior run says nothing about what is untracked now.
+    for (const [name, prior] of [
+      ['committed', { ...halted, commit: { ok: true, sha: 'abc1234' } }],
+      ['told not to commit, and committed by hand since', { ...noCommit, startSha: 'f'.repeat(40) }],
+      ['another change', { ...halted, change: 'other-change' }],
+      ['an older release', { ...halted, untracked: undefined }]
+    ]) {
+      assert.deepEqual((await startRun(root, { prior })).untracked.paths.filter(p => !p.startsWith('openspec/')), ['lib/from-the-halted-run.mjs', 'mine.txt'], name)
+    }
+  })
+})
+
+test('run evidence — the run’s own work files are not listed in a repository that does not ignore them', async () => {
+  await withRepo(async root => {
+    write(root, '.gitignore', 'node_modules/\n')
+    const startSha = commitAll(root, 'ignore no run state')
+    const manifest = await startRun(root, { startSha })
+    write(root, 'lib/a.mjs', 'export const a = 21\n')
+    const result = await run(root, { manifest })
+    assert.equal(result.written, true, result.reason)
+    assert.deepEqual(listedIn(root), ['lib/a.mjs'])
+    assert.equal(result.note, null)
+  })
+})
+
+test('run evidence — when what was untracked at the start is not known, nothing is written and the reason is said', async () => {
+  await withRepo(async root => {
+    write(root, 'lib/a.mjs', 'export const a = 22\n')
+    const { untrackedAtStart } = await evidenceModule()
+    const failing = {
+      gitText: () => {
+        throw new Error('fatal: git exploded at the start')
+      }
+    }
+    const untracked = untrackedAtStart(root, manifestOf(root), null, failing)
+    assert.equal(untracked.paths, null)
+    const failed = await refusal(root, { manifest: manifestOf(root, { untracked }) })
+    assert.match(failed.reason, /untracked before this run/)
+    assert.match(failed.reason, /git exploded at the start/)
+    const older = await refusal(root, { manifest: manifestOf(root, { untracked: undefined }) })
+    assert.match(older.reason, /untracked before this run/)
+  })
+})
+
+test('run evidence — more untracked files at the start than the bound is not a list, and names the count and the bound', async () => {
+  await withRepo(async root => {
+    const bound = LIMITS.maxEvidencePaths
+    for (let i = 0; i < bound + 1; i += 1) write(root, `gen/f${i}.txt`, `${i}\n`)
+    const { untracked } = await startRun(root)
+    assert.equal(untracked.paths, null)
+    assert.ok(untracked.reason.includes(String(bound + 1)) && untracked.reason.includes(String(bound)), untracked.reason)
+  })
+})
+
+test('run evidence — a change or a run id that is not one name writes nothing anywhere', async () => {
+  await withRepo(async root => {
+    write(root, 'lib/a.mjs', 'export const a = 23\n')
+    const before = git(root, 'status', '--porcelain', '--untracked-files=all')
+    for (const [overrides, reason] of [
+      [{ change: '../../outside' }, /change/],
+      [{ change: 'archive' }, /change/],
+      [{ runId: '../../../outside' }, /run id/],
+      [{ runId: 'a/b' }, /run id/]
+    ]) {
+      const verdict = finalVerdict({ runId: overrides.runId ?? RUN_ID })
+      const result = await refusal(root, { manifest: manifestOf(root, overrides), workDir: workDirOf(root, verdict) })
+      assert.match(result.reason, reason)
+      assert.equal(git(root, 'status', '--porcelain', '--untracked-files=all'), before, JSON.stringify(overrides))
+      assert.ok(!existsSync(join(root, '..', 'outside.json')) && !existsSync(join(root, 'outside.json')))
+    }
+  })
+})
+
+// =============================================================================
 // placePaths — which record decides a path
 // =============================================================================
 
@@ -675,6 +833,34 @@ test('run evidence — checkEvidence: a record that is not well formed is named 
       assert.ok(entry.reason.length > 0)
       assert.ok(Object.keys(bad).some(id => entry.file.includes(id)), entry.file)
     }
+  })
+})
+
+test('run evidence — checkEvidence: a record over the byte bound is named, never loaded, and costs no other record', async () => {
+  await withRepo(async root => {
+    git(root, 'checkout', '-q', '-b', 'feature')
+    shipCommit(root, { runId: 'run-1', writtenAt: '2026-12-01T00:00:00.000Z', files: { 'lib/a.mjs': 'one\n' } })
+    const huge = shipCommit(root, { runId: 'run-2', writtenAt: '2026-12-02T00:00:00.000Z', files: { 'lib/b.mjs': 'two\n' } })
+    write(root, huge.rel, JSON.stringify({ ...readRecord(root, huge.rel), padding: 'x'.repeat(LIMITS.maxEvidenceRecordBytes) }))
+    commitAll(root, 'pad the record')
+    const sha = git(root, 'rev-parse', `HEAD:${huge.rel}`)
+    const { checkEvidence } = await evidenceModule()
+    const loaded = []
+    const result = checkEvidence({
+      root,
+      base: 'main',
+      head: 'HEAD',
+      gitText: (at, args, options) => {
+        if (args[0] === 'cat-file') loaded.push(args[2])
+        return gitText(at, args, options)
+      }
+    })
+    assert.equal(result.checked, true, result.reason)
+    assert.deepEqual(result.runs.map(r => r.runId), ['run-1'])
+    assert.deepEqual(result.counts, { verified: 1, changedSince: 0, unrecorded: 1 })
+    assert.deepEqual(result.unreadable.map(u => u.file), [huge.rel])
+    assert.ok(result.unreadable[0].reason.includes(String(LIMITS.maxEvidenceRecordBytes)), result.unreadable[0].reason)
+    assert.ok(!loaded.includes(sha), 'the record over the bound was read')
   })
 })
 

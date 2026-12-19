@@ -14,7 +14,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -178,6 +178,37 @@ test('tree at — a dirty repository keeps its status, index and worktree list, 
     assert.deepEqual(readdirSync(join(fx.root, '.git')).filter(f => /index/.test(f)), ['index'])
   } finally {
     fx.cleanup()
+  }
+})
+
+test('tree at — a later restore under a name that is a link in the tree replaces the link and writes nothing where it pointed', async () => {
+  const { writeTreeAt } = await treeAt()
+  const top = mkdtempSync(join(tmpdir(), 'interlock-tree-link-'))
+  try {
+    const outside = join(top, 'outside')
+    const root = join(top, 'repo')
+    const dir = join(top, 'tree')
+    for (const d of [outside, root, dir]) mkdirSync(d)
+    writeFileSync(join(outside, 'keep.txt'), 'keep\n')
+    git(root, 'init', '-q', '-b', 'main')
+    symlinkSync(outside, join(root, 'link'))
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'a link out')
+    const first = git(root, 'rev-parse', 'HEAD')
+    rmSync(join(root, 'link'))
+    mkdirSync(join(root, 'link'))
+    writeFileSync(join(root, 'link', 'file.txt'), 'from the head\n')
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'a directory in its place')
+
+    assert.deepEqual(await writeTreeAt({ root, commit: first, dir }), { written: true, reason: null })
+    assert.ok(lstatSync(join(dir, 'link')).isSymbolicLink(), 'the first tree holds the link')
+    assert.deepEqual(await writeTreeAt({ root, commit: 'HEAD', dir, paths: ['link/file.txt'] }), { written: true, reason: null })
+    assert.ok(!lstatSync(join(dir, 'link')).isSymbolicLink())
+    assert.equal(readFileSync(join(dir, 'link', 'file.txt'), 'utf8'), 'from the head\n')
+    assert.deepEqual(readdirSync(outside), ['keep.txt'])
+  } finally {
+    rmSync(top, { recursive: true, force: true })
   }
 })
 

@@ -4477,6 +4477,33 @@ test('informational signals — a probe where every changed test passes says so,
   assert.equal(result.score, GREEN_SCORE())
 })
 
+test('informational signals — a probe that left files out never says every changed test was run, and counts them in the reason', () => {
+  const cause = 'past LIMITS.maxRedProofFiles (32)'
+  const all = fixture('probe-all-pass')
+  assert.match(signalOf(assessMergeConfidence(all), 'verify.probe').reason, /every test file/, 'nothing left out: every file was run')
+  all.probe.leftOut = [{ path: 'test/a.test.ts', cause }, { path: 'test/b.test.ts', cause }]
+  const passing = signalOf(assessMergeConfidence(all), 'verify.probe')
+  assert.doesNotMatch(passing.reason, /every test file/)
+  assert.match(passing.reason, /\b1 changed test file\(s\) that were run all pass\b/)
+  assert.match(passing.reason, /\b2 more changed test file\(s\) left out/)
+  assert.ok(said(passing).includes('test/b.test.ts'), said(passing))
+
+  const red = fixture('probe-red-shown')
+  red.probe.leftOut = [{ path: 'test/a.test.ts', cause }]
+  assert.match(signalOf(assessMergeConfidence(red), 'verify.probe').reason, /\b1 more changed test file\(s\) left out/)
+})
+
+test('informational signals — what verified means is shown in the text and in the description block, however many paths are not verified', () => {
+  const input = fixture('evidence-changed-since')
+  input.runEvidence.notVerified = Array.from({ length: 60 }, (_, i) => ({ path: `src/f${i}.ts`, state: 'unrecorded', runId: null }))
+  input.runEvidence.counts = { verified: 1, changedSince: 0, unrecorded: 60 }
+  const result = assessMergeConfidence(input)
+  for (const [name, text] of [['text', formatMergeConfidence(result)], ['markdown', formatMergeConfidenceMarkdown(result)]]) {
+    assert.ok(!text.includes('src/f59.ts'), `${name}: the list is past its display bound`)
+    assert.match(text, /not that a suite passed/, name)
+  }
+})
+
 test('informational signals — a probe with no command carries the result’s own reason and says nothing was read', () => {
   const input = fixture('probe-no-command')
   const entry = signalOf(assessMergeConfidence(input), 'verify.probe')

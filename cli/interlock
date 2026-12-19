@@ -298,8 +298,9 @@ Usage:
                   --pending <file>
                   [--exclude <name>]... [--out <file>]
   interlock evidence check --base <ref>     Place a diff's paths against the run
-                [--head <ref>] [--require]  evidence it brings; reports, exit 0.
+                [--head <ref>] [--require]  evidence it brings; a reading exits 0.
                                             --require: 1 if any is not verified
+                                            or the check could not run
   interlock report [--since <iso>]          Indicators over the three recorded
                   [--change <name>]         corpora — outcome records, run
                                             trajectories, review metrics. Every
@@ -528,7 +529,7 @@ Usage:
                                            verdict reads: figures, never a band
   interlock verify probe [change] --base <ref> [--out <f>]
                                            Run the change's new tests at its
-                                           start; reports, always exits 0
+                                           start; every state it reports exits 0
   interlock verify cluster --failures <f>   Group failures by root-cause signature
   interlock verify repair --state <file>    Decide repair / halt / accept next
   interlock plan fingerprint [change]      Fingerprint a change's planning inputs
@@ -4381,6 +4382,7 @@ async function main() {
         const name = requireChange(root, typeof flags.change === 'string' ? flags.change : positional[2], json)
         const base = baseRefOf(root, flags)
         if (!base) die('verify probe needs --base <ref>')
+        if (flags.out === true || flags.out === '') die('--out needs a file')
         // Read here, never through readTestProfile, which ends the process on a file it cannot parse.
         const at = locateInput(root, startStateHome(root, flags).home, TEST_PROFILE_PATH)
         let profile
@@ -4404,7 +4406,7 @@ async function main() {
         }
         const probe = await probeStart({ root, change: name, base, profile, profileReason })
         if (typeof flags.out === 'string') writeJsonAtomic(flags.out, probe)
-        emit(json, probe, `start probe: ${probe.state}${probe.reason ? ` (${probe.reason})` : ''}\n${probe.files.map(f => `  ${f.path}  ${f.reading}\n`).join('')}`)
+        emit(json, probe, `start probe: ${probe.state}${probe.reason ? ` (${probe.reason})` : ''}\n${probe.files.map(f => `  ${f.path}  ${f.reading}\n`).join('')}${probe.leftOut.map(l => `  ${l.path}  left out: ${l.cause}\n`).join('')}`)
       } else {
         die(
           `unknown verify subcommand: ${sub || '(none)'} — expected plan|judge|unit|spill|cluster|repair|exec|baseline|coverage|probe`

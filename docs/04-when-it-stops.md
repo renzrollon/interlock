@@ -417,7 +417,7 @@ The exit code never moves because of it. The table is a convenience layered on f
 
 ### `RUN EVIDENCE NOT WRITTEN`
 
-The commit step could not write `openspec/changes/<change>/evidence/<runId>.json`, the record of what the run verified. The degradation block carries `RUN EVIDENCE NOT WRITTEN: <reason>`, and the commit briefing then names no record to stage. The exit code never moves: a merge without a record reads as unverified, which is the truth, not a failure.
+The commit step could not write `openspec/changes/<change>/evidence/<runId>.json`, the record of the content the run changed and of its final verdict. The degradation block carries `RUN EVIDENCE NOT WRITTEN: <reason>`, and the commit briefing then names no record to stage. One reason is that the files untracked before the run are not known: the record is committed, so it never lists a file that may be the person's own. It says that for a run that was started by an older release and finished by this one, for a git that could not list them, and for a start with more untracked files than the `run evidence paths` row of `interlock limits`. The exit code never moves: a merge without a record reads as unverified, which is the truth, not a failure.
 
 ### `RESUME CARD NOT WRITTEN`
 

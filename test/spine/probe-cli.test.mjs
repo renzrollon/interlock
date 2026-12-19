@@ -143,6 +143,31 @@ test('probe verb — --out writes the same object and leaves no temporary file b
   })
 })
 
+test('probe verb — --out with no file is refused before anything is run', () => {
+  withRepo({}, fx => {
+    for (const args of [['--out'], ['--out', '--json'], ['--out', '']]) {
+      const r = cli(fx.root, ['verify', 'probe', CHANGE, '--base', 'main', ...args])
+      assert.equal(r.code, 1, `${args.join(' ')}: ${r.stdout}`)
+      assert.match(r.stderr, /--out needs a file/)
+      assert.equal(r.stdout, '')
+    }
+  })
+})
+
+test('probe verb — the text form names each file left out, with its cause', () => {
+  const profile = JSON.stringify({ unit: { ...PROFILE.unit, cwd: 'test' } })
+  withRepo({ profile }, fx => {
+    write(fx.root, 'pkg/outside.test.mjs', 'process.exit(0)\n')
+    git(fx.root, 'add', '-A')
+    git(fx.root, 'commit', '-q', '-m', 'a test outside the unit directory')
+    const r = cli(fx.root, ['verify', 'probe', CHANGE, '--base', 'main'])
+    assert.equal(r.code, 0, r.stderr)
+    assert.match(r.stdout, /^start probe: red shown$/m)
+    assert.match(r.stdout, /^ {2}test\/feature\.test\.mjs {2}red$/m)
+    assert.match(r.stdout, /^ {2}pkg\/outside\.test\.mjs {2}left out: .*outside the unit working directory/m)
+  })
+})
+
 test('probe verb — a change or a base that does not resolve exits non-zero', () => {
   withRepo({}, fx => {
     const change = cli(fx.root, ['verify', 'probe', 'no-such-change', '--base', 'main'])

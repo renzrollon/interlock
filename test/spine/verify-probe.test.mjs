@@ -19,7 +19,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { LIMITS } from '../../lib/limits.mjs'
@@ -448,6 +448,70 @@ test('start probe — a tree that cannot be built gives not built with the reaso
     assert.deepEqual(events, [])
   } finally {
     fx.cleanup()
+  }
+})
+
+test('start probe — a temporary directory that cannot be made gives not built with the reason and runs nothing', async () => {
+  const fx = scratch(withTest)
+  const before = process.env.TMPDIR
+  try {
+    const { deps, count } = await spies()
+    process.env.TMPDIR = join(fx.top, 'no-such-directory')
+    const result = await probe(fx, { deps })
+    assert.equal(result.state, 'not built')
+    assert.match(result.reason, /no-such-directory/)
+    assert.equal(count('tree'), 0)
+    assert.equal(count('run'), 0)
+  } finally {
+    if (before === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = before
+    fx.cleanup()
+  }
+})
+
+test('start probe — a test whose name begins with a dash is run from the temporary tree, in the root and in a unit directory', async () => {
+  // The live checkout holds the module the test needs, so the live file passes and the restored one is red.
+  for (const [unitDir, cwd] of [['', undefined], ['pkg/', 'pkg']]) {
+    const fx = scratch(
+      root => {
+        write(root, `${unitDir}src/feature.mjs`, 'export const f = 1\n')
+        write(root, `${unitDir}-dash.test.mjs`, "import './src/feature.mjs'\n")
+      },
+      { baseFiles: { [`${unitDir}-control.test.mjs`]: PASSES } }
+    )
+    try {
+      const { deps, log } = await spies()
+      const result = await probe(fx, { deps, profile: { unit: { ...PROFILE.unit, cwd } } })
+      assert.equal(result.state, 'red shown', JSON.stringify(result))
+      assert.deepEqual(result.files.map(f => [f.path, f.reading]), [[`${unitDir}-dash.test.mjs`, 'red']])
+      assert.equal(result.control.path, `${unitDir}-control.test.mjs`)
+      for (const { command } of log.events.filter(e => e.type === 'run')) {
+        assert.ok(command.includes(log.dirs[0]), `not under the temporary tree: ${command}`)
+        assert.ok(!command.includes(fx.root), `names the live checkout: ${command}`)
+      }
+    } finally {
+      fx.cleanup()
+    }
+  }
+})
+
+test('start probe — removing the tree unlinks a link that points out of it and leaves what it points at', async () => {
+  const outside = mkdtempSync(join(tmpdir(), 'interlock-probe-outside-'))
+  writeFileSync(join(outside, 'keep.txt'), 'keep\n')
+  const fx = scratch(root => {
+    withTest(root)
+    symlinkSync(outside, join(root, 'test/link-out'))
+  })
+  try {
+    const { deps, log } = await spies()
+    const result = await probe(fx, { deps })
+    assert.equal(result.state, 'red shown', result.reason)
+    assert.ok(log.events.some(e => e.type === 'tree' && (e.paths || []).includes('test/link-out')), 'the link was placed')
+    assert.ok(!existsSync(log.dirs[0]))
+    assert.equal(readFileSync(join(outside, 'keep.txt'), 'utf8'), 'keep\n')
+  } finally {
+    fx.cleanup()
+    rmSync(outside, { recursive: true, force: true })
   }
 })
 
