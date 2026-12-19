@@ -199,6 +199,50 @@ Each recorded point SHALL append one JSON row with the schema `interlock.intake/
 - **THEN** one line beginning `INTAKE NOT RECORDED:` names the file and the error
 - **AND** the command exits 0
 
+### Requirement: The row that creates the record SHALL say when git does not ignore the file
+
+When `interlock intake record` or the ship close creates `.claude/learning/intake.jsonl` and git does not ignore it, the command SHALL say one line on standard error that names the file and the `.gitignore` entry to add. The line SHALL NOT change the exit code, the standard output or the row. A later row SHALL NOT repeat it.
+
+#### Scenario: Happy path — an ignored record
+
+- **GIVEN** a repository whose `.gitignore` holds `.claude/learning/intake.jsonl`
+- **WHEN** a point creates the record
+- **THEN** the row is written and no such line is said
+
+#### Scenario: Edge case — a second row
+
+- **GIVEN** a repository that does not ignore the record, and a record that exists
+- **WHEN** a point is recorded
+- **THEN** the row is appended and no such line is said
+
+#### Scenario: Edge case — a state home outside any repository
+
+- **WHEN** a point creates the record in a state home that is in no git repository
+- **THEN** the row is written and no such line is said
+
+#### Scenario: Failure — a record git does not ignore
+
+- **GIVEN** a repository with no `.gitignore` entry for the record
+- **WHEN** `interlock intake record --point spec --change <name>` creates it
+- **THEN** one line on standard error begins with `interlock: intake record not ignored by git` and names the entry to add
+- **AND** the command exits 0
+
+### Requirement: The working-tree check SHALL name the intake record when the record is what makes the tree dirty
+
+When `.claude/learning/intake.jsonl` is one of the paths `interlock settle tree-check` lists as dirty, the command SHALL add one line on standard error that says Interlock writes the file and how to ignore it. The standard output and the exit code SHALL be as for any other dirty path.
+
+#### Scenario: Happy path — a dirty tree without the record
+
+- **WHEN** `interlock settle tree-check` reads a status that names only `notes.txt`
+- **THEN** no line about the intake record is said
+
+#### Scenario: Failure — a row the settle pass wrote
+
+- **GIVEN** a repository that does not ignore the record, where a settle pass wrote the first row
+- **WHEN** the next pass runs `interlock settle tree-check`
+- **THEN** standard error holds `intake record not ignored by git`
+- **AND** the command exits 1 and lists the path as dirty
+
 ### Requirement: Every point SHALL write to the state home the outcome record is written to
 
 The dispatch, spec, settle and close points SHALL resolve the state home as the outcome record does, and the dispatch and spec points SHALL honour `--state-home`. No point SHALL write to another directory when that home refuses the write.
@@ -273,7 +317,7 @@ At `spec` the command SHALL require `--change`. At either point a `--change` tha
 
 ### Requirement: Dispatch SHALL record the route it gave and SHALL NOT route on a reading
 
-After the dispatch skill has picked a route, it SHALL run the dispatch record line one time, with `--change` when the route names a change. It SHALL pick the route before it runs the line, SHALL print nothing from the line but a failure, and SHALL NOT run `interlock intake <change>`. When the line exits non-zero the skill SHALL print `INTAKE NOT RECORDED:` with the first line of its output and go on; when the CLI answers `Unknown command` it SHALL print `INTAKE: not recorded by this CLI`.
+After the dispatch skill has picked a route, it SHALL run the dispatch record line one time, with `--change` when the route names a change. It SHALL pick the route before it runs the line, SHALL print only the not-ignored notice or a failure, and SHALL NOT run `interlock intake <change>`. When the line exits non-zero the skill SHALL print `INTAKE NOT RECORDED:` with the first line of its output and go on; when the CLI answers `Unknown command` it SHALL print `INTAKE: not recorded by this CLI`.
 
 #### Scenario: Happy path — a request routed to the spec skill
 

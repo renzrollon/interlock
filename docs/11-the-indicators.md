@@ -188,7 +188,11 @@ the ship close each append to it. When it is not ignored, a row dirties the main
 checkout, and `interlock settle tree-check` answers `dirty`, so the next
 `/interlock:settle --review` in that checkout does not start its loop.
 **Nothing adds the line for you:** a repository that took the older two-line
-block, or that has no such block, adds it by hand.
+block, or that has no such block, adds it by hand. When
+`interlock intake record` or the ship close creates the file and git does not
+ignore it, the command prints `intake record not ignored by git` on standard
+error, one time, with the entry to add. `tree-check` prints it too when the file
+is one of the dirty paths, whichever point wrote it. No exit code changes.
 
 `.claude/handoff/` is on **both** sides, which is the one line that does not
 follow the volume-versus-record split above. It holds explore briefs and halt

@@ -271,7 +271,7 @@ interlock depends check "<name>" --json
 interlock intake record --point spec --change "<name>"
 ```
 
-It is a shadow record: nothing routes on it. Read its output, not only its exit code: print a line that begins `INTAKE NOT RECORDED:` or names `state home not resolved` verbatim, on exit 0 too, and print nothing for `intake: recorded (...)`. An `Unknown command` answer prints `INTAKE: not recorded by this CLI`; any other non-zero exit prints `INTAKE NOT RECORDED: <first line of its output>`. Neither stops the run, and no autonomy level reads what it wrote. A batch reaches this line once per item.
+It is a shadow record: nothing routes on it. Read its output, not only its exit code: print a line that begins `INTAKE NOT RECORDED:` or names `state home not resolved` or `intake record not ignored by git` verbatim, on exit 0 too, and print nothing for `intake: recorded (...)`. An `Unknown command` answer prints `INTAKE: not recorded by this CLI`; any other non-zero exit prints `INTAKE NOT RECORDED: <first line of its output>`. Neither stops the run, and no autonomy level reads what it wrote. A batch reaches this line once per item.
 
 **Width.** Read `width.wide` from the validate JSON.
 

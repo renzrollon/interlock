@@ -126,7 +126,9 @@ One row, one line, in `<state home>/.claude/learning/intake.jsonl`:
 
 - Counts, not path lists, so a row stays small.
 - `home` is the home the outcome record is written to: `corpusHome(root, flags)` in the CLI, which honours `--state-home`, and the close's own `home`. A linked worktree's rows are then where the report reads.
-- `appendIntake(home, row)` creates the directory, appends one line and returns `{ written, path, reason }`. It never throws, and it tries no other directory.
+- `appendIntake(home, row)` creates the directory, appends one line and returns `{ written, path, reason, notice }`. It never throws, and it tries no other directory.
+- `notice` is null but on the append that creates the file, when `git check-ignore` run in `home` answers that the file is not ignored. It names the path and the `.gitignore` entry. The record verb and the ship close say it on standard error, because an unignored record makes `interlock settle tree-check` answer `dirty`. With no repository at `home`, or no git, nothing is said: there is no tree to dirty.
+- The settle point does not say `notice`: a settle pass written to a resolved home says nothing. `interlock settle tree-check` covers it, and every other writer: when the intake record is one of the dirty paths, it adds one line on standard error that names the record and the way out. The verdict and the exit code are as before.
 - `readIntake(home)` returns `{ exists, rows, unreadable, otherSchema, error }` and never throws.
 - The outcome row is not edited (D5). A close row names the run id and the commit, which is the join the report needs.
 - No `STATE_DIRS` row is added: the directory is already listed.
@@ -187,7 +189,7 @@ with `--change <name>` added when the route names a change. Skill text, spec:
 interlock intake record --point spec --change "<name>"
 ```
 
-Each skill prints nothing from the line but a failure, in this order: an `Unknown command` answer prints `INTAKE: not recorded by this CLI`; any other non-zero exit prints `INTAKE NOT RECORDED: <first line of its output>`. Neither stops the skill.
+Each skill prints nothing from the line but the not-ignored notice of section 5 or a failure, in this order: an `Unknown command` answer prints `INTAKE: not recorded by this CLI`; any other non-zero exit prints `INTAKE NOT RECORDED: <first line of its output>`. Neither stops the skill.
 
 ### 8. Reverts (D10, D21)
 
