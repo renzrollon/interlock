@@ -99,6 +99,14 @@ async function createState(host, ids, tag, tier) {
   return JSON.parse(state.stdout)
 }
 
+test('a CLI that exits without reading its input is an exit code, never a crash', async () => {
+  // Far past any pipe buffer, so the write is still pending when the CLI exits.
+  const result = await runCli(['no-such-subcommand'], { input: 'x'.repeat(8 * 1024 * 1024) })
+  assert.notEqual(result.code, 0)
+  assert.equal(result.signal, null)
+  assert.match(result.stderr, /no-such-subcommand/)
+})
+
 test('the port is exactly spawn, mapPipeline and runCli', () => {
   // A fourth port is a policy decision leaking out of the CLI. If this list
   // grows, the thing being added almost certainly belongs behind `interlock`.
