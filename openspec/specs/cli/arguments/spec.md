@@ -77,7 +77,7 @@ When `-h` or `--help` appears anywhere in an `interlock` invocation, the CLI SHA
 
 ### Requirement: A two-word subcommand SHALL read its change name from the positional that follows it
 
-`interlock tasks tick <change> --ids …` and `interlock tasks coverage <change> …` SHALL resolve `<change>` as the change, with `--change` taking precedence when both are given. Neither SHALL ever read the subcommand word as the change.
+`interlock tasks tick <change> --ids …`, `interlock tasks coverage <change> …` and `interlock verify probe <change> …` SHALL resolve `<change>` as the change, with `--change` taking precedence when both are given. None of them SHALL ever read the subcommand word as the change.
 
 #### Scenario: Happy path — the halt card's command form ticks the boxes
 
@@ -89,6 +89,13 @@ When `-h` or `--help` appears anywhere in an `interlock` invocation, the CLI SHA
 
 - **WHEN** `interlock tasks tick c --ids 1.1` runs in a repository with no change named `tick`
 - **THEN** the output never says `change "tick" not found`
+
+#### Scenario: Edge case — the probe resolves its change the same way
+
+- **GIVEN** active changes `c` and `d`, and no change named `probe`
+- **WHEN** `interlock verify probe c --base main --json` runs, and again with `--change d` added
+- **THEN** the first result names the change `c` and the second names `d`
+- **AND** neither output says `change "probe" not found`
 
 ### Requirement: Bare interlock SHALL print a grouped index of every command, not the full usage
 
