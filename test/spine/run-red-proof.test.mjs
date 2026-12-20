@@ -697,6 +697,42 @@ test('red proof module: it never imports lib/run.mjs', () => {
   assert.deepEqual(all.filter(s => /(^|\/)run\.mjs$/.test(s)), [])
 })
 
+// --- the exports the replay builder reuses (spec: evals/outcome-fixtures) ------
+//
+// The test-file rule, the single-file command builder and the exit-code reading
+// are exports of lib/run-red-proof.mjs so a replay case is admitted by the same
+// functions the red proof runs. Read through a namespace import: a missing export
+// fails each test by name. Nothing about their behaviour changes.
+
+test('red proof exports — the test-file rule refuses a fixture directory and accepts a test by name', async () => {
+  const mod = await load()
+  assert.equal(typeof mod.isProofFile, 'function', 'isProofFile is exported')
+  assert.equal(mod.isProofFile('test/fixtures/a.test.mjs'), false)
+  assert.equal(mod.isProofFile('test/__snapshots__/a.test.mjs'), false)
+  assert.equal(mod.isProofFile('test/spine/a.test.mjs'), true)
+  assert.equal(mod.isProofFile('lib/a.mjs'), false)
+})
+
+test('red proof exports — the single-file command builder fills and quotes the path', async () => {
+  const mod = await load()
+  assert.equal(typeof mod.formOf, 'function', 'formOf is exported')
+  const form = mod.formOf({ single_file: 'node --test <path>' })
+  assert.equal(typeof form.command, 'function')
+  const { quote } = await import('../../lib/prompts/verify.mjs')
+  const command = form.command(quote('test/a b.test.mjs'))
+  assert.match(command, /^node --test /)
+  assert.ok(command.includes(`'test/a b.test.mjs'`), `the path is quoted: ${command}`)
+  assert.ok(!command.includes('<path>'), 'the placeholder is filled')
+  assert.ok(mod.formOf({}).skipped, 'a profile with no single-file form gives its reason')
+})
+
+test('red proof exports — the exit-code reading maps 0, 1, 125, 126 and 137', async () => {
+  const mod = await load()
+  assert.equal(typeof mod.outcomeOf, 'function', 'outcomeOf is exported')
+  const read = [0, 1, 125, 126, 137].map(code => mod.outcomeOf(code))
+  assert.deepEqual(read, ['passes', 'red', 'red', 'couldNotRun', 'couldNotRun'])
+})
+
 // --- the helpers lib/verify-probe.mjs reads (design section 6 of carry-run-evidence-to-the-merge) ---
 // A namespace import, so a missing export fails by name and not at link time.
 

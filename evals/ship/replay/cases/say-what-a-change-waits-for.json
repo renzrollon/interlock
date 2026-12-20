@@ -1,0 +1,234 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "say-what-a-change-waits-for",
+  "revision": "481fc54c452a",
+  "kind": "shipped-change",
+  "change": "say-what-a-change-waits-for",
+  "fixes": null,
+  "base": "27eee3afc5d3c41622525238fe741682e0f7b447",
+  "commit": "86f85d7e74082333f680fc32d7643d3382589277",
+  "source": "receipt",
+  "artifacts": "openspec/changes/say-what-a-change-waits-for",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "4fe5cf2f724284383cf9fc1b837fca8e1be07015f7e7b5283856a8a527fff091",
+      "status": "changed",
+      "role": "test",
+      "tests": 209
+    },
+    {
+      "path": "test/spine/artifact-brief.test.mjs",
+      "sha256": "e698cfc4e3ebde657392da07057f3849e2fb179d66f2c907f29f342dc3c5ba79",
+      "status": "changed",
+      "role": "test",
+      "tests": 65
+    },
+    {
+      "path": "test/spine/checkpoint-card.test.mjs",
+      "sha256": "f6f11c5f13de4f4c115256dbaf503ebf3e42db1135e9a0fa0e4bde5fd29a6dc2",
+      "status": "changed",
+      "role": "test",
+      "tests": 22
+    },
+    {
+      "path": "test/spine/checkpoint-cli.test.mjs",
+      "sha256": "b9aceec098e048880fa16ba96a83e1c4aeabca82827fb9f8b1031ae4efa97eb5",
+      "status": "changed",
+      "role": "test",
+      "tests": 11
+    },
+    {
+      "path": "test/spine/depends-cli.test.mjs",
+      "sha256": "0a6376067368b949f86da48e3735fd87f26fe9ff500958d59b21909e0fe0fc88",
+      "status": "added",
+      "role": "test",
+      "tests": 40
+    },
+    {
+      "path": "test/spine/depends.test.mjs",
+      "sha256": "4b8014d9bfc655c0ceacc2c027d7f5bf21de021692bfabbbeec27cd064af10bc",
+      "status": "added",
+      "role": "test",
+      "tests": 85
+    },
+    {
+      "path": "test/spine/ready.test.mjs",
+      "sha256": "2cfa3bd4b9303a5de5a8370c6d3bad783ff23504d3e1af30d216783ca655c208",
+      "status": "changed",
+      "role": "test",
+      "tests": 49
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "0487cffffa67f8dc3cd3ac7c695a5d50a5fd8ea31fd10ef272f9796bb7bcc63f",
+      "status": "changed",
+      "role": "test",
+      "tests": 342
+    },
+    {
+      "path": "test/spine/spec-meter.test.mjs",
+      "sha256": "78b2c4cedc9680d4c983545072a1cd5fb97455687f262689186cd3ca3390d017",
+      "status": "changed",
+      "role": "test",
+      "tests": 39
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "sha256": "d16d4a878d194cfa657c9fced2807908177661c5aa116e1809763789c48764f4",
+      "status": "changed",
+      "role": "test",
+      "tests": 230
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "1d60ee9fdc5bdd4e0b77879a8611626d9be58534e22a11dec8c2ebf383bdc179",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "c19967d33def9368eb48af9744d1d61c95516818743a25b0117bfc77649d7738",
+      "class": "source"
+    },
+    {
+      "path": "docs/02-the-checkpoint.md",
+      "sha256": "89160c0aced145d198a5beb0afd28ac6d44d3ba66bef065813fd441670034e47",
+      "class": "prose"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "07fd152c0f3e04cba072bf0519999313a1df1d4c99982d28054d6d643fc9a95c",
+      "class": "prose"
+    },
+    {
+      "path": "docs/05-continuity.md",
+      "sha256": "93482885570e411dfbf9bcadd1a033f971011ee29a8de37f71f4ba77f66e19d7",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "ca72e6a6aa36b1f3861665bbf15d629e52b5f70c79168cbe49a1ca08bc145a59",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "83396033e9a95f35b623aa3c8b68b443b976308d5b1108e36ff7dd0ac774166b",
+      "class": "prose"
+    },
+    {
+      "path": "lib/artifact-snapshot.mjs",
+      "sha256": "1567488b3cbedd47a0815d74bf111c0270c577bcefa53fb89aa2cda484a695e7",
+      "class": "source"
+    },
+    {
+      "path": "lib/checkpoint-card.mjs",
+      "sha256": "44864a4675bc0ff6290aa2fbbb195409b74412272e1cb556b639eb7072fdd6de",
+      "class": "source"
+    },
+    {
+      "path": "lib/checkpoint-cli.mjs",
+      "sha256": "9b218dfa3d5a7825c554f6ed8088b455c4340c5861a226a35655d5c53f46e80f",
+      "class": "source"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "sha256": "0784c0ec0015f5811164382eec6420ecaf986e2d8378147ea10110c9e9b6689a",
+      "class": "source"
+    },
+    {
+      "path": "lib/depends-cli.mjs",
+      "sha256": "49c8d227e3c28b1645149945a7e01f41f06c275e63e9f4fb08f314c004518f28",
+      "class": "source"
+    },
+    {
+      "path": "lib/depends.mjs",
+      "sha256": "491b5bb9fdcb6429ab65f272f565f368634e2eccf6527eb7218d5e5a42aeac9f",
+      "class": "source"
+    },
+    {
+      "path": "lib/help-cli.mjs",
+      "sha256": "513f37518b2f8c85b3497af17fd3fae355aaad05dba3dd27b30a362b03a9d09f",
+      "class": "source"
+    },
+    {
+      "path": "lib/prompts/artifact-review.mjs",
+      "sha256": "775c857dda54104d13436bfc3282217850df71a6d643ecae36f48511dafb1ee6",
+      "class": "source"
+    },
+    {
+      "path": "lib/ready.mjs",
+      "sha256": "7e4953afd8db5001cc2538371f45ff0d78f7a97b7099f6e622f0415dec3dc008",
+      "class": "source"
+    },
+    {
+      "path": "lib/review-cli.mjs",
+      "sha256": "40be4d5fd1772f9fc66e64185393228126426440122e5a5bd8b477c26d7d8458",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "3019ec8cc88e3a46401e80ab3f93621d717b346abe0a96e0acfb6b828ec7d4e7",
+      "class": "source"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "sha256": "2530b263eb7e7fb9132fc0257c351ce9db70c7a3407cd021e24a4d8d59072b36",
+      "class": "source"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "sha256": "6c660343c699fe45cbef9074e55fa648d312e432d3b5ec2dc8f36f2e6375b15f",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 13,
+    "oracleLines": 15286,
+    "heldBackFiles": 10,
+    "heldBackTests": 1092
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:42:12.121Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/artifact-brief.test.mjs",
+        "test/spine/checkpoint-card.test.mjs",
+        "test/spine/checkpoint-cli.test.mjs",
+        "test/spine/depends-cli.test.mjs",
+        "test/spine/depends.test.mjs",
+        "test/spine/ready.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "passes": [
+        "test/spine/spec-meter.test.mjs"
+      ]
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/artifact-brief.test.mjs",
+        "test/spine/checkpoint-card.test.mjs",
+        "test/spine/checkpoint-cli.test.mjs",
+        "test/spine/depends-cli.test.mjs",
+        "test/spine/depends.test.mjs",
+        "test/spine/ready.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/spec-meter.test.mjs",
+        "test/workflows.test.mjs"
+      ]
+    }
+  }
+}

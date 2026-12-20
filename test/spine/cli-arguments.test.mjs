@@ -471,3 +471,31 @@ test('run-log follow and checkpoint are documented in the usage block, accept th
   // The help for the group names the new verb.
   assert.match(cli(['run-log', '--help']).stdout, /interlock run-log follow \[--run <id>\]/)
 })
+
+// --- evals capture takes the reviewer-replay flags (spec: evals/capture) ------
+
+test('evals capture flags — the flag table accepts --review, --base and --head', async () => {
+  const { leaves } = await loadFlagTable()
+  const capture = leaves.get('evals capture')
+  assert.ok(capture, 'SUBCOMMAND_FLAGS needs an "evals capture" entry')
+  for (const flag of ['review', 'base', 'head']) {
+    assert.ok(capture.has(flag), `evals capture must accept --${flag}`)
+  }
+  // The trajectory flags stay.
+  for (const flag of ['run', 'out']) assert.ok(capture.has(flag), `evals capture keeps --${flag}`)
+})
+
+test('evals capture flags — the usage text names all three', () => {
+  const help = cli(['--help'])
+  assert.equal(help.code, 0, help.stderr)
+  const lines = help.stdout.split('\n').filter(line => /evals capture/.test(line))
+  const text = lines.join('\n')
+  for (const flag of ['--review', '--base', '--head']) {
+    assert.ok(text.includes(flag), `the usage of evals capture names ${flag}: ${text}`)
+  }
+})
+
+test('evals capture flags — --review is not refused as an unknown flag', () => {
+  const r = cli(['evals', 'capture', '--review', join(tmp, 'missing.json'), '--base', 'a', '--head', 'b', '--out', join(tmp, 'o')])
+  assert.notEqual(r.code, 2, `--review, --base and --head are declared; stderr: ${r.stderr}`)
+})

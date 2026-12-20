@@ -5047,6 +5047,75 @@ test('intake skills — only the report and the intake record import readIntake'
   assert.deepEqual(stray, [], 'a module other than lib/report.mjs reads the intake record')
 })
 
+// --- replay prose (spec: evals/capture, evals/outcome-fixtures, evals/outcome-run) ---
+//
+// The prose that tells a person how to draft a reviewer-replay case, what a
+// replay case is, and what a boundary has to deny. Tokens only: a reword that
+// keeps the token passes, one that drops it fails. The held-out share is named by
+// its `interlock limits` row and never stated by value in prose.
+
+const replayText = (...parts) => {
+  const path = join(ROOT, ...parts)
+  assert.ok(existsSync(path), `${parts.join('/')} must exist`)
+  return readFileSync(path, 'utf8')
+}
+
+test('replay prose — the evals skill fences the review capture form and holds its tokens', () => {
+  const skill = replayText('skills', 'evals', 'SKILL.md')
+  assert.ok(
+    skill.includes('interlock evals capture --review <findings file> --base <sha> --head <sha> --out <dir>'),
+    'skills/evals/SKILL.md fences the --review form'
+  )
+  for (const t of ['unconfirmed', 'probes/', 'REVIEW CAPTURE: not available in this CLI']) {
+    assert.ok(skill.includes(t), `skills/evals/SKILL.md lacks ${t}`)
+  }
+})
+
+test('replay prose — docs/14-evals.md holds the replay tokens', () => {
+  const doc = replayText('docs', '14-evals.md')
+  for (const t of ['replay case', 'held back', 'held out', '--boundary', 'evals/ship/replay.mjs']) {
+    assert.ok(doc.includes(t), `docs/14-evals.md lacks ${t}`)
+  }
+})
+
+test('replay prose — the replay README holds its tokens', () => {
+  const readme = replayText('evals', 'ship', 'replay', 'README.md')
+  for (const t of ['interlock limits', '--boundary', 'CHRONOMETER_ROOT', 'packageHolds']) {
+    assert.ok(readme.includes(t), `evals/ship/replay/README.md lacks ${t}`)
+  }
+})
+
+test('replay prose — no prose states the held-out share by value', async () => {
+  const { EVAL_CAPS } = await import('../lib/limits.mjs')
+  const share = EVAL_CAPS.replayHeldOutPercent
+  assert.ok(Number.isInteger(share), 'EVAL_CAPS.replayHeldOutPercent is published')
+  const pair = new RegExp(`(?<!\\d)${share}(?!\\d)`)
+  for (const parts of [['skills', 'evals', 'SKILL.md'], ['docs', '14-evals.md'], ['evals', 'ship', 'replay', 'README.md']]) {
+    assert.doesNotMatch(replayText(...parts), pair, `${parts.join('/')} must not state the share ${share}; name the interlock limits row`)
+  }
+})
+
+test('replay prose — one CHANGELOG section names the replay surface', () => {
+  const changelog = replayText('CHANGELOG.md')
+  const tokens = ['replay case', '--case', '--boundary', '--review', 'export --chronometer']
+  const sections = changelog.split(/\n(?=## \[)/).filter(s => s.startsWith('## ['))
+  assert.ok(sections.some(s => tokens.every(t => s.includes(t))), `no one CHANGELOG.md section names all of ${tokens.join(', ')}`)
+})
+
+test('replay prose — every committed manifest passes validateManifest', async () => {
+  const mod = await import('../evals/ship/replay-case.mjs')
+  assert.equal(typeof mod.validateManifest, 'function', 'validateManifest is exported')
+  for (const dir of ['cases', 'retired']) {
+    const base = join(ROOT, 'evals', 'ship', 'replay', dir)
+    if (!existsSync(base)) continue
+    for (const name of readdirSync(base).filter(f => f.endsWith('.json'))) {
+      const result = mod.validateManifest(JSON.parse(readFileSync(join(base, name), 'utf8')))
+      const problems = Array.isArray(result) ? result : (result && result.problems) || (result && result.ok === false ? ['refused'] : [])
+      assert.deepEqual(problems, [], `evals/ship/replay/${dir}/${name} is not a valid manifest`)
+    }
+  }
+})
+
 // --- the probe and the evidence check in the settle skill (design section 9 of carry-run-evidence-to-the-merge) ---
 
 test('probe prose — the settle skill fences the probe line before the first merge-confidence line and carries --probe', () => {

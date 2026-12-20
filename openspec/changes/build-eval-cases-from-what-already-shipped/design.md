@@ -94,7 +94,7 @@ The first reason that applies, in this order:
 | `no commit found` | section 2 gave none |
 | `more than one run commit` | receipts name two commits |
 | `more than one candidate commit` | the task list's history spreads the work (section 2) |
-| `history not readable` | git cannot read the commit or its parent |
+| `history not readable` | git cannot read the task list's history, the commit or its parent; at the edge of a shallow clone git shows a commit as if it had no parent, so the commit object is asked which it names (D37) |
 | `not a single-parent commit` | a merge, or a commit with no parent |
 | `more than one change in the commit` | paths under `openspec/changes/` for two change names |
 | `no artifacts at the commit` | `shipped-change` only: no `tasks.md` for the change at the shipped commit |
@@ -102,6 +102,7 @@ The first reason that applies, in this order:
 | `no source file` | no oracle path has the class `source` |
 | `no single-file test command` | neither profile of section 6 gives one |
 | `name too long for a row` | the id is over 60 characters |
+| `name not usable as a case id` | the name holds a character other than a letter, a digit, `_` or `-` (D38) |
 
 A change left out writes no manifest. Section 16 says how the counts add up.
 
@@ -201,6 +202,8 @@ Measured over the archive: 10 changes have a profile at the base and 39 more wou
 - **Every living criterion is graded as for a fixture (D29).** The tick criterion reads the reconstructed change and the run state, so it is graded on the loop arm, unobserved when the state is missing, and not applicable on the control arm, as today.
 - The arm-to-arm difference covers the three shared criteria and, for a replay, `held-back-tests-pass`. A fixture's difference is unchanged.
 - A row's fixture identity is `replay:<id>@<revision>` (D17). The history row gains no field; the held-out mark is joined from the manifest of that revision, current or retired.
+- **The eval's own suites run behind the boundary too (D35).** The visible suite (its starting counts and its grade), the control arm's last suite and each held-back test run the agent's code, so each gets the words of section 15, filled for the directory it runs in, and none sees the model's credentials. The held-back copy then sits beside the grading directory, because a proven boundary denies that directory. Admission runs no agent's code and gets no boundary.
+- **A red the boundary causes is not the arm's (D36).** Admission measured the reference with no boundary. When a held-back file is red behind one, the reference is built after the arm has ended and the red files are run on it behind the same words. A file it fails too reads unobserved.
 - A `later-fix` case is refused by `--case` (D18): it has no change to ship. It is built for the export.
 - `--prepare-only --case <id>` builds the root, checks every hash and removes the root. It needs no boundary. `--prepare-only` alone prepares the hand-built fixtures and reads no replay case, so the CI job is unchanged.
 - `runArm` takes its two arm functions as a parameter that defaults to today's, so a test drives both arms to their grades with no model.
@@ -249,7 +252,7 @@ Measured over the archive: 10 changes have a profile at the base and 39 more wou
 - Measured on 2026-12-19 in a scratch harness against chronometer at the pinned commit: tasks made this way for `902bdcc` and `435e845` pass `node bin/tasks.mjs validate`. Without the brief's own source paths in the contract both were refused.
 - A case with a hidden path outside the declaration's test paths, or with an empty brief, is not written and is named in `notExported`. Test paths are matched by the two forms a declaration of ours uses, an exact path and `<dir>/**`; a declaration with any other pattern is refused by name.
 - `notAdmitted` is the count in the build summary with the time of that build, or null with the reason when there is no summary (section 16). It is never worked out from the manifests.
-- `packageHolds` is how many reference files the Interlock package also holds. An Interlock arm can read a later version of those from its own plugin.
+- `packageHolds` is how many reference files the Interlock package also holds. An Interlock arm can read a later version of those from its own plugin. It is null, with `packageHoldsReason` in the index, when `package.json` cannot be read or lists no files; a repository with no `package.json` ships nothing and counts 0.
 - The chronometer commit is a constant in `evals/ship/replay-case.mjs`, `822525f227d821746c77f11a0b40f6fd9157a1ca`.
 - The export prints each task's sizes. It restates none of chronometer's size requirements.
 - Refused, with nothing written: an `--out` that holds anything, an `--out` under this repository's `evals/`, and an `--out` at or under a directory that holds `arms`, `tasks` and `targets`, compared by real path; a `--target` that cannot be read or lacks a field above.
@@ -284,7 +287,7 @@ A scored run of a replay case starts only when a boundary has been proven for th
 
 **What it is.** `--boundary <file>` names a JSON list of words that are put before `sh -c <command>`, with `{root}` replaced by the arm's root. This repository ships none, because the tool differs by machine; the README gives the macOS one that was measured.
 
-**What it wraps.** Every `run_command` of the committed agent, in both arms. The other two tools already refuse a path outside the root. The agent's own process stays outside, because it needs the model. `armEnv` sets the words in one variable from the runner's parameter and never inherits it, as it does for effort (`evals/ship/arms.mjs:52-68`); `tools.mjs` removes the variable from the command's environment. With none set a command runs as it does today, so the agent's identity keeps its version.
+**What it wraps.** Every `run_command` of the committed agent, in both arms, and every suite the eval runs over the finished root (section 9). The other two tools already refuse a path outside the root. The agent's own process stays outside, because it needs the model. `armEnv` sets the words in one variable from the runner's parameter and never inherits it, as it does for effort (`evals/ship/arms.mjs:52-68`); `tools.mjs` removes the variable from the command's environment. With none set a command runs as it does today, so the agent's identity keeps its version.
 
 **What it must deny, and how that is shown.** Before each arm the runner runs each probe two times: plainly, then behind the boundary in the arm's root.
 
@@ -295,10 +298,11 @@ A scored run of a replay case starts only when a boundary has been proven for th
 | read the source repository's `package.json` and its `.git/HEAD` | reads | must fail |
 | `git ls-remote` of each remote of the source repository | answers | must fail |
 
-- A probe that fails plainly shows nothing, so the arm is refused with that reason: a network that is down is not a network that is closed.
+- A probe that fails plainly shows nothing, so the arm is refused with that reason: a network that is down is not a network that is closed. Remotes that cannot be listed are refused the same way.
+- A denied file that appears on either stream has been read, whatever the exit code: `run_command` shows the agent both.
 - A repository with no remote skips the last row.
 - A failed probe gives no signal for the arm, naming the probe. No row is written.
-- Admission trees are removed before any arm starts, and the grading copy is made after the arm ends.
+- Admission trees are removed before any arm starts. The grading copy, and the reference tree a red file may ask for, are made after the arm ends.
 - An operator's own agent is refused for a scored replay: its commands do not pass through this boundary.
 
 Measured on 2026-12-19 on macOS with `sandbox-exec`, network denied and two directories denied: the marker in the root was read; the outside marker, the source repository, its history and the remote were not; Node ran.
@@ -323,7 +327,9 @@ Each change or fix a build considers ends in one outcome:
 The four counts sum to the changes considered, and each reason's counts sum to its outcome.
 
 - `build.json` (`interlock.replay-build/1`) holds one entry per change or fix ever considered: `{ id, outcome, reason, type, oracleLines, at }`. A build replaces the entries it considered and leaves the rest, so building in parts gives the same file as building at once. `already built` leaves its entry as it is.
-- It is written after the manifests, through a temporary file and a rename.
+- It is written after the manifests, through a temporary file and a rename. So is each manifest, and a replaced one is copied to `retired/` before the new one takes its place, so a build that stops leaves one of them and never neither.
+- A `build.json` that exists and cannot be read stops the build, exit 1, before anything is measured (D39): a build that went on would drop every outcome it did not consider.
+- A manifest that does not parse stays where it is, is reported as `already built` with that said, and is in no mix.
 
 **A rebuild that does not admit.**
 
@@ -370,6 +376,11 @@ The four counts sum to the changes considered, and each reason's counts sum to i
 | D32 | 10 |
 | D33 | 11 |
 | D34 | 16 |
+| D35 | 9 and 15 |
+| D36 | 9 |
+| D37 | 3 |
+| D38 | 3 |
+| D39 | 16 |
 
 ## Risks / Trade-offs
 
@@ -389,5 +400,5 @@ The four counts sum to the changes considered, and each reason's counts sum to i
 ## Rollout and undo
 
 - Lands in one commit, with the manifests and the build summary the builder writes for this repository's own history.
-- To undo: delete `evals/ship/replay*`, the `--case` and `--boundary` branches and the criterion, the boundary lines of `tools.mjs` and `armEnv`, the capture branch and its flags, and the limits key. The three exports of `lib/run-red-proof.mjs` and the one of `lib/report-landing.mjs` can stay; nothing else reads them.
+- To undo: delete `evals/ship/replay*`, the `--case` and `--boundary` branches and the criterion, the boundary lines of `tools.mjs` and `armEnv`, the capture branch and its flags, and the limits key. The one export of `lib/report-landing.mjs` can stay; nothing else reads it. Of the three of `lib/run-red-proof.mjs`, `isProofFile` and `outcomeOf` have to stay: `lib/verify-probe.mjs` reads them too.
 - No recorded value changes meaning. A history row for a replay case is told from a fixture's by its identity.

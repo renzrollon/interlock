@@ -1,0 +1,17 @@
+{
+  "name": "interlock",
+  "repo": { "env": "INTERLOCK_REPO", "default": "~/IdeaProjects/specflow" },
+  "projectDir": ".",
+  "node": "20.0.0",
+  "runner": "node-test",
+  "install": null,
+  "testFiles": ["test/**/*.test.mjs"],
+  "testPaths": ["test/**"],
+  "sourcePaths": ["cli/**", "lib/**", "hooks/**", "workflows/**", "skills/**", "agents/**", "shared/**", "types/**", "evals/**"],
+  "frozen": [],
+  "strip": [],
+  "requiredAllowed": ["test/**", "README.md", "CHANGELOG.md"],
+  "staticTools": [],
+  "briefLine": "tests required, node:test, no sleeping, no ports, no new dependencies",
+  "checkCommit": "a41e0b5571ab4aaa8087a4a7563d8b3fa5249d6c"
+}

@@ -60,6 +60,18 @@ written to establish these conventions. Where a case needs a fixture workspace,
 use `case.yaml` with `context.scaffold_script` and run with `--scaffold`;
 otherwise the same `case.yaml` shape without it.
 
+### A reviewer-replay draft
+
+When the observed failure is a review that missed what a later review caught, draft the case from the findings and the two commits, not by hand:
+
+```
+interlock evals capture --review <findings file> --base <sha> --head <sha> --out <dir>
+```
+
+It keeps findings of blocker or warning severity that name a file in the diff, and writes the case, its scaffold, one grader per finding and a `probes/` file per grader. Every grader is **unconfirmed**: its pattern only finds the file name, so two findings on one file get the same pattern, and the draft fails the probe check in `test/evals.test.mjs` until a person has written a pattern that tells the finding apart from a text that names the file and reports no defect. Do that, or ask the user, before the case enters the suite. If the CLI answers an unknown flag with exit 2, print `REVIEW CAPTURE: not available in this CLI` and draft nothing by hand.
+
+For a case built from a shipped change and its tests, use `node evals/ship/replay.mjs`; `docs/14-evals.md` and `evals/ship/replay/README.md` hold what that needs.
+
 ## 2. Choosing a grader — cheapest that expresses the assertion
 
 The harness has six grader types. Four are free and deterministic — `regex`,

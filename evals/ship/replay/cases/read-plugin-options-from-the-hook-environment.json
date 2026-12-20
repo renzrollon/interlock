@@ -1,0 +1,101 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "read-plugin-options-from-the-hook-environment",
+  "revision": "eae034c29fab",
+  "kind": "shipped-change",
+  "change": "read-plugin-options-from-the-hook-environment",
+  "fixes": null,
+  "base": "27be0066ac65cc639fe5b7fca7ec4f5d14a3a20d",
+  "commit": "b1467fc648f361148651d0fd3ba30e4785b1b2b7",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/read-plugin-options-from-the-hook-environment",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/hooks.test.mjs",
+      "sha256": "7c046f639cff896a0c95946ea3db1927e213006129672fe539d8e9c88a04a4d4",
+      "status": "changed",
+      "role": "test",
+      "tests": 115
+    },
+    {
+      "path": "test/spine/package.test.mjs",
+      "sha256": "8e6aaade216ba7ed7567c9e0da60746ddb73d86049768f1cf17d46b5098db872",
+      "status": "changed",
+      "role": "test",
+      "tests": 27
+    }
+  ],
+  "oracle": [
+    {
+      "path": ".claude-plugin/plugin.json",
+      "sha256": "ad5aa281ffb443d025129bde5f00e6ab726b480e5fc0a926a3ec95a4835334b2",
+      "class": "source"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "e66303fa16f6b3df8fd9e7cce1ec6dbfffd2d7edb700fc6eed90db01404b19a4",
+      "class": "prose"
+    },
+    {
+      "path": "README.md",
+      "sha256": "3d774841a5169390aed64e9ace1ae65ee6324602205f87a7f729abfb8c742052",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "bab0908fc9e2c6c0d8d4c1e43437088f0c736977d65712837ed61e108ee7d019",
+      "class": "prose"
+    },
+    {
+      "path": "docs/13-the-guards.md",
+      "sha256": "f60d3b23daba327c130b437ffb6d769e2ed79b84e24c361fe56e0cf0634ed313",
+      "class": "prose"
+    },
+    {
+      "path": "hooks/notify-option.mjs",
+      "sha256": "4290f87537bdf918798d4673f9f7cccd4d9bfcbe4830afc74458836e852a2c9c",
+      "class": "source"
+    },
+    {
+      "path": "hooks/preflight.mjs",
+      "sha256": "8fa38691e47b4f0bfaa891bdba2a270b31d262b3cb307fb4cb681c62816e0ac1",
+      "class": "source"
+    },
+    {
+      "path": "lib/notify.mjs",
+      "sha256": "64952e7a54a0bfa58dfb646a8a67ae1669b2b6a2fd9acb693ed5956ead10a33b",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 4,
+    "oracleLines": 870,
+    "heldBackFiles": 2,
+    "heldBackTests": 142
+  },
+  "type": "fix",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:00:55.141Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/hooks.test.mjs",
+        "test/spine/package.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/hooks.test.mjs",
+        "test/spine/package.test.mjs"
+      ]
+    }
+  }
+}

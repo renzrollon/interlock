@@ -1,0 +1,109 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "measure-change-width-before-the-gate",
+  "revision": "ff2262d0a1bc",
+  "kind": "shipped-change",
+  "change": "measure-change-width-before-the-gate",
+  "fixes": null,
+  "base": "6ce2bad4e57b4672125bab93cdb46aea9edc714f",
+  "commit": "f33edff804f3684f28f4eb5f6f4e9821a0efda45",
+  "source": "receipt",
+  "artifacts": "openspec/changes/measure-change-width-before-the-gate",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "5c06f97d1a38ca361d73ca378933fab321ef422bbd2863ceac02967b5f4cfcc7",
+      "status": "changed",
+      "role": "test",
+      "tests": 144
+    },
+    {
+      "path": "test/spine/artifacts.test.mjs",
+      "sha256": "a13521d4c3c835d149d351565c09c3efc8c38b1a55bd02fbb8a4e40fe3b80a4b",
+      "status": "changed",
+      "role": "test",
+      "tests": 37
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "05e06199a125a7ce58c5c2f25ebe34c6eea88b7ee462a0e91d0b018466555ad1",
+      "status": "changed",
+      "role": "test",
+      "tests": 49
+    },
+    {
+      "path": "test/spine/spec-meter.test.mjs",
+      "sha256": "69be3e5b0b029e397f9b0480b4b0bd0f1ea58d10b2a8b7e65237ba088c6543ac",
+      "status": "changed",
+      "role": "test",
+      "tests": 39
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "81f0d5d7fef4e6e19d743276f1e56b6aa50c9e3957508764139a2fc38a79d289",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "63a62c10b965cc204f06bf47b2d291d8afd581ee941105e2b8c52a9634826cf9",
+      "class": "prose"
+    },
+    {
+      "path": "lib/artifacts.mjs",
+      "sha256": "6bc9ef2d47f8882b8c5ada80613b6a8e29f7f225ab778d2084664e6c823d31d7",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "621bcd0a86fa4a8dfbb25c579b127514badf360cbab229d756f44ea1d1ef6c77",
+      "class": "source"
+    },
+    {
+      "path": "lib/spec-meter.mjs",
+      "sha256": "6834da2fe018b25c55f18136a7112f64d125641d1047574a2600dd195c0bd885",
+      "class": "source"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "sha256": "ecc8d1232cd7ed63d9c072daa5f0d8893631936d8773b914fa395f95740b9b3e",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 3,
+    "oracleLines": 2056,
+    "heldBackFiles": 4,
+    "heldBackTests": 269
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T16:51:35.991Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/artifacts.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/spec-meter.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/artifacts.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/spec-meter.test.mjs"
+      ]
+    }
+  }
+}

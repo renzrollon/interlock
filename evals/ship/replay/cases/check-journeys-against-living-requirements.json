@@ -1,0 +1,186 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "check-journeys-against-living-requirements",
+  "revision": "3451db1588bc",
+  "kind": "shipped-change",
+  "change": "check-journeys-against-living-requirements",
+  "fixes": null,
+  "base": "a676dce209b4da169c9a7c54d79de1c10fba967f",
+  "commit": "dab20a150e81bd212bc09ee904225eae0e38e935",
+  "source": "receipt",
+  "artifacts": "openspec/changes/check-journeys-against-living-requirements",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "base"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "914763c884eb52b48a04047d10598685e2a8c001dddcfe2a805fc984e72d47ca",
+      "status": "changed",
+      "role": "test",
+      "tests": 241
+    },
+    {
+      "path": "test/spine/artifacts.test.mjs",
+      "sha256": "a10d86bc3bbc772bf1a32a45e66d5555771316832c26fdc90008431f8c065310",
+      "status": "changed",
+      "role": "test",
+      "tests": 67
+    },
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "bb762537a39b080848da8c0d8413dcde3140c77aff8df3714909c4ad78325fe8",
+      "status": "changed",
+      "role": "test",
+      "tests": 357
+    },
+    {
+      "path": "test/spine/drift.test.mjs",
+      "sha256": "17056908041683b8adf41c7bef7655cbfb6c35c00a375fb76943d9996e81c6bc",
+      "status": "changed",
+      "role": "test",
+      "tests": 44
+    },
+    {
+      "path": "test/spine/journeys.test.mjs",
+      "sha256": "9e46860e0afa44a2cd977724ce332dd793701b248e7f28d404e5cb1df6df55f6",
+      "status": "added",
+      "role": "test",
+      "tests": 58
+    },
+    {
+      "path": "test/spine/ready.test.mjs",
+      "sha256": "4f02d471e06518a366fbddc7ee284e152f363d711a57f6c5922a81f457ed5052",
+      "status": "changed",
+      "role": "test",
+      "tests": 54
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "51a975958cafa2b206430330209c57288d58145a8f28ac0c8b71d99241878fd6",
+      "status": "changed",
+      "role": "test",
+      "tests": 343
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "9ce8f6425df46637a9acc9b2a22c42fc926976603854aebba40fe735f0f60bc3",
+      "class": "prose"
+    },
+    {
+      "path": "README.md",
+      "sha256": "c0186df2144726798a7f5888e0681f1bab14b1f80df53a0e621bc1b41f90f24a",
+      "class": "prose"
+    },
+    {
+      "path": "docs/02-the-checkpoint.md",
+      "sha256": "9e9234f6de73c2ac1d304d25fc0dfc688ba2d04407f27f07d4e484f46a541368",
+      "class": "prose"
+    },
+    {
+      "path": "docs/03-openspec-vs-interlock.md",
+      "sha256": "b9df7fc8eee2fd1e6fa2a5c0f85eed9b91e638dca77613239b5080c329ac2771",
+      "class": "prose"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "b87ab4f3b3414f8d7c240e9e4324f57fbf3677bce4264d0462c88a72776d5755",
+      "class": "prose"
+    },
+    {
+      "path": "docs/05-continuity.md",
+      "sha256": "d1f6c219dcfd033e0ff69ce2078f7432bb9538fd43a001e18e5c2a24dd674681",
+      "class": "prose"
+    },
+    {
+      "path": "docs/06-why-it-works.md",
+      "sha256": "4ae91544a8c56cbcfbc46aa587aa32ed8a248cc23c636324f07615622ca3849e",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "7bc65a0a0bc9421e5ed93148c2052322a540c7abc3923281317e1fc4de9dbbe5",
+      "class": "prose"
+    },
+    {
+      "path": "docs/14-evals.md",
+      "sha256": "70b64c1b17f2f1520253a6da7ba9ef83958a44de2b5b9ee4deff1b39e00178c7",
+      "class": "prose"
+    },
+    {
+      "path": "docs/16-upgrading.md",
+      "sha256": "2b10d49fe04472974792bc566b888d87ffec4223ce3dd4f6178e6ca4b008f2bc",
+      "class": "prose"
+    },
+    {
+      "path": "lib/artifacts.mjs",
+      "sha256": "a3bf355aad0e17a82a3eb97bc55ee3f944e2bc90d4a8eba707c963b3e27e2284",
+      "class": "source"
+    },
+    {
+      "path": "lib/drift.mjs",
+      "sha256": "7ec11861cac6e6a98f94c66b414a2b2de52e28eced67874ab0c0fa2765657dd1",
+      "class": "source"
+    },
+    {
+      "path": "lib/journeys.mjs",
+      "sha256": "6c2274b46b48ae9354b333ce9891394514ea99090c750621478a1aca003b055c",
+      "class": "source"
+    },
+    {
+      "path": "shared/JOURNEYS.md",
+      "sha256": "9a87ee8ee35507af263f432c047aab4d06079d96658acf60b692796cda0927c4",
+      "class": "prose"
+    },
+    {
+      "path": "skills/settle/SKILL.md",
+      "sha256": "8f0ecc96bed19106ee892103d361c7ed13d62d5c951707f9acd8ab13e75db3fa",
+      "class": "prose"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "sha256": "6d9047ca23c69104445b8b24cad05e0280dd380767de62ba392cff525fd1c616",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 3,
+    "oracleLines": 1642,
+    "heldBackFiles": 7,
+    "heldBackTests": 1164
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T15:58:12.383Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/artifacts.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/drift.test.mjs",
+        "test/spine/journeys.test.mjs",
+        "test/spine/ready.test.mjs",
+        "test/spine/run.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/artifacts.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/drift.test.mjs",
+        "test/spine/journeys.test.mjs",
+        "test/spine/ready.test.mjs",
+        "test/spine/run.test.mjs"
+      ]
+    }
+  }
+}

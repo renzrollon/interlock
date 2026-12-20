@@ -105,6 +105,40 @@ The eval SHALL start an arm on a replay case only when the commands its agent ru
 - **WHEN** a replay case is to be scored
 - **THEN** the eval refuses, because that agent's commands do not pass through the boundary
 
+#### Scenario: Failure — a boundary that prints what it denies
+
+- **GIVEN** a boundary that writes the denied file to either stream and then exits 1
+- **WHEN** the probes run
+- **THEN** that probe fails, because the agent is shown both streams of a command that failed
+
+#### Scenario: Failure — remotes that cannot be listed
+
+- **GIVEN** a source repository whose remotes git cannot list
+- **WHEN** the probes run
+- **THEN** the arm gives no signal and the reason says the probe could not tell, and the remote probe is not skipped
+
+### Requirement: A suite the eval runs over an agent's work SHALL run behind the same boundary
+
+For a scored replay, the eval SHALL put the proven boundary before every suite it runs itself: the visible suite, for its starting counts and for the grade, the control arm's last suite, and each held-back test. It SHALL prove the boundary before it runs any of them. It SHALL withhold the model's credentials from each, as it does from the agent's commands.
+
+#### Scenario: Happy path — every suite is behind the boundary
+
+- **GIVEN** a scored replay with a proven boundary
+- **WHEN** an arm has been run and graded
+- **THEN** the starting counts, the graded visible suite and each held-back test ran behind it, with the words filled for the directory each ran in
+
+#### Scenario: Edge case — a test the boundary stops
+
+- **GIVEN** a held-back test that is red, and that the recorded reference fails too behind the same boundary
+- **WHEN** the case is graded
+- **THEN** `held-back-tests-pass` is unobserved for that file, and the reason says it measures the boundary and not the arm
+
+#### Scenario: Failure — a planted test that reads the key
+
+- **GIVEN** a finished root that holds a test which fails when it can read the model's API key, and an eval that was given one
+- **WHEN** the case is graded
+- **THEN** that test passes, in the visible suite and as a held-back test
+
 ### Requirement: The loop arm SHALL give no signal when its own package holds the answer
 
 The loop's agents need the Interlock package behind the boundary. When that package ships a path the case lists as a reference file, the loop arm SHALL give no signal, and the reason SHALL give the count. The control arm SHALL still be graded. The difference between the arms SHALL then be unavailable, as it is for any arm that did not run.

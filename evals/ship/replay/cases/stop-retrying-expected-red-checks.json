@@ -1,0 +1,132 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "stop-retrying-expected-red-checks",
+  "revision": "3e443b5bb208",
+  "kind": "shipped-change",
+  "change": "stop-retrying-expected-red-checks",
+  "fixes": null,
+  "base": "1fd2145861c30fddc949420730a522e4d3c78c82",
+  "commit": "9b5b6a56ce5fcec181e99a229c7c8ab724763720",
+  "source": "receipt",
+  "artifacts": "openspec/changes/stop-retrying-expected-red-checks",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "a4094578ec278eed7e5151e56032dd46ed5096d5b7e6e10079a0529b778bc697",
+      "status": "changed",
+      "role": "test",
+      "tests": 177
+    },
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "355b67ecd1f028361ab0cc58b9536c746c5ba696c305e9ee7bca6eefa8b59c5c",
+      "status": "changed",
+      "role": "test",
+      "tests": 278
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "b23d9e2c0bca5d55e76ac8d395ba7a24ec69a45e9530daafb21130a5ee4a3c37",
+      "status": "changed",
+      "role": "test",
+      "tests": 56
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "230bf052d20c213ef02ee395c8273709e5ad239bf4bb430a769c365cc2d82538",
+      "status": "changed",
+      "role": "test",
+      "tests": 330
+    },
+    {
+      "path": "test/spine/waves.test.mjs",
+      "sha256": "97c281f2bf674a8a97b716003ebbf77281dd6d46faa50f1c1f567acb4fd8d48b",
+      "status": "changed",
+      "role": "test",
+      "tests": 258
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "sha256": "4ba7255b7add3a3f0462a2f3388e98b89dc2fbed513432bf7b0d6d1c4b536ea5",
+      "status": "changed",
+      "role": "test",
+      "tests": 229
+    }
+  ],
+  "oracle": [
+    {
+      "path": "cli/interlock",
+      "sha256": "0d9ac24d18b5ab1e93d7329f585091937c68406d2d46bd9eaa889c315051f52d",
+      "class": "source"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "9be9cb82d2ba17e7f656fb2c63cf1edcbf0f818bf257fb0c8f4dc1075ae66415",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "6497aeffbf92c34bbd432ad1ab2ac71166e7dddc522f063c1136823438d38901",
+      "class": "prose"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "b5037d00052918bfcd13a3771c083ca4119326159507f1767df5455d44f7410e",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "ce828c8d57e4f1cf906a0cb9a663c58cfc0dafbaff96156a2eeea67da0d54c98",
+      "class": "source"
+    },
+    {
+      "path": "lib/waves.mjs",
+      "sha256": "22ac9911da8053157a86f19b66e4dd8e2e8a979b4014262c873bde7d6b87ea52",
+      "class": "source"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "sha256": "2fecee807a2e7fc084e64536155e1248c957ce99c07c9bacb2c0746de5bf4984",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 4,
+    "oracleLines": 14500,
+    "heldBackFiles": 6,
+    "heldBackTests": 1328
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:47:38.212Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/waves.test.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/waves.test.mjs",
+        "test/workflows.test.mjs"
+      ]
+    }
+  }
+}

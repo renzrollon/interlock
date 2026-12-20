@@ -46,13 +46,13 @@ These stay true and are not moved:
 - `test/spine/ship-eval-agent.test.mjs:193-260`, the agent's tools. With no boundary set a command runs as it does today, and the agent's identity keeps its version.
 - `test/spine/evals-capture.test.mjs`, every test of the trajectory capture. The `--run` path behaves as it does today.
 - `test/spine/run-red-proof.test.mjs`, every existing test. Three functions gain `export` and nothing else.
-- `test/spine/report.test.mjs:1410-1420`, the report's exact git call list. The report makes no new call.
+- `test/spine/report.test.mjs:1427, 3322`, the report's exact git call list. The report makes no new call.
 - `test/spine/package.test.mjs:385-445`, the size pin. `cli/interlock` gets smaller.
 - `.github/workflows/ci.yml:204-232` and `test/spine/github-workflows.test.mjs`. No workflow is edited.
 
 ## 1. Failing tests first
 
-- [ ] 1.1 Write `test/spine/ship-replay-case.test.mjs`, every test named `replay case —`, for `evals/ship/replay-case.mjs`, which does not exist yet; 2.1 turns it green.
+- [x] 1.1 Write `test/spine/ship-replay-case.test.mjs`, every test named `replay case —`, for `evals/ship/replay-case.mjs`, which does not exist yet; 2.1 turns it green.
   - `validateManifest`: a full manifest holds; a seven-character `base`, a missing `heldBack` hash, an unknown `kind`, an unknown schema, a `later-fix` with no `fixes`, an id over 60 characters and a `revision` that does not match the manifest's own fields are each refused with the field named.
   - `revisionOf`: the same for another `admitted.at`, Node or `heldBack[].tests`; different for another commit, test hash, command or held-out mark.
   - `chooseCommit` over plain facts, each commit with its status and its boxes by task id: one receipt commit gives `source: receipt`; an added list with ticked boxes, a later commit that adds a ticked task and a deletion give the first with `tasks-history`; a later commit that ticks a box open in the first gives `more than one candidate commit` with both ids; two distinct receipt commits give `more than one run commit`; a list never ticked, and a deletion alone, give `no commit found`.
@@ -69,21 +69,21 @@ These stay true and are not moved:
   - `chronometerTask` maps a manifest and a declaration to `task.json`, with support files in `hidden` and `strip` only when given; `contractOf` lists each reference module a hidden file imports by a named, a namespace and a literal dynamic import, with the names, then the source paths the brief names; `briefOf` holds no commit id and ends with the brief line.
   - **Verify (red):** `node --test --test-name-pattern "replay case —" test/spine/ship-replay-case.test.mjs` fails.
 
-- [ ] 1.2 Extend `test/spine/limits.test.mjs`, tests named `replay held-out —`; 2.1 turns it green.
+- [x] 1.2 Extend `test/spine/limits.test.mjs`, tests named `replay held-out —`; 2.1 turns it green.
   - `EVAL_CAPS.replayHeldOutPercent` is an integer from 1 to 99; `node cli/interlock limits` prints one row for it and `--json` holds it.
   - **Verify (red):** `node --test --test-name-pattern "replay held-out —" test/spine/limits.test.mjs` fails.
 
-- [ ] 1.3 Extend `test/spine/run-red-proof.test.mjs`, tests named `red proof exports —`; 2.2 turns it green.
+- [x] 1.3 Extend `test/spine/run-red-proof.test.mjs`, tests named `red proof exports —`; 2.2 turns it green.
   - The test-file rule, the single-file command builder and the exit-code reading are exports, read through a namespace import: a path under `fixtures/` is refused; `<path>` is filled and quoted; 0, 1, 125, 126 and 137 read passes, red, red, could not run, could not run.
   - **Verify (red):** `node --test --test-name-pattern "red proof exports —" test/spine/run-red-proof.test.mjs` fails.
 
-- [ ] 1.4 Extend `test/spine/report-landing.test.mjs`, tests named `later fix commits —`; 2.3 turns it green.
+- [x] 1.4 Extend `test/spine/report-landing.test.mjs`, tests named `later fix commits —`; 2.3 turns it green.
   - The new export returns, for each landed run, its run id, change, commit, landing time and the commit ids its later-fix count counted; the list's length equals `laterFixes` for every run of the existing later-fix fixtures.
   - A run whose window is open, or that added no file, has no list. A fix after the window is in no list.
   - A fix that changes files two runs added is in both lists.
   - **Verify (red):** `node --test --test-name-pattern "later fix commits —" test/spine/report-landing.test.mjs` fails.
 
-- [ ] 1.5 Write `test/spine/ship-replay-git.test.mjs`, every test named `replay git —`, for `evals/ship/replay-git.mjs`; 2.4 turns it green.
+- [x] 1.5 Write `test/spine/ship-replay-git.test.mjs`, every test named `replay git —`, for `evals/ship/replay-git.mjs`; 2.4 turns it green.
   - `exportTree` writes the tree of a commit into a directory outside the scratch repository, including a file a later commit deleted and without a file a later commit added; the repository's index, status and worktree list are what they were, with a dirty working tree; a root inside the repository is refused.
   - `exportTree` works while the scratch repository holds an `index.lock`, and leaves that file in place.
   - `commitFacts` returns the parents, the subject, the body and the paths with their status. `taskListHistory` returns the commits that added or changed a task list, oldest first, with each one's boxes by task id, and no commit that deleted it.
@@ -93,7 +93,7 @@ These stay true and are not moved:
   - A commit the history does not hold gives `history not readable`, with nothing thrown.
   - **Verify (red):** `node --test --test-name-pattern "replay git —" test/spine/ship-replay-git.test.mjs` fails.
 
-- [ ] 1.6 Extend `test/spine/evals-capture.test.mjs`, tests named `review capture —`; 2.5 turns it green.
+- [x] 1.6 Extend `test/spine/evals-capture.test.mjs`, tests named `review capture —`; 2.5 turns it green.
   - With `--review`, `--base`, `--head` and `--out` over a scratch repository: a case file, a scaffold script, and one grader and one probe file per kept finding are written; the provenance names the findings file, both full ids and the read, kept and dropped counts.
   - The case file holds what `evals/review-recall-pr28/case.yaml` holds for `scaffold_script`, `allowed_tools`, `max_turns` and `timeout_seconds`, read from that file and not copied into the test; its prompt holds `/interlock:review-code` and both full ids; `smoke` is not a tag; `scaffold.sh` fetches both by full id.
   - A finding outside the diff, a suggestion and a repeat are each dropped under their reason; `BLOCKER` is kept.
@@ -104,11 +104,11 @@ These stay true and are not moved:
   - *(guard)* Every existing trajectory-capture test passes unchanged.
   - **Verify (red):** `node --test --test-name-pattern "review capture —" test/spine/evals-capture.test.mjs` fails.
 
-- [ ] 1.7 Extend `test/spine/cli-arguments.test.mjs`, tests named `evals capture flags —`; 2.5 turns it green.
+- [x] 1.7 Extend `test/spine/cli-arguments.test.mjs`, tests named `evals capture flags —`; 2.5 turns it green.
   - `evals capture` accepts `--review`, `--base` and `--head`; the usage text names all three.
   - **Verify (red):** `node --test --test-name-pattern "evals capture flags —" test/spine/cli-arguments.test.mjs` fails.
 
-- [ ] 1.8 Write `test/spine/ship-replay.test.mjs`, every test named `replay script —`, for `evals/ship/replay.mjs`; 3.1 turns it green. Each form runs as a process of its own.
+- [x] 1.8 Write `test/spine/ship-replay.test.mjs`, every test named `replay script —`, for `evals/ship/replay.mjs`; 3.1 turns it green. Each form runs as a process of its own.
   - `build --change <name>` over a scratch repository with a feature commit, a follow-up that adds a ticked task, an archive commit and no receipt writes one admitted manifest that names the feature commit, writes `build.json`, and prints the mix. A second run reports `already built` and changes no byte of the manifest.
   - `--rebuild` with nothing changed keeps the revision and retires nothing; with a receipt that now names another commit it writes a new revision and the old manifest is under `retired/`.
   - `--rebuild` of a case whose reference now fails retires the manifest; the next `export` does not write it and counts it as not admitted. `--rebuild` with a time bound that no test command can meet keeps the manifest and says so.
@@ -122,7 +122,7 @@ These stay true and are not moved:
   - The declaration this change adds has every field the export reads.
   - **Verify (red):** `node --test --test-name-pattern "replay script —" test/spine/ship-replay.test.mjs` fails.
 
-- [ ] 1.9 Extend `test/spine/ship-graders.test.mjs`, tests named `held-back grader —`; 3.2 turns it green.
+- [x] 1.9 Extend `test/spine/ship-graders.test.mjs`, tests named `held-back grader —`; 3.2 turns it green.
   - *(guard)* A hand-built fixture's criteria do not include `held-back-tests-pass`.
   - `held-back-tests-pass` is met when every file exits 0, unmet and naming the file when one exits 1, unobserved with a reason when a hash does not match, a command exits 127 or fewer tests ran than the manifest records.
   - With unchanged source and a root profile rewritten to a command that exits 0, it is unmet.
@@ -131,7 +131,7 @@ These stay true and are not moved:
   - For a replay case the tick criterion is met when boxes and run state agree, unmet with the task named for a box the state does not record, unobserved with no state, and not applicable on the control arm.
   - **Verify (red):** `node --test --test-name-pattern "held-back grader —" test/spine/ship-graders.test.mjs` fails.
 
-- [ ] 1.10 Extend `test/spine/ship-outcome-eval.test.mjs`, tests named `replay run —`; 3.2 turns it green.
+- [x] 1.10 Extend `test/spine/ship-outcome-eval.test.mjs`, tests named `replay run —`; 3.2 turns it green.
   - `--prepare-only --case <id>` over a scratch repository builds the root, checks the hashes, removes the root and runs no test command; a hash that does not match exits non-zero for that case. It needs no `--boundary`.
   - `--prepare-only` with no `--case` reads no replay manifest.
   - `--case` on a `later-fix` case is refused with the reason that it has no change to ship. `--case` with neither `--prepare-only` nor `--boundary` exits 1 and creates no root. An operator's own agent is refused for `--case`.
@@ -142,14 +142,14 @@ These stay true and are not moved:
   - *(guard)* A hand-built fixture that starts green still gives no signal.
   - **Verify (red):** `node --test --test-name-pattern "replay run —" test/spine/ship-outcome-eval.test.mjs` fails.
 
-- [ ] 1.11 Extend `test/skills.test.mjs`, tests named `replay prose —`; 3.3 turns it green.
+- [x] 1.11 Extend `test/skills.test.mjs`, tests named `replay prose —`; 3.3 turns it green.
   - `skills/evals/SKILL.md` fences `interlock evals capture --review <findings file> --base <sha> --head <sha> --out <dir>` and holds the tokens `unconfirmed`, `probes/` and `REVIEW CAPTURE: not available in this CLI`.
   - `docs/14-evals.md` holds `replay case`, `held back`, `held out`, `--boundary`, `evals/ship/replay.mjs`; `evals/ship/replay/README.md` exists and holds `interlock limits`, `--boundary`, `CHRONOMETER_ROOT` and `packageHolds`; neither file nor the skill holds the held-out share's value as a digit pair bounded by non-digits.
   - `CHANGELOG.md` names `replay case`, `--case`, `--boundary`, `--review` and `export --chronometer` in one section.
   - Every `*.json` under `evals/ship/replay/cases/` and `evals/ship/replay/retired/` passes `validateManifest`.
   - **Verify (red):** `node --test --test-name-pattern "replay prose —" test/skills.test.mjs` fails.
 
-- [ ] 1.12 Write `test/spine/ship-replay-boundary.test.mjs`, every test named `replay boundary —`, for `evals/ship/replay-boundary.mjs`; 2.6 turns it green. Each boundary is a small script in the test's own directory; a remote is a bare repository on disk.
+- [x] 1.12 Write `test/spine/ship-replay-boundary.test.mjs`, every test named `replay boundary —`, for `evals/ship/replay-boundary.mjs`; 2.6 turns it green. Each boundary is a small script in the test's own directory; a remote is a bare repository on disk.
   - `readBoundary`: a list of words is read and `{root}` is filled; a file that is missing, not JSON, or not a list of strings is refused by name.
   - `proveBoundary`: a script that refuses any command naming a path outside the root passes every probe; one that runs each command unchanged fails on the marker in the grading directory, which the result names; one that refuses everything fails on the marker in the root; a remote that does not answer plainly gives the reason that the probe could not tell; a repository with no remote skips that probe.
   - For the loop arm, a version behind the boundary other than the one under test fails by name.
@@ -157,40 +157,40 @@ These stay true and are not moved:
   - `createToolExecutor` with the boundary variable set runs a command behind those words, and the command's own environment does not hold the variable. With none set the spawn is what it is today.
   - **Verify (red):** `node --test --test-name-pattern "replay boundary —" test/spine/ship-replay-boundary.test.mjs` fails.
 
-- [ ] 1.13 Extend `test/evals.test.mjs`, tests named `probe texts —`; 2.5 turns it green.
+- [x] 1.13 Extend `test/evals.test.mjs`, tests named `probe texts —`; 2.5 turns it green.
   - For every case in the suite that holds `probes/`, `probeProblems` returns nothing.
   - Over a scratch suite, a case whose pattern is a bare file path is named with its grader.
   - **Verify (red):** `node --test --test-name-pattern "probe texts —" test/evals.test.mjs` fails.
 
 ## 2. The rules, the git reads, the boundary and the capture flag (make §1 green)
 
-- [ ] 2.1 Add `evals/ship/replay-case.mjs` and the `replayHeldOutPercent` key of `EVAL_CAPS` in `lib/limits.mjs` with its `interlock limits` row (design sections 1 to 4, 6, 7, 9, 11, 12, 16). Pure: no file and no process is read. Depends on 2.2, whose exports it imports.
+- [x] 2.1 Add `evals/ship/replay-case.mjs` and the `replayHeldOutPercent` key of `EVAL_CAPS` in `lib/limits.mjs` with its `interlock limits` row (design sections 1 to 4, 6, 7, 9, 11, 12, 16). Pure: no file and no process is read. Depends on 2.2, whose exports it imports.
   - **Verify:** `node --test test/spine/ship-replay-case.test.mjs test/spine/limits.test.mjs` passes.
 
-- [ ] 2.2 Export the test-file rule, the single-file command builder and the exit-code reading from `lib/run-red-proof.mjs` (design section 4). The red proof calls the same functions; no behaviour changes.
+- [x] 2.2 Export the test-file rule, the single-file command builder and the exit-code reading from `lib/run-red-proof.mjs` (design section 4). The red proof calls the same functions; no behaviour changes.
   - **Verify:** `node --test test/spine/run-red-proof.test.mjs` passes.
 
-- [ ] 2.3 Export from `lib/report-landing.mjs` one pure function that lists each landed run's later-fix commits, built in the loop that counts them (design section 8). The report's output does not change.
+- [x] 2.3 Export from `lib/report-landing.mjs` one pure function that lists each landed run's later-fix commits, built in the loop that counts them (design section 8). The report's output does not change.
   - **Verify:** `node --test test/spine/report-landing.test.mjs test/spine/report.test.mjs` passes.
 
-- [ ] 2.4 Add `evals/ship/replay-git.mjs`: `commitFacts`, `taskListHistory`, `fileAt`, `exportTree` by restoring a commit into a directory outside the repository with a private `GIT_INDEX_FILE`, `agentRoot`, and `runHeldBack` (design sections 2, 5 and 6). Every git call and test command goes through one injected seam; a root inside the repository is refused; a failure is a returned reason. Depends on 2.2, whose command builder it calls.
+- [x] 2.4 Add `evals/ship/replay-git.mjs`: `commitFacts`, `taskListHistory`, `fileAt`, `exportTree` by restoring a commit into a directory outside the repository with a private `GIT_INDEX_FILE`, `agentRoot`, and `runHeldBack` (design sections 2, 5 and 6). Every git call and test command goes through one injected seam; a root inside the repository is refused; a failure is a returned reason. Depends on 2.2, whose command builder it calls.
   - **Verify:** `node --test test/spine/ship-replay-git.test.mjs` passes.
 
-- [ ] 2.5 Add the reviewer-replay draft and `probeProblems` to `lib/evals-capture.mjs`, move the verb's flag handling there from `cli/interlock`, add the three flags to `lib/cli-flags.mjs` and three usage lines to `cli/interlock` (design section 10). `cli/interlock` ends smaller than it started.
-  - **Verify:** `node --test test/spine/evals-capture.test.mjs test/spine/cli-arguments.test.mjs test/spine/cli.test.mjs test/spine/package.test.mjs test/evals.test.mjs` passes; `wc -c cli/interlock` is under 244,684.
+- [x] 2.5 Add the reviewer-replay draft and `probeProblems` to `lib/evals-capture.mjs`, move the verb's flag handling there from `cli/interlock`, add the three flags to `lib/cli-flags.mjs` and three usage lines to `cli/interlock` (design section 10). `cli/interlock` ends smaller than it started.
+  - **Verify:** `node --test test/spine/evals-capture.test.mjs test/spine/cli-arguments.test.mjs test/spine/cli.test.mjs test/spine/package.test.mjs test/evals.test.mjs` passes; `wc -c cli/interlock` is under 245,274.
 
-- [ ] 2.6 Add `evals/ship/replay-boundary.mjs`: the boundary file, the probes, each made plainly and then behind the boundary, the version check and `packageHolds`; and put the boundary's words before the shell of `run_command` in `evals/ship/agent/tools.mjs` when the variable is set (design section 15). Nothing else about the agent's tools changes.
+- [x] 2.6 Add `evals/ship/replay-boundary.mjs`: the boundary file, the probes, each made plainly and then behind the boundary, the version check and `packageHolds`; and put the boundary's words before the shell of `run_command` in `evals/ship/agent/tools.mjs` when the variable is set (design section 15). Nothing else about the agent's tools changes.
   - **Verify:** `node --test test/spine/ship-replay-boundary.test.mjs test/spine/ship-eval-agent.test.mjs` passes.
 
 ## 3. The script, the outcome eval and the prose
 
-- [ ] 3.1 Add `evals/ship/replay.mjs`: `build`, `check`, `list` and `export` with the forms and exit codes of design sections 11, 13 and 16; and `evals/ship/replay/chronometer/target.json`, the declaration of design section 11. `build.json` is written after the manifests, through a temporary file and a rename.
+- [x] 3.1 Add `evals/ship/replay.mjs`: `build`, `check`, `list` and `export` with the forms and exit codes of design sections 11, 13 and 16; and `evals/ship/replay/chronometer/target.json`, the declaration of design section 11. `build.json` is written after the manifests, through a temporary file and a rename.
   - **Verify:** `node --test test/spine/ship-replay.test.mjs` passes; `node evals/ship/replay.mjs list --json` exits 0.
 
-- [ ] 3.2 Teach `evals/ship/run.mjs` `--case` and `--boundary`, give a replay the readiness check in place of solvability, and add `held-back-tests-pass` to `evals/ship/graders.mjs`, graded last and in a copy; pass the boundary through `armEnv` in `evals/ship/arms.mjs` (design sections 9 and 15). `--prepare-only` with no `--case`, and every hand-built fixture, behave as today.
+- [x] 3.2 Teach `evals/ship/run.mjs` `--case` and `--boundary`, give a replay the readiness check in place of solvability, and add `held-back-tests-pass` to `evals/ship/graders.mjs`, graded last and in a copy; pass the boundary through `armEnv` in `evals/ship/arms.mjs` (design sections 9 and 15). `--prepare-only` with no `--case`, and every hand-built fixture, behave as today.
   - **Verify:** `node --test test/spine/ship-graders.test.mjs test/spine/ship-outcome-eval.test.mjs test/spine/ship-fixtures.test.mjs` passes; `node evals/ship/run.mjs --prepare-only` exits 0.
 
-- [ ] 3.3 Write the prose: the reviewer-replay paragraph of `skills/evals/SKILL.md`, the replay section of `docs/14-evals.md`, `evals/ship/replay/README.md`, and the `CHANGELOG.md` entry. The README says:
+- [x] 3.3 Write the prose: the reviewer-replay paragraph of `skills/evals/SKILL.md`, the replay section of `docs/14-evals.md`, `evals/ship/replay/README.md`, and the `CHANGELOG.md` entry. The README says:
   - the held-back tests are public in this repository's history, and what the held-out mark does and does not mean;
   - what a boundary has to deny, the macOS one design section 15 measured, and that another copy of this repository on the machine is the person's to deny;
   - that the loop arm gives no signal on this repository's own cases, and why;
@@ -201,13 +201,13 @@ These stay true and are not moved:
 
 ## 4. The first set
 
-- [ ] 4.1 Run `node evals/ship/replay.mjs build --all` in this repository and keep the manifests it admits under `evals/ship/replay/cases/`, with `build.json`. About 49 changes are measured, so run it in the background or in parts with `--change`; the summary is the same either way. A build that admits nothing is not a failure: report the printed mix and every outcome and reason with its count either way. Run no case with a model.
+- [x] 4.1 Run `node evals/ship/replay.mjs build --all` in this repository and keep the manifests it admits under `evals/ship/replay/cases/`, with `build.json`. About 49 changes are measured, so run it in the background or in parts with `--change`; the summary is the same either way. A build that admits nothing is not a failure: report the printed mix and every outcome and reason with its count either way. Run no case with a model.
   - **Verify:** `node evals/ship/replay.mjs check` exits 0; `node --test --test-name-pattern "replay prose —" test/skills.test.mjs` passes.
 
-- [ ] 4.2 Check one exported task with the pinned chronometer, with no model. Export to a new directory under `$TMPDIR`; make a copy of the sibling repository at the commit `export.json` names, also under `$TMPDIR`; copy its `arms/` beside the exported `tasks/` and `targets/`; run its `bin/tasks.mjs validate` with `CHRONOMETER_ROOT` set to the export. Write nothing into the sibling repository. Depends on 4.1.
+- [x] 4.2 Check one exported task with the pinned chronometer, with no model. Export to a new directory under `$TMPDIR`; make a copy of the sibling repository at the commit `export.json` names, also under `$TMPDIR`; copy its `arms/` beside the exported `tasks/` and `targets/`; run its `bin/tasks.mjs validate` with `CHRONOMETER_ROOT` set to the export. Write nothing into the sibling repository. Depends on 4.1.
   - **Verify:** the validation exits 0 and prints the count of tasks exported. When the sibling repository is not on this machine, report `CHRONOMETER CHECK: not run` with the reason, and do not report it as passed.
 
 ## 5. Final check
 
-- [ ] 5.1 Run the whole suite and the validators.
+- [x] 5.1 Run the whole suite and the validators.
   - **Verify:** `npm test` passes; `npm run validate` passes; `node cli/interlock limits` exits 0; `openspec validate build-eval-cases-from-what-already-shipped --strict` and `node cli/interlock validate build-eval-cases-from-what-already-shipped --json` both pass.

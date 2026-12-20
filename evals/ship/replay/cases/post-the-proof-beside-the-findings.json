@@ -1,0 +1,157 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "post-the-proof-beside-the-findings",
+  "revision": "e50dc43a4944",
+  "kind": "shipped-change",
+  "change": "post-the-proof-beside-the-findings",
+  "fixes": null,
+  "base": "fa4e90ed4f1b323c19b38ca609a95e393d29f8de",
+  "commit": "10a3a0fa075b5d12bdb0b9a9a3955421d31d7e48",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/post-the-proof-beside-the-findings",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "06da71ebb3ace56c5132ff54c382d7e47bb67a18a5d7dc5bec7a007398301d07",
+      "status": "changed",
+      "role": "test",
+      "tests": 184
+    },
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "c2507af06b9c8759c82c2241c9f8cee45becab21a94ec804962f23b20b76557d",
+      "status": "changed",
+      "role": "test",
+      "tests": 290
+    },
+    {
+      "path": "test/spine/settle-cli.test.mjs",
+      "sha256": "08df3b7a6c33ce6accf2089faec4d312781b4244d848189c506643fff438011d",
+      "status": "changed",
+      "role": "test",
+      "tests": 118
+    },
+    {
+      "path": "test/spine/settle-handoff.test.mjs",
+      "sha256": "78528c4500bd47d768121923a52b85f56f692784330406d839e4a92273e9f0ec",
+      "status": "added",
+      "role": "test",
+      "tests": 16
+    },
+    {
+      "path": "test/spine/settle-meter.test.mjs",
+      "sha256": "c7d90040ef77703bd212f7144672b8ea2f9a9e3edde0b98fbb5e4d6d162b36a3",
+      "status": "changed",
+      "role": "test",
+      "tests": 122
+    },
+    {
+      "path": "test/spine/settle-validation.test.mjs",
+      "sha256": "f71087e97f28177964e2b16db82046ea35ea61cbe110c0572eb94275b59c9a73",
+      "status": "added",
+      "role": "test",
+      "tests": 57
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "3b4b91813f30cad0adb3e08849968e060ba28457b58324b67f661963fc134b6e",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "28c22099f27d07e6238e27946551abe5b817764f29470748310fdd7edb48f776",
+      "class": "source"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "8c6fe6432f6c9fd15b4b8fada39edf6db4d198833ebb248458638301ef265d6b",
+      "class": "prose"
+    },
+    {
+      "path": "docs/15-merge-confidence.md",
+      "sha256": "b0b1d1953246396c201695adfa486796d89efb84a118082c8e99d17aab043675",
+      "class": "prose"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "sha256": "72843052a37985c0805b180e37d3659c983da4e37f779ea4d8521ece2d6e5f54",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "cb1f2fdcbf2c4d335b65663e90c5bc31d83afade404c4fac22ef63e41abe139c",
+      "class": "source"
+    },
+    {
+      "path": "lib/review-proof.mjs",
+      "sha256": "ad469a609bbe5c139d354c95ea2afb3a7b8382f88aa863b529fca045ef9f3ba1",
+      "class": "source"
+    },
+    {
+      "path": "lib/settle-cli.mjs",
+      "sha256": "060e0b8831b3478258e5828c173216bd57304d861b80efc2714f04e54605f0e3",
+      "class": "source"
+    },
+    {
+      "path": "lib/settle-handoff.mjs",
+      "sha256": "e6448c1fca4467f83319fc7968bf66beea32fd3f0479496c7618e41c727e8ac7",
+      "class": "source"
+    },
+    {
+      "path": "lib/settle-validation.mjs",
+      "sha256": "f14aea4fd057f744d6eac366466116ff2b78ef767406ff3d96802d63c783d9b1",
+      "class": "source"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "sha256": "2b37c5b3a794614d2419b685b1d8df51e4a41d7ade3ef1d29a2dc60a9a618e68",
+      "class": "source"
+    },
+    {
+      "path": "skills/settle/SKILL.md",
+      "sha256": "5e163a4c9bd9495807c4bd4e7e89c7520e563595399e7e2c0b128de816df8f7b",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 8,
+    "oracleLines": 9766,
+    "heldBackFiles": 6,
+    "heldBackTests": 787
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T16:53:31.823Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/settle-cli.test.mjs",
+        "test/spine/settle-handoff.test.mjs",
+        "test/spine/settle-meter.test.mjs",
+        "test/spine/settle-validation.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/settle-cli.test.mjs",
+        "test/spine/settle-handoff.test.mjs",
+        "test/spine/settle-meter.test.mjs",
+        "test/spine/settle-validation.test.mjs"
+      ]
+    }
+  }
+}

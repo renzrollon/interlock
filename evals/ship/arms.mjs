@@ -25,6 +25,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createAcpHost } from '../../lib/host/acp.mjs'
 import { EFFORT_ENV } from './agent/model.mjs'
+import { BOUNDARY_ENV } from './replay-boundary.mjs'
 import { interlock, runUnitCommand, shell } from './graders.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -58,14 +59,20 @@ function messageOf(err) {
  * The effort variable is NEVER inherited. It is set only from `effort`, which
  * only a cost-per-task cell passes; the outcome eval passes none, so its agent
  * sends no effort even when the operator's shell exported one (design D3).
+ *
+ * The boundary of a scored replay is treated the same way (design section 15): its
+ * variable is set only from `boundary`, a list of words, and never inherited, so a
+ * shell that exported one cannot wrap an arm the runner did not prove. With none
+ * given the variable is absent and the agent's commands run as they always did.
  */
-export function armEnv({ agent, usageFile, effort, env = process.env }) {
-  const { [EFFORT_ENV]: _inherited, ...inherited } = env
+export function armEnv({ agent, usageFile, effort, boundary, env = process.env }) {
+  const { [EFFORT_ENV]: _inherited, [BOUNDARY_ENV]: _boundary, ...inherited } = env
   return {
     ...inherited,
     INTERLOCK_ACP_COMMAND: agent.command,
     ...(usageFile ? { INTERLOCK_EVAL_USAGE_FILE: usageFile } : {}),
-    ...(effort ? { [EFFORT_ENV]: effort } : {})
+    ...(effort ? { [EFFORT_ENV]: effort } : {}),
+    ...(Array.isArray(boundary) && boundary.length ? { [BOUNDARY_ENV]: JSON.stringify(boundary) } : {})
   }
 }
 
@@ -103,13 +110,13 @@ export function agentsSpawnedIn(root, runId) {
  * reports transport-level failure (the driver would not start) separately,
  * because that is the eval's own apparatus failing rather than the loop.
  */
-export function runLoopArm({ fixture, root, agent, usageFile, env = process.env, timeoutMs }) {
+export function runLoopArm({ fixture, root, agent, usageFile, boundary, env = process.env, timeoutMs }) {
   const argv = [SHIP_ACP_BIN, fixture.change, '--root', root]
   const started = Date.now()
   const run = spawnSync(process.execPath, argv, {
     cwd: root,
     encoding: 'utf8',
-    env: armEnv({ agent, usageFile, env }),
+    env: armEnv({ agent, usageFile, boundary, env }),
     maxBuffer: 64 * 1024 * 1024,
     ...(Number.isInteger(timeoutMs) && timeoutMs > 0 ? { timeout: timeoutMs } : {})
   })
@@ -167,6 +174,7 @@ export async function runControlArm({
   agent,
   usageFile,
   effort,
+  boundary,
   env = process.env,
   timeoutMs,
   onLog = () => {}
@@ -194,7 +202,7 @@ export async function runControlArm({
     host = createAcpHost({
       command: agent.command,
       cwd: root,
-      env: armEnv({ agent, usageFile, effort, env }),
+      env: armEnv({ agent, usageFile, effort, boundary, env }),
       ...(Number.isInteger(timeoutMs) && timeoutMs > 0 ? { timeoutMs } : {}),
       onEvent: event => {
         if (event && event.type === 'spawn-failed') failures.push(`${event.label}: ${event.error}`)
@@ -228,7 +236,7 @@ export async function runControlArm({
   // Then the fixture's own unit command, then a commit — the two steps the loop
   // ends with, kept so the arms end in the same shape. No repair round: a
   // control that repaired a red suite would be a loop with extra steps.
-  const unit = runUnitCommand(fixture, root)
+  const unit = runUnitCommand(fixture, root, { boundary })
   const added = shell('git add -A', { cwd: root })
   const committed = spawnSync(
     'git',

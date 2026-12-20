@@ -1,0 +1,309 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "record-the-tier-and-lane-a-change-would-take",
+  "revision": "76dbc4737e93",
+  "kind": "shipped-change",
+  "change": "record-the-tier-and-lane-a-change-would-take",
+  "fixes": null,
+  "base": "d3053f4cdb86565c78d9b04c5e86aa1905bb6231",
+  "commit": "7a6b1a43f5ea4d736c5b4ba4c2f971912f4d08e6",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/record-the-tier-and-lane-a-change-would-take",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "base"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "f6998a1b072335d45d413509c46b229f47fad1618bfbad3bbe378b2940209290",
+      "status": "changed",
+      "role": "test",
+      "tests": 267
+    },
+    {
+      "path": "test/spine/change-tier.test.mjs",
+      "sha256": "c8baf0a3be9345f6340faeab964242335d2f960a91b2fcbd44694bb4435ecdd6",
+      "status": "added",
+      "role": "test",
+      "tests": 13
+    },
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "d5f8f8911f1c73716f5818ce28659ece9293f47c4b651d86d868b4fb7f1caa0e",
+      "status": "changed",
+      "role": "test",
+      "tests": 361
+    },
+    {
+      "path": "test/spine/intake-cli.test.mjs",
+      "sha256": "bddb08a987da4383fe630a30c00b1aae1f105165e5371192949ba8442583f5be",
+      "status": "added",
+      "role": "test",
+      "tests": 19
+    },
+    {
+      "path": "test/spine/intake-facts.test.mjs",
+      "sha256": "5a0816680d5699058adefde12a3b6d5cc3b1d8c9c19ad3b1516cd0ea000f82f7",
+      "status": "added",
+      "role": "test",
+      "tests": 16
+    },
+    {
+      "path": "test/spine/intake-points.test.mjs",
+      "sha256": "42c12905e4ce0f604a37367acfe5b23bc210b3531ad91b925ceee140105bf372",
+      "status": "added",
+      "role": "test",
+      "tests": 11
+    },
+    {
+      "path": "test/spine/intake-record.test.mjs",
+      "sha256": "f8357f01ad24f34bc8209af3fdd09ce99cadb0e9ba3da7ab64777e2877e580e1",
+      "status": "added",
+      "role": "test",
+      "tests": 18
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "05cb9ea5a01c4d10e03b67699b590461ba977e33836e98dc40045422aa2d5f4c",
+      "status": "changed",
+      "role": "test",
+      "tests": 73
+    },
+    {
+      "path": "test/spine/merge-confidence.test.mjs",
+      "sha256": "e3a8379b1f7a7b373cc31db1b9c74066e1ec0dfaf0f40ba52b7bb110ce62bfc4",
+      "status": "changed",
+      "role": "test",
+      "tests": 359
+    },
+    {
+      "path": "test/spine/report-html.test.mjs",
+      "sha256": "90e6385a825498f0723dd0240479e5e43b98f3d88957c871d6b97f24afebd0f5",
+      "status": "changed",
+      "role": "test",
+      "tests": 23
+    },
+    {
+      "path": "test/spine/report-landing.test.mjs",
+      "sha256": "eb3dec656a9ce70bab131c270dfc572bcf0d4818dc640a6c7f142e97cdfbd418",
+      "status": "changed",
+      "role": "test",
+      "tests": 58
+    },
+    {
+      "path": "test/spine/report.test.mjs",
+      "sha256": "cbfe0fc888a265d182397ef294b60c9bd2adc63e682d21d960c6cbfd797c8890",
+      "status": "changed",
+      "role": "test",
+      "tests": 152
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "e969e85ffe6b28beb5adcac11a817c6f5b44ec110c4bdcb99f3fc00229825805",
+      "status": "changed",
+      "role": "test",
+      "tests": 481
+    },
+    {
+      "path": "test/spine/settle-record.test.mjs",
+      "sha256": "383cdf698dba8428577b7ef1046c05579855e75243c1f13c6f12057c5bede41c",
+      "status": "changed",
+      "role": "test",
+      "tests": 31
+    },
+    {
+      "path": "test/spine/spec-meter.test.mjs",
+      "sha256": "ee3736c3d423744c4f3f2e3e29bc69cd9ce9bb8374fe89adb0fce9cfc82bce79",
+      "status": "changed",
+      "role": "test",
+      "tests": 40
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "c406b386675e0b20f1bcf824d055c14a63ef23c08d266ced6b66b602e454f2e6",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "64096254fe7a8b5f25c608852630f8f530a2a68b721ea47d41ccb8dc9d013545",
+      "class": "source"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "e3c445131c789a0a5fb0da49e66b6e85cdb4edba9aae91343533d0e311a3b9ee",
+      "class": "prose"
+    },
+    {
+      "path": "docs/11-the-indicators.md",
+      "sha256": "22f869287c282337dffdf98c2e18deaf45cd7c7b5e8953d9a11c4a44d360eb5f",
+      "class": "prose"
+    },
+    {
+      "path": "docs/notes/compound.md",
+      "sha256": "04ada1067425d7c24d2bfb2b5da81068b9cd178b74799408fd12a3d926c2979e",
+      "class": "prose"
+    },
+    {
+      "path": "lib/change-tier.mjs",
+      "sha256": "d3a025a43a9f53381df9a370d4772e392cf9167e6cb1a1e533f8c87034d3de9d",
+      "class": "source"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "sha256": "859cf25dc201921c4974d343a243eaad512806d2f271103a21afc3023553a774",
+      "class": "source"
+    },
+    {
+      "path": "lib/help-cli.mjs",
+      "sha256": "a0ecc542e110d3c908a34924cb0fcdb370f18d883c8525fab3e6de19e3da2719",
+      "class": "source"
+    },
+    {
+      "path": "lib/intake-cli.mjs",
+      "sha256": "f239b3eb93f9c49678d3d2db8782164ed3cbbfabd5063d9b442faef74666427d",
+      "class": "source"
+    },
+    {
+      "path": "lib/intake-facts.mjs",
+      "sha256": "674ba316f2eb64baec6adb7778bc475bff38ef1edd64a466062b51c58a06dc4b",
+      "class": "source"
+    },
+    {
+      "path": "lib/intake-points.mjs",
+      "sha256": "2a03402d3fc7e813b2a5634b5a3936656925e356c5826abfdabe397b770893ba",
+      "class": "source"
+    },
+    {
+      "path": "lib/intake-record.mjs",
+      "sha256": "e032a6e15af5541403cbc8c6c4a5c5f3360f61d0c594459f220445b7a8ef6a62",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "90c543bee1b1fbd65087e59755b3399eb516120f6c1b965b0233b36fdfe7fe55",
+      "class": "source"
+    },
+    {
+      "path": "lib/merge-confidence.mjs",
+      "sha256": "adff4053ca08ce08ab40cd23d3d8a6c278616c5360d622a7e886f1e24f6067f2",
+      "class": "source"
+    },
+    {
+      "path": "lib/merge-evidence.mjs",
+      "sha256": "7865ed7bfd7d1de9b20acbbfd4221534b099a3661a9674dc0e75b585ca2ba8b7",
+      "class": "source"
+    },
+    {
+      "path": "lib/report-html.mjs",
+      "sha256": "5a1af5663b546dfab1b7f29a437a1d24ee211cf568737baf70f8f1df97b7cadd",
+      "class": "source"
+    },
+    {
+      "path": "lib/report-landing.mjs",
+      "sha256": "0082bfa2adb4c0a9408d4988625fd29ef43861c644ff6f6cd225780d0288a9c6",
+      "class": "source"
+    },
+    {
+      "path": "lib/report.mjs",
+      "sha256": "b8124ee60fc648d73c35196fda148d80564fa38f57117608722f3ae9032b7576",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "859b6abe72e6c0e621ec09fb62e242cc4d91e4d2a6b6b7ba932828dbadec05c7",
+      "class": "source"
+    },
+    {
+      "path": "lib/settle-record.mjs",
+      "sha256": "6a2a19f843dde8375a4b10d6d84a3c1f35b4a00e3eee590517e3442f36540d8b",
+      "class": "source"
+    },
+    {
+      "path": "openspec/specs/report/corpus-reading/spec.md",
+      "sha256": "f7b3787d979202c4a1c8621a70716f1598ff9b63a1fe340c1cfa51cff9eef27c",
+      "class": "prose"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "sha256": "89546e3a8df63c3487dee68e1efb073e66f0b88522ac02e6be72e7ecc6750688",
+      "class": "source"
+    },
+    {
+      "path": "skills/dispatch/SKILL.md",
+      "sha256": "91df79fbfabab88ad87b568bf06f636759e5a8931fb7e6f590babbac9e99c2e4",
+      "class": "prose"
+    },
+    {
+      "path": "skills/report/SKILL.md",
+      "sha256": "8eaf46d4ccf65da19e15daa878d3e53b392b57e371b3577457597d186a900856",
+      "class": "prose"
+    },
+    {
+      "path": "skills/settle/SKILL.md",
+      "sha256": "afb408c5b9ff30cbce924bcdd84d835a23bf1a75c9d552f1f6cd2c6019872a4e",
+      "class": "prose"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "sha256": "e48848db42d8b17d778379790e7025eb191fa231198bc1e172cd6a804c7cd852",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 17,
+    "oracleLines": 21059,
+    "heldBackFiles": 15,
+    "heldBackTests": 1922
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:09:16.540Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/change-tier.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/intake-cli.test.mjs",
+        "test/spine/intake-facts.test.mjs",
+        "test/spine/intake-points.test.mjs",
+        "test/spine/intake-record.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/merge-confidence.test.mjs",
+        "test/spine/report-html.test.mjs",
+        "test/spine/report-landing.test.mjs",
+        "test/spine/report.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/settle-record.test.mjs"
+      ],
+      "passes": [
+        "test/spine/spec-meter.test.mjs"
+      ]
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/change-tier.test.mjs",
+        "test/spine/cli.test.mjs",
+        "test/spine/intake-cli.test.mjs",
+        "test/spine/intake-facts.test.mjs",
+        "test/spine/intake-points.test.mjs",
+        "test/spine/intake-record.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/merge-confidence.test.mjs",
+        "test/spine/report-html.test.mjs",
+        "test/spine/report-landing.test.mjs",
+        "test/spine/report.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/settle-record.test.mjs",
+        "test/spine/spec-meter.test.mjs"
+      ]
+    }
+  }
+}

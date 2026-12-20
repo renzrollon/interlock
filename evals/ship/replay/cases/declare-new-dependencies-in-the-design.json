@@ -1,0 +1,193 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "declare-new-dependencies-in-the-design",
+  "revision": "d98a4c369e03",
+  "kind": "shipped-change",
+  "change": "declare-new-dependencies-in-the-design",
+  "fixes": null,
+  "base": "5429005d8b28781bb5a064f1b211b1da969d698b",
+  "commit": "a259dc4a12851a964d6880a38807aa954737e365",
+  "source": "receipt",
+  "artifacts": "openspec/changes/declare-new-dependencies-in-the-design",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "base"
+  },
+  "heldBack": [
+    {
+      "path": "test/fixtures/merge-confidence/dependencies-declared-exact.json",
+      "sha256": "10497c7cbd12321da237aa29aaeeb389bcb27c6c3ca28d6820e833ecd42d7cfb",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/dependencies-local-and-indirect.json",
+      "sha256": "0063c1b9cf1e27dda42b2e721a6f37d4d4f8ebf774b62f61d44ad9db2c425019",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/dependencies-lockfile-only.json",
+      "sha256": "94acd92d84d9e425b7c39f2ce5948ec0145357e3a24bb8b3c5bdba286073f5b0",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/dependencies-no-design.json",
+      "sha256": "fe59776ec9998a270ada150c3beed94b2001a153a8431608a2afc6e36aec9fba",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/dependencies-not-gathered.json",
+      "sha256": "ef6fef27904d039244b5d11e93e935922b5dafaddb9bd7768c916a526beb947f",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/dependencies-other-version.json",
+      "sha256": "2469ca062bd1da12c464d23064ae2a7269ed4f466ec59cecc377be0f5b417d3e",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/dependencies-range.json",
+      "sha256": "1cdc4c295c496d2988a84d97e2b3a54090be33c3ddb32a0c6fb7f43ddaed4d15",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/dependencies-undeclared.json",
+      "sha256": "22bd5ab4b66e0fd6422a7565bf9cd2964d6bd16eb9728ddb3df85f67be072b88",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/dependencies-unparsed.json",
+      "sha256": "e20c6b629d03ed585cfc1c4b3eb945408bde18ede6469bb3d404ceed5431ea8e",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/fixtures/merge-confidence/dependencies-unread-format.json",
+      "sha256": "c7d17c6ed07a1bff91da95be3cce6862afa6c495e971e4bb54fd587dd2395573",
+      "status": "added",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/spine/cli.test.mjs",
+      "sha256": "0623c32f32ff351265031cfaa48be95f30be9454d5015df7b8a76cadeda7b25a",
+      "status": "changed",
+      "role": "test",
+      "tests": 357
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "2c9be96755a745c323d298f914d882ba268167dc3ae95968e66f75ebcb6655a5",
+      "status": "changed",
+      "role": "test",
+      "tests": 63
+    },
+    {
+      "path": "test/spine/manifest-diff.test.mjs",
+      "sha256": "1df555321db5f1428eb0e71f5e620d5e713ff29efd23f7a5a6c85ac9900ab343",
+      "status": "added",
+      "role": "test",
+      "tests": 60
+    },
+    {
+      "path": "test/spine/merge-confidence.test.mjs",
+      "sha256": "e0766dcd2fca784fe27be5b43d4ce16a8f59c0c2ce3c44ae6b087bc5e1e0b0c2",
+      "status": "changed",
+      "role": "test",
+      "tests": 313
+    },
+    {
+      "path": "test/spine/merge-evidence.test.mjs",
+      "sha256": "40d8651ac1e517005e9ce4468caf29a454f55af4ac1e7f07536452128787dc03",
+      "status": "changed",
+      "role": "test",
+      "tests": 70
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "a9747f2a35792de2bdded153902d0fd7bd684ec21a20017d443223a27fd2dcd5",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "c6e5941996d0c16e957d23fe6c87af8ec9194c1d6d016d9b07361b113f6c3f21",
+      "class": "prose"
+    },
+    {
+      "path": "docs/15-merge-confidence.md",
+      "sha256": "0c4203eb99ff88fad8699f5ee5e80fc14332e62c0ffedae80beb4856b15f27f2",
+      "class": "prose"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "e0ec0216645d4d2759414a8de8568006018210ec87a39d3d901999f8549d68da",
+      "class": "source"
+    },
+    {
+      "path": "lib/manifest-diff.mjs",
+      "sha256": "260e3aa959e599198c26a8ebd859ca1928ac02ba85ab0cabae754d238d7ec00c",
+      "class": "source"
+    },
+    {
+      "path": "lib/merge-confidence.mjs",
+      "sha256": "dfb849e8f54361b394a48cf3dbaeae40e123f71887c7bbd4916a0357598235a4",
+      "class": "source"
+    },
+    {
+      "path": "lib/merge-evidence.mjs",
+      "sha256": "b6fba9094782c0914e61d240ccd6397ec180921452b63b618a7ce4edb7f829f9",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 4,
+    "oracleLines": 4049,
+    "heldBackFiles": 15,
+    "heldBackTests": 863
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T16:06:32.328Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/cli.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/manifest-diff.test.mjs",
+        "test/spine/merge-confidence.test.mjs",
+        "test/spine/merge-evidence.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/spine/cli.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/manifest-diff.test.mjs",
+        "test/spine/merge-confidence.test.mjs",
+        "test/spine/merge-evidence.test.mjs"
+      ]
+    }
+  }
+}

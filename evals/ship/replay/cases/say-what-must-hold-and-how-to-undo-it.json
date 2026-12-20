@@ -1,0 +1,119 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "say-what-must-hold-and-how-to-undo-it",
+  "revision": "5f0b6b1c2ff0",
+  "kind": "shipped-change",
+  "change": "say-what-must-hold-and-how-to-undo-it",
+  "fixes": null,
+  "base": "e0af23a590fc3dcf198e1f5a644dc4aac4f66ea1",
+  "commit": "47a00acfab235eafbb8c9672579d68625f28fc67",
+  "source": "receipt",
+  "artifacts": "openspec/changes/say-what-must-hold-and-how-to-undo-it",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "17164ca13d85f26b1fb513121c1336a5fbec235c62d9c7f6b76fbb2909a0a9a6",
+      "status": "changed",
+      "role": "test",
+      "tests": 178
+    },
+    {
+      "path": "test/spine/settle-cli.test.mjs",
+      "sha256": "5636d8eb388504bd47108baa45b81411ddcb0fc918a975c050f395f9992b1153",
+      "status": "changed",
+      "role": "test",
+      "tests": 95
+    },
+    {
+      "path": "test/spine/settle-description.test.mjs",
+      "sha256": "b47b86f37ad28bea6d903eea4d9d8cd8a114d850b8e442437c57969263fa49a0",
+      "status": "added",
+      "role": "test",
+      "tests": 80
+    },
+    {
+      "path": "test/spine/settle-meter.test.mjs",
+      "sha256": "4def0417322ca7432d5989a4ccee2ac65cec2c720fb6e8f6db52291bd61639d3",
+      "status": "changed",
+      "role": "test",
+      "tests": 120
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "0057ec82f298f8e569cc09f73130881cd006d3f58896fd7d1aa6fa761751156d",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "abee16ba7d64615f350f714980e13acd9aa7df802b2e9d70dfa697c3cb2ed148",
+      "class": "prose"
+    },
+    {
+      "path": "docs/15-merge-confidence.md",
+      "sha256": "e2995b552b104ebd546230ee9181559f751f81e6edc33e6258aa7be8f3b27ac6",
+      "class": "prose"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "sha256": "b3725922fd47a7c0d3c3619ab6adb18f95cfbf0691a3a6aeb179508e1d30c848",
+      "class": "source"
+    },
+    {
+      "path": "lib/settle-cli.mjs",
+      "sha256": "822606165d6be578ad326f90af6af1157df2605072873844270bac45d5986497",
+      "class": "source"
+    },
+    {
+      "path": "lib/settle-description.mjs",
+      "sha256": "213752b380d2756aa45c5b4217ecb159d66052d5790c65d4022c3d38fea185df",
+      "class": "source"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "sha256": "ea6885f9692a5bee3933ae23fca68ce7429b03c75f5c1357babc9d3c0da423b2",
+      "class": "source"
+    },
+    {
+      "path": "skills/settle/SKILL.md",
+      "sha256": "bf8496cc570a01fdab96dfd64b19f6d68a68e4c5a16b0c6497d44571d84ea0d3",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 4,
+    "oracleLines": 2551,
+    "heldBackFiles": 4,
+    "heldBackTests": 473
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:38:43.065Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/settle-cli.test.mjs",
+        "test/spine/settle-description.test.mjs",
+        "test/spine/settle-meter.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/settle-cli.test.mjs",
+        "test/spine/settle-description.test.mjs",
+        "test/spine/settle-meter.test.mjs"
+      ]
+    }
+  }
+}

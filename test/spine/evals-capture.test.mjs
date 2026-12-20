@@ -9,9 +9,11 @@
 
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, symlinkSync, writeFileSync, existsSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { RUN_LOG_SCHEMA, appendRunLogEvent, runLogPath } from '../../lib/run-log.mjs'
 import {
   buildSkeleton,
@@ -284,4 +286,320 @@ test('the rendering names the refusal reason, and the draft its markers', () => 
   assert.match(done, /CAPTURED DRAFT/)
   assert.match(done, /provenance:/)
   assert.match(done, /This is a draft, not a case/)
+})
+
+// --- the reviewer-replay draft (build-eval-cases-from-what-already-shipped 1.6) ----------
+//
+// `interlock evals capture --review <findings> --base <commit> --head <commit> --out <dir>` runs
+// as a process in a scratch repository. Task 2.5 turns these green. The shapes pinned here:
+//
+//   <out>/case.yaml          shaped as evals/review-recall-pr28/case.yaml; its text names the
+//                            findings file, both full ids, and the read, kept and dropped counts
+//                            with the count for each reason
+//   <out>/scaffold.sh        fetches both full ids, checks out the head, leaves the remote as the
+//                            capture placeholder
+//   <out>/graders/<nn>-<slug>.md   one per kept finding, `nn` two digits from 01, a regex grader
+//   <out>/probes/<nn>-<slug>.json  one per grader: { grader, match, reject: [string] }
+//   probeProblems(dir) -> string[]  from lib/evals-capture.mjs; one problem per probe text a pattern
+//                            gets wrong. A problem names the grader's file name; one for a `match`
+//                            the pattern misses says `misses`; one for a `reject` it accepts says
+//                            `only names the file` for the file-only reply, and carries the other
+//                            finding's title for another finding's text.
+
+const REPO_ROOT = join(fileURLToPath(import.meta.url), '..', '..', '..')
+const CLI = join(REPO_ROOT, 'cli', 'interlock')
+const SEEDED_CASE = join(REPO_ROOT, 'evals', 'review-recall-pr28', 'case.yaml')
+
+const SCRATCH_GIT = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 'Test',
+  GIT_AUTHOR_EMAIL: 'test@example.invalid',
+  GIT_COMMITTER_NAME: 'Test',
+  GIT_COMMITTER_EMAIL: 'test@example.invalid'
+}
+delete SCRATCH_GIT.NODE_TEST_CONTEXT
+
+const sgit = (cwd, args) => execFileSync('git', args, { cwd, env: SCRATCH_GIT, encoding: 'utf8' }).trim()
+
+/** A scratch repository: a base commit and a head commit that changes two files and leaves one alone. */
+function reviewRepo(dir) {
+  mkdirSync(join(dir, 'lib'), { recursive: true })
+  sgit(dir, ['init', '-q', '-b', 'main'])
+  writeFileSync(join(dir, 'lib/run.mjs'), 'export const run = 1\n')
+  writeFileSync(join(dir, 'lib/other.mjs'), 'export const other = 1\n')
+  writeFileSync(join(dir, 'lib/untouched.mjs'), 'export const untouched = 1\n')
+  sgit(dir, ['add', '-A'])
+  sgit(dir, ['commit', '-qm', 'chore: base'])
+  const base = sgit(dir, ['rev-parse', 'HEAD'])
+  writeFileSync(join(dir, 'lib/run.mjs'), 'export const run = 2\n')
+  writeFileSync(join(dir, 'lib/other.mjs'), 'export const other = 2\n')
+  sgit(dir, ['add', '-A'])
+  sgit(dir, ['commit', '-qm', 'feat: change two files'])
+  return { base, head: sgit(dir, ['rev-parse', 'HEAD']) }
+}
+
+const FINDINGS = [
+  { severity: 'blocker', file: 'lib/run.mjs', line: 10, title: 'The drift line is the only thing that ends the run', description: 'A pass that stops early never reaches drift.' },
+  { severity: 'warning', file: 'lib/run.mjs', line: 40, title: 'Rows are cut at the card floor', description: 'Truncation drops the reason word.' },
+  { severity: 'BLOCKER', file: 'lib/other.mjs', line: 5, title: 'A second reader loads twice', description: 'The loader is called by two readers.' },
+  { severity: 'warning', file: 'lib/untouched.mjs', line: 1, title: 'A finding outside the diff', description: 'Not a changed file.' },
+  { severity: 'suggestion', file: 'lib/other.mjs', line: 9, title: 'A suggestion only', description: 'Below a warning.' },
+  { severity: 'blocker', file: 'lib/run.mjs', line: 10, title: 'The same line again', description: 'A repeat of the first file and line.' }
+]
+
+function runReview(cwd, { findings = FINDINGS, base, head, out = 'draft', extra = [], findingsFile = 'findings.json', write = true } = {}) {
+  if (write) writeFileSync(join(cwd, findingsFile), JSON.stringify(findings))
+  const args = [CLI, 'evals', 'capture', '--review', findingsFile, '--base', base, '--head', head, '--out', out, ...extra]
+  const r = spawnSync('node', args, { cwd, env: SCRATCH_GIT, encoding: 'utf8' })
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr, text: `${r.stdout}\n${r.stderr}` }
+}
+
+const readDraft = dir => {
+  const names = sub => (existsSync(join(dir, sub)) ? readdirSync(join(dir, sub)).sort() : [])
+  return {
+    caseYaml: readFileSync(join(dir, 'case.yaml'), 'utf8'),
+    scaffold: readFileSync(join(dir, 'scaffold.sh'), 'utf8'),
+    graders: names('graders'),
+    probes: names('probes')
+  }
+}
+
+const patternOf = text => {
+  const m = /^pattern:\s*'((?:[^']|'')*)'\s*$/m.exec(text)
+  assert.ok(m, `a single-quoted pattern line in:\n${text}`)
+  return m[1].replace(/''/g, "'")
+}
+
+const setPattern = (file, pattern) => {
+  const text = readFileSync(file, 'utf8')
+  writeFileSync(file, text.replace(/^pattern:.*$/m, `pattern: '${pattern.replace(/'/g, "''")}'`))
+}
+
+test('review capture — writes a case file, a scaffold, and one grader and one probe per kept finding, with its provenance', () => {
+  const { base, head } = reviewRepo(tmp)
+  const r = runReview(tmp, { base, head })
+  assert.equal(r.code, 0, r.text)
+  const draft = readDraft(join(tmp, 'draft'))
+  assert.equal(draft.graders.length, 3)
+  assert.equal(draft.probes.length, 3)
+  for (const name of draft.graders) assert.match(name, /^\d{2}-[a-z0-9-]+\.md$/)
+  for (const name of draft.probes) assert.match(name, /^\d{2}-[a-z0-9-]+\.json$/)
+  assert.deepEqual(
+    draft.graders.map(n => n.replace(/\.md$/, '')),
+    draft.probes.map(n => n.replace(/\.json$/, ''))
+  )
+  assert.match(draft.graders[0], /^01-/)
+  assert.match(draft.caseYaml, /^provenance:/m)
+  const provenance = /^provenance:\s*(.+)$/m.exec(draft.caseYaml)[1]
+  assert.ok(provenance.includes('findings.json'), provenance)
+  assert.ok(provenance.includes(base) && provenance.includes(head), 'both full ids')
+  assert.match(provenance, /read\D{0,12}6/)
+  assert.match(provenance, /kept\D{0,12}3/)
+  assert.match(provenance, /dropped\D{0,12}3/)
+})
+
+test('review capture — the case file holds the seeded case\'s scaffold, tools and bounds, asks for the review by full ids, and has no smoke tag', () => {
+  const { base, head } = reviewRepo(tmp)
+  assert.equal(runReview(tmp, { base, head }).code, 0)
+  const { caseYaml } = readDraft(join(tmp, 'draft'))
+  const seeded = readFileSync(SEEDED_CASE, 'utf8')
+  for (const key of ['scaffold_script', 'allowed_tools', 'max_turns', 'timeout_seconds']) {
+    const want = new RegExp(`^\\s*${key}:.*$`, 'm').exec(seeded)
+    assert.ok(want, `the seeded case has ${key}`)
+    assert.equal(new RegExp(`^\\s*${key}:.*$`, 'm').exec(caseYaml)?.[0], want[0], key)
+  }
+  const prompt = /^\s*prompt: \|\n([\s\S]*?)(?=^\s*max_turns:)/m.exec(caseYaml)?.[1] || ''
+  assert.ok(prompt.includes('/interlock:review-code'))
+  assert.ok(prompt.includes(base) && prompt.includes(head), 'the prompt names both full ids')
+  assert.match(prompt, /file/)
+  assert.match(prompt, /line/)
+  const tags = /^tags:\s*(.*)$/m.exec(caseYaml)?.[1] || ''
+  assert.ok(!/smoke/.test(tags), `no smoke tag: ${tags}`)
+  assert.match(caseYaml, /^schema_version:\s*['"]?1\.0['"]?$/m)
+  assert.match(caseYaml, /exercises:.*skills\/review-code\/SKILL\.md/)
+})
+
+test('review capture — the scaffold fetches both commits by full id, checks out the head, and leaves the remote as the placeholder', () => {
+  const { base, head } = reviewRepo(tmp)
+  assert.equal(runReview(tmp, { base, head }).code, 0)
+  const { scaffold } = readDraft(join(tmp, 'draft'))
+  assert.match(scaffold, /^#!\/usr\/bin\/env bash/)
+  assert.match(scaffold, /set -euo pipefail/)
+  assert.ok(scaffold.includes(base) && scaffold.includes(head))
+  assert.match(scaffold, /git fetch/)
+  assert.match(scaffold, new RegExp(`git checkout[^\\n]*${head}`))
+  assert.ok(scaffold.includes(CONFIRM_MARKER), 'the remote is capture\'s placeholder, not a guess')
+  assert.ok(!/github\.com|gitlab\.com/.test(scaffold), 'no remote is read or invented')
+})
+
+test('review capture — a finding outside the diff, a suggestion and a repeat are each dropped under their reason, and BLOCKER is kept', () => {
+  const { base, head } = reviewRepo(tmp)
+  assert.equal(runReview(tmp, { base, head }).code, 0)
+  const { caseYaml, graders } = readDraft(join(tmp, 'draft'))
+  assert.match(caseYaml, /outside the diff\D{0,12}1/)
+  assert.match(caseYaml, /below a warning\D{0,12}1/)
+  assert.match(caseYaml, /repeat\D{0,12}1/)
+  const text = graders.map(n => readFileSync(join(tmp, 'draft', 'graders', n), 'utf8')).join('\n')
+  assert.ok(text.includes('A second reader loads twice'), 'the BLOCKER on a changed file is kept')
+  assert.ok(!text.includes('A finding outside the diff'))
+  assert.ok(!text.includes('A suggestion only'))
+  assert.ok(!text.includes('The same line again'))
+})
+
+test('review capture — a grader\'s pattern matches its file path and not the path with one character changed, and every grader is unconfirmed and not judged', () => {
+  const { base, head } = reviewRepo(tmp)
+  assert.equal(runReview(tmp, { base, head }).code, 0)
+  const { graders } = readDraft(join(tmp, 'draft'))
+  const byFile = {}
+  for (const name of graders) {
+    const text = readFileSync(join(tmp, 'draft', 'graders', name), 'utf8')
+    assert.match(text, /^type:\s*regex\s*$/m, name)
+    assert.doesNotMatch(text, /^type:\s*(llm|baseline)/m, name)
+    assert.ok(text.includes(CONFIRM_MARKER), `${name} carries capture's unconfirmed mark`)
+    const re = new RegExp(patternOf(text))
+    const file = /lib\/(?:run|other)\.mjs/.exec(text)[0]
+    byFile[name] = file
+    assert.ok(re.test(file), `${name}: matches ${file}`)
+    assert.ok(!re.test(file.replace('.mjs', 'Xmjs')), `${name}: the dot is escaped`)
+    assert.ok(!re.test(file.replace('lib/', 'libX')), `${name}: the slash is not free`)
+  }
+  const first = readFileSync(join(tmp, 'draft', 'graders', graders[0]), 'utf8')
+  for (const token of ['blocker', 'The drift line is the only thing that ends the run', '10']) {
+    assert.ok(first.includes(token), `the grader carries ${token}`)
+  }
+})
+
+const draftOfTwoOnOneFile = () => {
+  const { base, head } = reviewRepo(tmp)
+  const kept = FINDINGS.filter(f => f.file !== 'lib/untouched.mjs' && f.severity !== 'suggestion').slice(0, 3)
+  assert.equal(runReview(tmp, { base, head, findings: kept }).code, 0)
+  return join(tmp, 'draft')
+}
+
+test('review capture — probeProblems of a drafted pair on one file names, for each grader, the reply that only names the file and the other finding', async () => {
+  const { probeProblems } = await import('../../lib/evals-capture.mjs')
+  const dir = draftOfTwoOnOneFile()
+  const draft = readDraft(dir)
+  const problems = probeProblems(dir)
+  assert.ok(Array.isArray(problems))
+  const [one, two, three] = draft.graders
+  const of = name => problems.filter(p => p.includes(name))
+  assert.ok(of(one).some(p => /only names the file/.test(p)), `${one}: the file-only reply\n${problems.join('\n')}`)
+  assert.ok(of(two).some(p => /only names the file/.test(p)), two)
+  assert.ok(of(three).some(p => /only names the file/.test(p)), three)
+  assert.ok(of(one).some(p => p.includes('Rows are cut at the card floor')), 'the other finding on the file is named')
+  assert.ok(of(two).some(p => p.includes('The drift line is the only thing that ends the run')), 'and the first is named by the second')
+  assert.ok(!of(three).some(p => /A second reader|Rows are cut|drift line/.test(p.replace(three, ''))), 'a grader alone on its file has no other finding to confuse')
+})
+
+test('review capture — probeProblems returns none once each pattern is the words of its own finding\'s title, and names a pattern that misses its finding', async () => {
+  const { probeProblems } = await import('../../lib/evals-capture.mjs')
+  const dir = draftOfTwoOnOneFile()
+  const { graders } = readDraft(dir)
+  const words = ['ends the run', 'cut at the card floor', 'second reader']
+  graders.forEach((name, i) => setPattern(join(dir, 'graders', name), words[i]))
+  assert.deepEqual(probeProblems(dir), [])
+  setPattern(join(dir, 'graders', graders[0]), 'zzz never in any text')
+  const problems = probeProblems(dir)
+  assert.equal(problems.length, 1, problems.join('\n'))
+  assert.ok(problems[0].includes(graders[0]))
+  assert.match(problems[0], /misses/)
+})
+
+test('review capture — each probe file holds the finding as its match, and a file-only reply and the other findings on the file as its rejects', () => {
+  const dir = draftOfTwoOnOneFile()
+  const draft = readDraft(dir)
+  const probe = name => JSON.parse(readFileSync(join(dir, 'probes', name), 'utf8'))
+  const one = probe(draft.probes[0])
+  assert.equal(one.grader, draft.graders[0])
+  for (const token of ['blocker', 'lib/run.mjs:10', 'The drift line is the only thing that ends the run', 'A pass that stops early']) {
+    assert.ok(one.match.includes(token), `match carries ${token}`)
+  }
+  assert.ok(Array.isArray(one.reject))
+  assert.ok(one.reject.some(t => t.includes('lib/run.mjs') && !t.includes('drift line')), 'a reply that names the file and reports no defect')
+  assert.ok(one.reject.some(t => t.includes('Rows are cut at the card floor')), 'the other finding on the file')
+  const alone = probe(draft.probes[2])
+  assert.equal(alone.reject.length, 1, 'a finding alone on its file has the file-only reply alone')
+})
+
+test('review capture — the draft, copied into a scratch suite directory, passes the case-file and grader-type checks the suite makes, and its probes are not met', async () => {
+  const { probeProblems } = await import('../../lib/evals-capture.mjs')
+  const dir = draftOfTwoOnOneFile()
+  const suite = join(tmp, 'suite')
+  mkdirSync(suite)
+  execFileSync('cp', ['-R', dir, join(suite, 'review-replay')])
+  const caseDir = join(suite, 'review-replay')
+  const caseYaml = readFileSync(join(caseDir, 'case.yaml'), 'utf8')
+  assert.ok(topLevel(caseYaml, 'schema_version'), 'schema_version is pinned')
+  assert.ok((topLevel(caseYaml, 'provenance') || '').length > 2, 'a provenance citation')
+  const scaffold = /^\s*scaffold_script:\s*(\S+)/m.exec(caseYaml)?.[1]
+  assert.ok(scaffold && existsSync(join(caseDir, scaffold)), 'the scaffold script it names exists')
+  for (const name of readdirSync(join(caseDir, 'graders'))) {
+    const type = graderType(readFileSync(join(caseDir, 'graders', name), 'utf8'))
+    assert.ok(['regex', 'tool_order', 'tool_used', 'file_exists'].includes(type), `${name}: ${type}`)
+  }
+  assert.notDeepEqual(probeProblems(caseDir), [], 'an unconfirmed draft cannot join the suite')
+})
+
+test('review capture — each refusal exits 1 with its cause and creates no directory', () => {
+  const { base, head } = reviewRepo(tmp)
+  const absent = '1'.repeat(40)
+  const refuse = (label, r, cause, out = 'draft') => {
+    assert.equal(r.code, 1, `${label}: ${r.text}`)
+    assert.match(r.text, cause, label)
+    if (out) assert.equal(existsSync(join(tmp, out)), false, `${label}: no directory`)
+  }
+  refuse('no such findings file', runReview(tmp, { base, head, findingsFile: 'nope.json', write: false }), /nope\.json|ENOENT|no such file/i)
+  refuse('no findings list', runReview(tmp, { base, head, findings: { verdict: 'ok' } }), /no findings list/)
+  refuse('a head the repository does not hold', runReview(tmp, { base, head: absent }), new RegExp(absent.slice(0, 12)))
+  refuse('a base the repository does not hold', runReview(tmp, { base: absent, head }), new RegExp(absent.slice(0, 12)))
+  refuse('nothing kept', runReview(tmp, { base, head, findings: [FINDINGS[3], FINDINGS[4]] }), /no finding is on a changed file/)
+  refuse('an output inside the suite', runReview(tmp, { base, head, out: 'evals/draft' }), /inside evals/, 'evals')
+  refuse('both sources', runReview(tmp, { base, head, extra: ['--run', 'some-run'] }), /separate drafts/)
+})
+
+test('review capture — an output directory that already holds a case is refused and left as it was', () => {
+  const { base, head } = reviewRepo(tmp)
+  mkdirSync(join(tmp, 'draft'))
+  writeFileSync(join(tmp, 'draft', 'case.yaml'), 'name: mine\n')
+  const r = runReview(tmp, { base, head })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /already holds a case/)
+  assert.equal(readFileSync(join(tmp, 'draft', 'case.yaml'), 'utf8'), 'name: mine\n')
+  assert.deepEqual(readdirSync(join(tmp, 'draft')), ['case.yaml'])
+})
+
+test('review capture — an output directory that reaches the suite through a link is refused and nothing is written', () => {
+  const { base, head } = reviewRepo(tmp)
+  mkdirSync(join(tmp, EVAL_SUITE_DIR))
+  symlinkSync(join(tmp, EVAL_SUITE_DIR), join(tmp, 'elsewhere'))
+  const r = runReview(tmp, { base, head, out: 'elsewhere/draft' })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /never writes into the suite/)
+  assert.deepEqual(readdirSync(join(tmp, EVAL_SUITE_DIR)), [])
+})
+
+test('review capture — --base or --head without --review is refused, and a --run draft is not made from them', () => {
+  for (const flag of ['--base', '--head']) {
+    const r = spawnSync('node', [CLI, 'evals', 'capture', '--run', 'r1', '--out', 'draft', flag, 'abc'], { cwd: tmp, env: SCRATCH_GIT, encoding: 'utf8' })
+    assert.equal(r.status, 1, r.stderr)
+    assert.match(r.stderr, /--base and --head belong to --review/)
+  }
+  assert.equal(existsSync(join(tmp, 'draft')), false)
+})
+
+test('review capture — probeProblems refuses a probe whose grader is a path out of graders/, and reads no such file', async () => {
+  const { probeProblems } = await import('../../lib/evals-capture.mjs')
+  const dir = join(tmp, 'case')
+  mkdirSync(join(dir, 'probes'), { recursive: true })
+  mkdirSync(join(dir, 'graders'))
+  writeFileSync(join(tmp, 'outside.md'), "pattern: 'anything'\n")
+  for (const grader of ['../../outside.md', '/etc/hosts', 'sub/x.md', 'x.txt']) {
+    writeFileSync(join(dir, 'probes', '01-x.json'), JSON.stringify({ grader, match: 'nothing it finds', reject: [] }))
+    const problems = probeProblems(dir)
+    assert.equal(problems.length, 1, JSON.stringify(problems))
+    assert.match(problems[0], /must be the name of a \.md file in graders\//)
+  }
 })

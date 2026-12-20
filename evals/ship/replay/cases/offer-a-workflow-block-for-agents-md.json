@@ -1,0 +1,144 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "offer-a-workflow-block-for-agents-md",
+  "revision": "d4af494d5998",
+  "kind": "shipped-change",
+  "change": "offer-a-workflow-block-for-agents-md",
+  "fixes": null,
+  "base": "970e55c484dc2bd0f0ccc30330f353c708211212",
+  "commit": "aa14d9592cd582757a0b39cf8a77b8c16f83a208",
+  "source": "receipt",
+  "artifacts": "openspec/changes/offer-a-workflow-block-for-agents-md",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "438a94cd949f7a9731c8a2dfbe2c867e033f785076cbd7518f576df89dbb23e1",
+      "status": "changed",
+      "role": "test",
+      "tests": 233
+    },
+    {
+      "path": "test/spine/agents-md-cli.test.mjs",
+      "sha256": "a082f1b7415efb5c96ea118559cacb9115ddb046b8ecf4bb348d04444f1e45c6",
+      "status": "added",
+      "role": "test",
+      "tests": 18
+    },
+    {
+      "path": "test/spine/instruction-file.test.mjs",
+      "sha256": "8e36429dceb3550f23a0ba3a381686899214bc311a867da3848e869882f5e80e",
+      "status": "added",
+      "role": "test",
+      "tests": 71
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "eda9c2b2a77cbc7eef915b63fa44177bacd8285b9b01f1b88c6525846d50ca6a",
+      "status": "changed",
+      "role": "test",
+      "tests": 59
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "ed2cfce8fa46e8919fef8ceb5df3b65da87d78ba0092556b6864a645076a9378",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "60cbf36ee7b6c401a0361c8f7719a765f40562ad31d36dabd7982b03f29b3bb2",
+      "class": "source"
+    },
+    {
+      "path": "docs/01-first-hour.md",
+      "sha256": "6ae86e95caef7678ef32b787ea32b20790fda4f0c20b9719cbd45ea4bf5b247f",
+      "class": "prose"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "566f7d33e8a6b3c5c80d6b952e088d0392020572b52b8ee15d597e727860969a",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "faccfa1fd51f6745472b58f788703bb3b21963d4cbf602d0e1e5862b97eece14",
+      "class": "prose"
+    },
+    {
+      "path": "lib/agents-md-cli.mjs",
+      "sha256": "bab76b8a629166c4a8fa591d32277214d8277ea3c00a2b6b84ee02bc48d7e3fd",
+      "class": "source"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "sha256": "306ae366426c8e7a2b50adf354f8abe86586b082a77e133b40b8e9220a4d5a75",
+      "class": "source"
+    },
+    {
+      "path": "lib/help-cli.mjs",
+      "sha256": "51f82056a0fa65403f06a92cbef21d1748d91d368031213a8c3de83e19470631",
+      "class": "source"
+    },
+    {
+      "path": "lib/host/claude-env.mjs",
+      "sha256": "5d3a1a694862e2447b6d9e23842a904e5805e920ea02b1026eb588d627e8ba6e",
+      "class": "source"
+    },
+    {
+      "path": "lib/instruction-file.mjs",
+      "sha256": "adb2e2a9cb34c1aa5350a0ea84bef961156b100a14f57d219775aa67ee2aee52",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "94b4f56429919866fa21dc29c10a0d69d493a76cdaf76befd3ad625ee6dfc2e8",
+      "class": "source"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "sha256": "8f9942a94fa41a491d0a62a4b890cbc1bf42510b21cc88457537725ce5f0639e",
+      "class": "source"
+    },
+    {
+      "path": "skills/bootstrap/SKILL.md",
+      "sha256": "d0cec368cdd75bbb8057cd632e7dbd1718a1bd7c1e8179c613c7e5768eabff5f",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 8,
+    "oracleLines": 8405,
+    "heldBackFiles": 4,
+    "heldBackTests": 381
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T16:51:45.718Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/agents-md-cli.test.mjs",
+        "test/spine/instruction-file.test.mjs",
+        "test/spine/limits.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/agents-md-cli.test.mjs",
+        "test/spine/instruction-file.test.mjs",
+        "test/spine/limits.test.mjs"
+      ]
+    }
+  }
+}

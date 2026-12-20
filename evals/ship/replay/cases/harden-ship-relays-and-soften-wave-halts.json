@@ -1,0 +1,141 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "harden-ship-relays-and-soften-wave-halts",
+  "revision": "ceeed0ebae3d",
+  "kind": "shipped-change",
+  "change": "harden-ship-relays-and-soften-wave-halts",
+  "fixes": null,
+  "base": "03466ab819b8e2886349471a1781a9704c271e82",
+  "commit": "b6531ca669762fdd0904bee821a226a9d55a57d6",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/harden-ship-relays-and-soften-wave-halts",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "current"
+  },
+  "heldBack": [
+    {
+      "path": "test/helpers/ship-harness.mjs",
+      "sha256": "edfe1f1488ccfce0be3b0622df04e3ccb2a918a533807ac79a7836747f7e44ca",
+      "status": "changed",
+      "role": "support",
+      "tests": null
+    },
+    {
+      "path": "test/spine/implementer-prompt.test.mjs",
+      "sha256": "972e7a0b3596eeebd77183bbc8989d087f7573239ad3c7390267a2e5cca18a7e",
+      "status": "changed",
+      "role": "test",
+      "tests": 45
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "ca3276052138ec2c338ff9eeae7c798ce09a1e1d6500bce777d362c4fb9b09b1",
+      "status": "changed",
+      "role": "test",
+      "tests": 253
+    },
+    {
+      "path": "test/spine/waves.test.mjs",
+      "sha256": "76674a6d4c4d4f8f0775ca01270298cdc4ab448765677b0acc2024663e64e11b",
+      "status": "changed",
+      "role": "test",
+      "tests": 242
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "sha256": "09a28e6214281deb18506e48e16f31001fc410562f2ed052664e708d1d03a1f1",
+      "status": "changed",
+      "role": "test",
+      "tests": 213
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "04538754713f188604ca4a63694b5b798fc7eb336a72b6522eadbb08f12f9d6c",
+      "class": "prose"
+    },
+    {
+      "path": "bin/interlock",
+      "sha256": "7dc1069bed7aa9f3b8e461efaa66bb48fdfcfc3cef69e3ba62de11e026c5e1f9",
+      "class": "source"
+    },
+    {
+      "path": "bin/interlock-run",
+      "sha256": "d93e74642fdf80c13a88efad2ec952d9c7a0bbc75c79dfe1792ba90d31e27979",
+      "class": "source"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "14b6a9006c362e773842598d696b9cd11669dea26a854821048a339ed056a945",
+      "class": "prose"
+    },
+    {
+      "path": "docs/06-why-it-works.md",
+      "sha256": "19e4be5c5717a24f9387be0a830d913268e8bed3a569c98af11f464a76eb2f72",
+      "class": "prose"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "sha256": "7571c3ab216f0dcf4ef3ad19635ce75cd761796ecc36fcaf3994b33cec414677",
+      "class": "prose"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "46cb14d24e61e85ff207e45409e89b2674ba86d41e7ae24c051fc38c17b7f286",
+      "class": "source"
+    },
+    {
+      "path": "lib/prompts/implementer.mjs",
+      "sha256": "0dc7678df756246312d77e5c0ac8191569f395074f3f8f553038f5d7a98861a1",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "9f63fa2e1d136aa395da2f0d8a0b80af591761fd8d830cf7c8205e92bc46a07c",
+      "class": "source"
+    },
+    {
+      "path": "lib/waves.mjs",
+      "sha256": "6b86b2cea1376c7a19db86e8f9e1d0cda14a10983a24310c48b6868a6117fd81",
+      "class": "source"
+    },
+    {
+      "path": "workflows/ship.js",
+      "sha256": "cafad43dd2dde80877419bb4438e6f05793e29fdac8663bdc978df2aca5ed377",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 7,
+    "oracleLines": 15436,
+    "heldBackFiles": 5,
+    "heldBackTests": 753
+  },
+  "type": "fix",
+  "heldOut": true,
+  "admitted": {
+    "at": "2026-12-19T16:22:15.966Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/implementer-prompt.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/waves.test.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/spine/implementer-prompt.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/waves.test.mjs",
+        "test/workflows.test.mjs"
+      ]
+    }
+  }
+}

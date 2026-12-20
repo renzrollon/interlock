@@ -1,0 +1,125 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "check-recorded-runs-against-the-run-contract",
+  "revision": "496dcb8d074f",
+  "kind": "shipped-change",
+  "change": "check-recorded-runs-against-the-run-contract",
+  "fixes": null,
+  "base": "f7b29006eebaca82cd9e694186deef3be1562854",
+  "commit": "435e845409baa756b45ec33af47f477fbab7535d",
+  "source": "receipt",
+  "artifacts": "openspec/changes/check-recorded-runs-against-the-run-contract",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "base"
+  },
+  "heldBack": [
+    {
+      "path": "test/spine/run-criteria-cli.test.mjs",
+      "sha256": "77371d35d153671701391419ee341fbb19268a852c4e23d90fea6c713c7b8df5",
+      "status": "added",
+      "role": "test",
+      "tests": 17
+    },
+    {
+      "path": "test/spine/run-criteria.test.mjs",
+      "sha256": "01c259ea006c88a62abc676798e787617bc5695113b182805b12fa6be81c6683",
+      "status": "added",
+      "role": "test",
+      "tests": 28
+    },
+    {
+      "path": "test/spine/ship-trajectory.test.mjs",
+      "sha256": "ba9cb0f7d87d5e79eddd2c3e3f7ec6652f4378769a657516999f6cbcdda40290",
+      "status": "changed",
+      "role": "test",
+      "tests": 14
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "ac84ea89cfee43bd9d263a6bcdde57133ed16e3d97aeb71d02188e7e1638644e",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "38eb2a748f9965deba75961fd2a8e25f2e23701382361dc2249458dc4e4c1b27",
+      "class": "source"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "822dfaef1e957f20d198944aef5e38b807a56177780c96cb2649be0d835cf04a",
+      "class": "prose"
+    },
+    {
+      "path": "docs/14-evals.md",
+      "sha256": "9a5c77e971cbf00493bbfbebc98a11ede9d2a22e31b334c445c8752b69c035a5",
+      "class": "prose"
+    },
+    {
+      "path": "evals/ship/README.md",
+      "sha256": "b138f6b0a789a877e741e0b8e701758f7ba661a8bda30ad38b8536e6ca417255",
+      "class": "prose"
+    },
+    {
+      "path": "evals/ship/trajectory.mjs",
+      "sha256": "1c0341603ae2f6b35245854bfb29b538e9be9201271737bbd193e7660e00d46c",
+      "class": "source"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "sha256": "96818239d9614f17df2d2fa234322acddfa51286fda8b4914d7932a8578c8ee4",
+      "class": "source"
+    },
+    {
+      "path": "lib/report.mjs",
+      "sha256": "9a2db09ed97fb8fe250487647cb9217686abb5090edd6b8185f6b33b6f9ecb4f",
+      "class": "source"
+    },
+    {
+      "path": "lib/run-criteria-cli.mjs",
+      "sha256": "70bc5c11c5659a849f4d59c4365aa11665c1e9c7e147b947e30f4f8d1a3e1972",
+      "class": "source"
+    },
+    {
+      "path": "lib/run-criteria.mjs",
+      "sha256": "7a0fd2cf058f0c742e91c3481ae78f36dc9ffbece1147ebe5a3d903b2493a373",
+      "class": "source"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "sha256": "97a7993f56f955c8b3c7cd1566be9301f3d5a0ebf58226f01869a6163b010093",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 7,
+    "oracleLines": 8305,
+    "heldBackFiles": 3,
+    "heldBackTests": 59
+  },
+  "type": "feat",
+  "heldOut": true,
+  "admitted": {
+    "at": "2026-12-19T15:58:17.427Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/spine/run-criteria-cli.test.mjs",
+        "test/spine/run-criteria.test.mjs",
+        "test/spine/ship-trajectory.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/spine/run-criteria-cli.test.mjs",
+        "test/spine/run-criteria.test.mjs",
+        "test/spine/ship-trajectory.test.mjs"
+      ]
+    }
+  }
+}

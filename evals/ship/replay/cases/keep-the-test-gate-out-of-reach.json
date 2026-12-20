@@ -1,0 +1,118 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "keep-the-test-gate-out-of-reach",
+  "revision": "c6073ad7ca05",
+  "kind": "shipped-change",
+  "change": "keep-the-test-gate-out-of-reach",
+  "fixes": null,
+  "base": "a713969dc49ae7bd4587fe33ab5a0d6875abf98b",
+  "commit": "5429005d8b28781bb5a064f1b211b1da969d698b",
+  "source": "receipt",
+  "artifacts": "openspec/changes/keep-the-test-gate-out-of-reach",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "base"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "752524f036b93f72cc6f2f20f104abcbf005f5ed1e88fb3cca4f9e1c6d288f4a",
+      "status": "changed",
+      "role": "test",
+      "tests": 249
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "sha256": "8141506817fd24dfbec5762d6bdcd9d7feec31c1cf334af7c45fa7947dcc6ca8",
+      "status": "changed",
+      "role": "test",
+      "tests": 62
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "sha256": "4515ab013f18c539e12b818bc1025dcce213afeafe19f3272ebf6246d5e20915",
+      "status": "changed",
+      "role": "test",
+      "tests": 432
+    },
+    {
+      "path": "test/spine/test-gate.test.mjs",
+      "sha256": "145d66ceca0345d121c919fb65719865f19c8a096aa224d493426ec7abf17bc5",
+      "status": "added",
+      "role": "test",
+      "tests": 25
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "sha256": "d7f457a1f33f18fdacbe5cac1c3b3833e82bd7b9b5188b706049b72d53dd7019",
+      "status": "changed",
+      "role": "test",
+      "tests": 234
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "419cac565992abcade9de7f6bf77787b8c5b3e0a50bd7839afc6a4ff2e0a4239",
+      "class": "prose"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "sha256": "46398e2a18490f1e9d27456e3fd78955b3a0e047db5270638773897d21f00642",
+      "class": "prose"
+    },
+    {
+      "path": "docs/13-the-guards.md",
+      "sha256": "08796af10a5535cb19c643bff2b12f0d422b2e857dcbf5a26bac898ee5cd3ab8",
+      "class": "prose"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "241018ee7a656265e2aa1ae5ddf572caee844a548334e1c67d1ed019786d5198",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "622bc1e45c2c32431f9d7fc30a209ba41159f8bf47371271140ce44e4ebed9f7",
+      "class": "source"
+    },
+    {
+      "path": "lib/test-gate.mjs",
+      "sha256": "2f08dd290b40371471dc8f48820a1b3b8bc04a607df967344fdcf16417540476",
+      "class": "source"
+    }
+  ],
+  "size": {
+    "oracleFiles": 3,
+    "oracleLines": 7234,
+    "heldBackFiles": 5,
+    "heldBackTests": 1002
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T16:44:31.763Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/test-gate.test.mjs",
+        "test/workflows.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/limits.test.mjs",
+        "test/spine/run.test.mjs",
+        "test/spine/test-gate.test.mjs",
+        "test/workflows.test.mjs"
+      ]
+    }
+  }
+}

@@ -1424,6 +1424,35 @@ test('change tier table — interlock limits prints one row per tier and --json 
   assert.equal(payload.changeTier['3'].depth, 'strict')
 })
 
+// --- the replay held-out share (spec: evals/outcome-fixtures) ----------------
+//
+// One published share marks a replay case held out by a hash of its id. The
+// exact-key pins of EVAL_CAPS and of `interlock limits --json` are written here
+// for the new key; no other test lists the keys.
+
+test('replay held-out — EVAL_CAPS.replayHeldOutPercent is an integer from 1 to 99', () => {
+  const share = EVAL_CAPS.replayHeldOutPercent
+  assert.equal(typeof share, 'number')
+  assert.ok(Number.isInteger(share), `an integer share; got ${share}`)
+  assert.ok(share >= 1 && share <= 99, `a share from 1 to 99; got ${share}`)
+})
+
+test('replay held-out — interlock limits prints one row for the share', () => {
+  const run = spawnSync(process.execPath, [join(ROOT, 'cli', 'interlock'), 'limits'], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  const rows = run.stdout.split('\n').filter(line => /held.out/i.test(line))
+  assert.equal(rows.length, 1, `one row for the held-out share; got ${JSON.stringify(rows)}`)
+  assert.match(rows[0], new RegExp(`\\b${EVAL_CAPS.replayHeldOutPercent}\\b`), 'the row carries the share')
+})
+
+test('replay held-out — interlock limits --json holds the share under evals', () => {
+  const run = spawnSync(process.execPath, [join(ROOT, 'cli', 'interlock'), 'limits', '--json'], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  const payload = JSON.parse(run.stdout)
+  assert.equal(payload.evals.replayHeldOutPercent, EVAL_CAPS.replayHeldOutPercent)
+  assert.ok(Object.keys(payload.evals).includes('replayHeldOutPercent'), 'the key set of evals names the share')
+})
+
 // --- the evidence bound (spec: run evidence, design section 2 of carry-run-evidence-to-the-merge) ---
 
 test('evidence bound — LIMITS.maxEvidencePaths is a positive integer', () => {

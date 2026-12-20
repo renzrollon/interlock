@@ -1,0 +1,182 @@
+{
+  "schema": "interlock.replay-case/1",
+  "id": "record-what-each-gate-caught",
+  "revision": "e33b5db08d4d",
+  "kind": "shipped-change",
+  "change": "record-what-each-gate-caught",
+  "fixes": null,
+  "base": "a282940f4c05269623c14fa499c3412ef00a8326",
+  "commit": "902bdccd5f0b144966364e15d8ba7e78b63a91fa",
+  "source": "tasks-history",
+  "artifacts": "openspec/changes/record-what-each-gate-caught",
+  "test": {
+    "command": "npm test",
+    "cwd": ".",
+    "singleFile": "node --test <path>",
+    "source": "base"
+  },
+  "heldBack": [
+    {
+      "path": "test/skills.test.mjs",
+      "sha256": "29833ba87bbc28d2bcafdbfc67a25f171e98f28aaf6355ec25898cdb8d0e47cf",
+      "status": "changed",
+      "role": "test",
+      "tests": 259
+    },
+    {
+      "path": "test/spine/merge-delivery.test.mjs",
+      "sha256": "b928ca919cf9c15d5db53263a6f623d1df5ae9c399fb7306fb5cc8a1e37e120d",
+      "status": "changed",
+      "role": "test",
+      "tests": 38
+    },
+    {
+      "path": "test/spine/metrics.test.mjs",
+      "sha256": "6d687fd2a2b68b9ac437e844674582e6f077bc7f88306b0afa822f2c645357de",
+      "status": "changed",
+      "role": "test",
+      "tests": 46
+    },
+    {
+      "path": "test/spine/report.test.mjs",
+      "sha256": "f79ad785c3dee22af23fb0fa895399fd0dce53dba0c05c13ea96e0857a64b062",
+      "status": "changed",
+      "role": "test",
+      "tests": 116
+    },
+    {
+      "path": "test/spine/settle-cli.test.mjs",
+      "sha256": "3507036e72ff6eeab02273225f82f5b454080c83bf5d6a795167403f677e17bc",
+      "status": "changed",
+      "role": "test",
+      "tests": 137
+    },
+    {
+      "path": "test/spine/settle-record.test.mjs",
+      "sha256": "142cc94df972607be66f3ee5d018175bed89e7d5fc3da4b43c8642b659370413",
+      "status": "added",
+      "role": "test",
+      "tests": 21
+    }
+  ],
+  "oracle": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "7210e9d2b43df7925a2e2470706a826de6889137191a445c6d43979c7d21cb10",
+      "class": "prose"
+    },
+    {
+      "path": "cli/interlock",
+      "sha256": "26c80e1b211a54d22e7e085193074c35fdbbd42d9e7dae932b042c14cdb596c7",
+      "class": "source"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "sha256": "61ea32c55e629eb32bd685ba718a0bf577e657f7784c8d17d9c80c01aae05e31",
+      "class": "prose"
+    },
+    {
+      "path": "docs/11-the-indicators.md",
+      "sha256": "cf365cd0af43b6baa67965a97e90af1f40f5b2dd491b35bc20261646b1dd3e2d",
+      "class": "prose"
+    },
+    {
+      "path": "docs/15-merge-confidence.md",
+      "sha256": "148d98daa1f2e1106337c048176b85d4edca30a986495517d73a7a48773d5619",
+      "class": "prose"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "sha256": "4a678cd053beab794be3f2c8ba8a4cc5c8baf475f937ceba1f13d669eabccd86",
+      "class": "source"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "sha256": "dc364235c24b9e15de622e6f8329852f4f0ba33940656fa691cb2e47bb043fbf",
+      "class": "source"
+    },
+    {
+      "path": "lib/metrics.mjs",
+      "sha256": "5cc6b2e0aefe00d287f45cbf773969f869ca04befa7687c6ca82e4f3866b92bb",
+      "class": "source"
+    },
+    {
+      "path": "lib/report-html.mjs",
+      "sha256": "eaff7b1cadff16d954bd9cae3b72ad3eb548428e74443c7596d976859831d048",
+      "class": "source"
+    },
+    {
+      "path": "lib/report.mjs",
+      "sha256": "e63cb6a7661b9203195fc686f79b806c229c157365e00c3fd38fb15f278886cf",
+      "class": "source"
+    },
+    {
+      "path": "lib/review-cli.mjs",
+      "sha256": "e9c444372cf42531adc696bf9998dd7dbab530fed309b54cd6484f77ed54ddeb",
+      "class": "source"
+    },
+    {
+      "path": "lib/run.mjs",
+      "sha256": "12179464be3eb59f3519f639fc02076df3024e990f0b47f79ec97e07dc91c456",
+      "class": "source"
+    },
+    {
+      "path": "lib/settle-cli.mjs",
+      "sha256": "9e83a01287dff7140fbee15601acd930b54ee7c84902b49ba610382bf233fbc8",
+      "class": "source"
+    },
+    {
+      "path": "lib/settle-record.mjs",
+      "sha256": "4274489b8a406b45ba519b21aa1a0128287624357d2a1148da5ed25b35910c1a",
+      "class": "source"
+    },
+    {
+      "path": "skills/review-artifacts/SKILL.md",
+      "sha256": "b0a314c3253cc41de78718c2737975600e0840884680869fb8ce5f1e15df9696",
+      "class": "prose"
+    },
+    {
+      "path": "skills/review-code/SKILL.md",
+      "sha256": "52c711f0325549caff5693e96eb5566cc0ecee023aac773e082cb9cfdd1fb7b8",
+      "class": "prose"
+    },
+    {
+      "path": "skills/settle/SKILL.md",
+      "sha256": "23ffccabf8da2097ea299150a484ec888874ce9e6d18ff24632fb4066dbe2c63",
+      "class": "prose"
+    }
+  ],
+  "size": {
+    "oracleFiles": 10,
+    "oracleLines": 18403,
+    "heldBackFiles": 6,
+    "heldBackTests": 617
+  },
+  "type": "feat",
+  "heldOut": false,
+  "admitted": {
+    "at": "2026-12-19T17:10:12.542Z",
+    "node": "v26.12.1",
+    "base": {
+      "red": [
+        "test/skills.test.mjs",
+        "test/spine/merge-delivery.test.mjs",
+        "test/spine/metrics.test.mjs",
+        "test/spine/report.test.mjs",
+        "test/spine/settle-cli.test.mjs",
+        "test/spine/settle-record.test.mjs"
+      ],
+      "passes": []
+    },
+    "reference": {
+      "passes": [
+        "test/skills.test.mjs",
+        "test/spine/merge-delivery.test.mjs",
+        "test/spine/metrics.test.mjs",
+        "test/spine/report.test.mjs",
+        "test/spine/settle-cli.test.mjs",
+        "test/spine/settle-record.test.mjs"
+      ]
+    }
+  }
+}
