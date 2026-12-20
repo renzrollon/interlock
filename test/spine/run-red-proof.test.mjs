@@ -732,3 +732,26 @@ test('red proof exports — the exit-code reading maps 0, 1, 125, 126 and 137', 
   const read = [0, 1, 125, 126, 137].map(code => mod.outcomeOf(code))
   assert.deepEqual(read, ['passes', 'red', 'red', 'couldNotRun', 'couldNotRun'])
 })
+
+// --- the helpers lib/verify-probe.mjs reads (design section 6 of carry-run-evidence-to-the-merge) ---
+// A namespace import, so a missing export fails by name and not at link time.
+
+test('red proof exports — the test-file rule is an export that reads a path as a proof file', async () => {
+  const mod = await load()
+  const names = Object.keys(mod).filter(name => /testfile|proofFile/i.test(name))
+  assert.ok(names.length >= 1, 'lib/run-red-proof.mjs exports the test-file rule (isProofFile)')
+  assert.equal(typeof mod.isProofFile, 'function', 'the export is named isProofFile')
+  assert.equal(mod.isProofFile('test/a.test.mjs'), true)
+  assert.equal(mod.isProofFile('lib/a.mjs'), false)
+  assert.equal(mod.isProofFile('test/fixtures/a.test.mjs'), false)
+})
+
+test('red proof exports — the exit-code reading is an export with the three readings', async () => {
+  const mod = await load()
+  assert.equal(typeof mod.outcomeOf, 'function', 'lib/run-red-proof.mjs exports outcomeOf')
+  assert.equal(mod.outcomeOf(0), 'passes')
+  assert.equal(mod.outcomeOf(1), 'red')
+  assert.equal(mod.outcomeOf(125), 'red')
+  assert.equal(mod.outcomeOf(126), 'couldNotRun')
+  assert.equal(mod.outcomeOf(null), 'couldNotRun')
+})

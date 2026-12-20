@@ -349,3 +349,36 @@ test('a gate that reports a matrix under its bare name runs always and passes on
     assert.match(body, new RegExp(`test "\\$\\{\\{ needs\\.${matrixJob}\\.result \\}\\}" = success`), `${gate.name} must pass only on success`)
   }
 })
+
+// --- the run evidence job (design section 5 of carry-run-evidence-to-the-merge) ---
+
+test('evidence job — ci.yml holds one model-free job that runs the check on pull requests with full history', () => {
+  const ci = workflowNamed('ci.yml')
+  const holders = jobs(ci.code).filter(job => job.lines.join('\n').includes('node cli/interlock evidence check'))
+  assert.equal(holders.length, 1, 'exactly one ci.yml job runs `node cli/interlock evidence check`')
+  const body = holders[0].lines.join('\n')
+  assert.match(body, /^ {4}if:\s*github\.event_name == 'pull_request'\s*$/m, 'pull requests only')
+  assert.match(body, /fetch-depth:\s*0\b/, 'the whole history is fetched')
+  assert.doesNotMatch(body, /secrets\./, 'no secret is read')
+  assert.doesNotMatch(body, /--require\b/, 'the check is advisory: no --require')
+})
+
+test('evidence job — --head comes through env from the pull request head and the script holds no expression', () => {
+  const ci = workflowNamed('ci.yml')
+  const job = jobs(ci.code).find(j => j.lines.join('\n').includes('node cli/interlock evidence check'))
+  assert.ok(job, 'the evidence job exists')
+  const body = job.lines.join('\n')
+  assert.match(body, /github\.event\.pull_request\.head\.sha/, 'the head is the pull request head commit')
+  const run = body.split('\n').find(l => l.includes('node cli/interlock evidence check')) || ''
+  assert.match(run, /--head\b/, 'the step passes --head')
+  assert.doesNotMatch(run, /\$\{\{/, 'the script line holds no ${{')
+})
+
+test('evidence job — its name is not a required check and every required name is still reported once', () => {
+  const ci = workflowNamed('ci.yml')
+  const job = jobs(ci.code).find(j => j.lines.join('\n').includes('node cli/interlock evidence check'))
+  assert.ok(job, 'the evidence job exists')
+  const reported = jobs(ci.code).flatMap(reportedChecks)
+  for (const name of reportedChecks(job)) assert.ok(!REQUIRED_CHECKS.includes(name), `${name} must stay out of REQUIRED_CHECKS`)
+  for (const check of REQUIRED_CHECKS) assert.equal(reported.filter(r => r === check).length, 1, `${check} reported once`)
+})

@@ -185,7 +185,7 @@ When the merge base or the head's objects cannot be read, the check SHALL print 
 
 ### Requirement: A record the check cannot trust to be well formed SHALL cover no path
 
-A counted record SHALL be unreadable, and SHALL be named with its reason and cover no path, when it is not valid JSON, when its schema is not `interlock.run-evidence/1`, when its change or run id is not the one its path names, or when its `writtenAt` is missing or is not a time. The newest record SHALL be the one with the latest `writtenAt`; two with the same time SHALL be ordered by run id, the greater first.
+A counted record SHALL be unreadable, and SHALL be named with its reason and cover no path, when it is not valid JSON, when its schema is not `interlock.run-evidence/1`, when its change or run id is not the one its path names, when its `writtenAt` is missing or is not a time, or when it is larger than the published bound, in which case it SHALL NOT be loaded. The newest record SHALL be the one with the latest `writtenAt`; two with the same time SHALL be ordered by run id, the greater first.
 
 #### Scenario: Happy path — two records written at the same time
 
@@ -211,6 +211,13 @@ A counted record SHALL be unreadable, and SHALL be named with its reason and cov
 - **WHEN** the check runs
 - **THEN** the record is counted as unreadable and named
 - **AND** no path it would have listed reads `verified`
+
+#### Scenario: Failure — a record too large to be one
+
+- **GIVEN** a diff that brings one honest record and one larger than the bound `interlock limits` prints
+- **WHEN** the check runs
+- **THEN** the large one is named as unreadable with its size and the bound
+- **AND** the honest record's paths read `verified`
 
 #### Scenario: Failure — a record with no time
 

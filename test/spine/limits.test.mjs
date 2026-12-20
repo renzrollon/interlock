@@ -1452,3 +1452,23 @@ test('replay held-out — interlock limits --json holds the share under evals', 
   assert.equal(payload.evals.replayHeldOutPercent, EVAL_CAPS.replayHeldOutPercent)
   assert.ok(Object.keys(payload.evals).includes('replayHeldOutPercent'), 'the key set of evals names the share')
 })
+
+// --- the evidence bound (spec: run evidence, design section 2 of carry-run-evidence-to-the-merge) ---
+
+test('evidence bound — LIMITS.maxEvidencePaths is a positive integer', () => {
+  assert.ok(Number.isInteger(LIMITS.maxEvidencePaths), 'LIMITS.maxEvidencePaths is an integer')
+  assert.ok(LIMITS.maxEvidencePaths > 0)
+})
+
+test('evidence bound — LIMITS.maxEvidenceRecordBytes leaves room for a record of the most paths, and `interlock limits` prints it', () => {
+  assert.ok(Number.isInteger(LIMITS.maxEvidenceRecordBytes))
+  assert.ok(LIMITS.maxEvidenceRecordBytes >= LIMITS.maxEvidencePaths * 1024, 'a record the writer may write is one the check reads')
+  assert.match(formatLimits(), new RegExp(`^\\s+run evidence bytes read \\(max, per record\\)\\s+${LIMITS.maxEvidenceRecordBytes}\\s*$`, 'm'))
+})
+
+test('evidence bound — `interlock limits` prints one row for it', () => {
+  const result = spawnSync(process.execPath, [join(ROOT, 'cli', 'interlock'), 'limits'], { encoding: 'utf8', cwd: ROOT })
+  assert.equal(result.status, 0, result.stderr)
+  const rows = result.stdout.split('\n').filter(line => /evidence/i.test(line) && line.includes(String(LIMITS.maxEvidencePaths)))
+  assert.equal(rows.length, 1, `one evidence row expected, got: ${rows.join(' | ')}`)
+})

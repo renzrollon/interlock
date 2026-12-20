@@ -13947,7 +13947,10 @@ test('close intake — a state home that refuses the write gives one warning and
       const id = manifestOf(root).runId
       const events = readFileSync(join(runs(root), `${id}.jsonl`), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
       const { runId: _a, ts: _b, ...receipt } = events.find(e => e.type === 'run-receipt')
-      return JSON.stringify(receipt, (k, v) => (typeof v === 'string' ? v.replaceAll(refused.root, '<root>').replaceAll(ok.root, '<root>') : v))
+      // The run evidence record is named by the run id, so `touchedPaths` holds it too.
+      return JSON.stringify(receipt, (k, v) =>
+        typeof v === 'string' ? v.replaceAll(refused.root, '<root>').replaceAll(ok.root, '<root>').replaceAll(id, '<run>') : v
+      )
     }
     const strip = text => text.replace(/[0-9a-f]{7,40}/g, '<sha>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<ts>')
     assert.equal(strip(receiptOf(refused.root)), strip(receiptOf(ok.root)), 'the receipt is the same')
@@ -13988,4 +13991,277 @@ test('close intake — the steps the run program emits are the same with and wit
     cleanup(seeded.root)
     cleanup(bare.root)
   }
+})
+
+// --- run evidence write (carry-run-evidence-to-the-merge, task 1.12) -------------
+//
+// One record per run, written by `commitStep` (both tails reach it) as the commit
+// step, or the close that replaces it, is built. Red until 3.4.
+
+const EVIDENCE_BANNER = 'RUN EVIDENCE NOT WRITTEN:'
+const GREEN_UNIT = [{ results: [{ kind: 'unit', exitCode: 0, total: 3, passed: 3, failed: 0 }] }]
+const RED_UNIT_FINAL = [{ results: [{ kind: 'unit', exitCode: 1, total: 3, passed: 2, failed: 1 }] }]
+
+const evidenceDirOf = (root, change) => join(root, 'openspec', 'changes', change, 'evidence')
+const evidenceFilesOf = (root, change) => {
+  const dir = evidenceDirOf(root, change)
+  return existsSync(dir) && readdirSync(dir).sort()
+    ? readdirSync(dir).filter(name => name.endsWith('.json')).sort()
+    : []
+}
+const evidenceRecordOf = (root, change, name) =>
+  JSON.parse(readFileSync(join(evidenceDirOf(root, change), name), 'utf8'))
+const evidenceRelOf = (change, runId) => `openspec/changes/${change}/evidence/${runId}.json`
+
+/** A repository that ignores its run state, with a unit command, and the lean run driven to its final judge. */
+function leanWithProfile(change = 'add-thing') {
+  const r = shippedRepo(change)
+  file(r.root, '.claude/testing/profile.json', {
+    version: 1,
+    unit: { command: 'node --test', cwd: '.', single_file: 'node --test <path>' }
+  })
+  return r
+}
+
+function leanToVerifyFinal(root, change, flags = [], body = 'hello\nand the thing\n') {
+  // A second run of one change may reuse the first's classification and go straight to a batch.
+  let batch = run(root, ['run', 'start', '--change', change, ...flags]).step
+  if (batch.action === 'classify') {
+    file(root, '.claude/ship/classified.json', CLASSIFIED)
+    batch = run(root, [...batch.then.argv]).step
+  }
+  assert.equal(batch.action, 'run-batch')
+  writeFileSync(join(root, 'README.md'), body)
+  const recorded = run(root, [...batch.then.argv], {
+    results: batch.spawns.map((_, i) => laneOk(batch.lanes[i].map(t => t.id)))
+  }).step
+  assert.equal(recorded.action, 'verify-final')
+  return recorded
+}
+
+/** A strict run, clean review and all, to the handoff step. */
+function strictToHandoff(root, change) {
+  const review = toTail(root, change, ['--strict'])
+  assert.equal(review.action, 'review')
+  writeLedgeredReview(root, { dismissed: 1 })
+  const verified = finishReview(root, review).step
+  assert.equal(verified.action, 'verify-final')
+  return { verified, handoff: run(root, [...verified.then.argv]).step }
+}
+
+test('run evidence write — a lean run whose final verification passes has its record when the final judge returns', () => {
+  const { root, change } = leanWithProfile()
+  try {
+    const final = leanToVerifyFinal(root, change)
+    const commit = run(root, [...final.then.argv], { results: GREEN_UNIT }).step
+    assert.equal(commit.action, 'commit', 'the step is the one emitted without the record')
+    assert.deepEqual(commit.then.argv, ['run', 'close'])
+    const runId = manifestOf(root).runId
+    assert.deepEqual(evidenceFilesOf(root, change), [`${runId}.json`])
+    const record = evidenceRecordOf(root, change, `${runId}.json`)
+    assert.equal(record.schema, 'interlock.run-evidence/1')
+    assert.equal(record.runId, runId)
+    assert.equal(record.change, change)
+    assert.equal(record.verify.unit.exitCode, 0)
+    assert.ok(record.paths.some(p => p.path === 'README.md'), JSON.stringify(record.paths))
+    assert.ok(record.paths.every(p => !p.path.includes('/evidence/')), 'no record is listed')
+    assert.ok(briefingOf(root, commit).includes(evidenceRelOf(change, runId)), 'the commit prompt names the record')
+    assert.ok(!(commit.banners || []).some(b => String(b).startsWith(EVIDENCE_BANNER)))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('run evidence write — a file untracked before the run is in no record, the close says one was left out, and the run’s own new file is recorded', () => {
+  const { root, change } = shippedRepo()
+  try {
+    file(root, '.env', 'KEY=secret\n')
+    file(root, 'private/plan.txt', 'mine\n')
+    const batch = toFirstBatch(root, change, [])
+    assert.deepEqual(manifestOf(root).untracked, { paths: ['.env', 'private/plan.txt'], reason: null })
+    writeFileSync(join(root, 'README.md'), 'hello\nand the thing\n')
+    file(root, 'docs/guide.md', '# Guide\n')
+    const verified = run(root, [...batch.then.argv], {
+      results: batch.spawns.map((_, i) => laneOk(batch.lanes[i].map(t => t.id)))
+    }).step
+    const commit = run(root, [...verified.then.argv]).step
+    assert.equal(commit.action, 'commit')
+    const record = evidenceRecordOf(root, change, `${manifestOf(root).runId}.json`)
+    assert.deepEqual(record.paths.map(p => p.path).filter(p => !p.startsWith('openspec/')), ['README.md', 'docs/guide.md'])
+    const closed = run(root, [...commit.then.argv], { results: [{ ok: true, sha: 'abc1234' }] }).step
+    assert.match(closed.summary, /run evidence leaves out 1 file\(s\) untracked before the run and 1 new file\(s\) with a secret's name/)
+    assert.ok(!closed.summary.includes('private/plan.txt'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('run evidence write — a lean run whose final verification was skipped writes a record of nulls', () => {
+  const { root, change } = shippedRepo()
+  try {
+    const commit = leanToCommit(root, change)
+    assert.equal(commit.action, 'commit')
+    const runId = manifestOf(root).runId
+    const record = evidenceRecordOf(root, change, `${runId}.json`)
+    for (const key of ['unit', 'typecheck', 'lint', 'build', 'e2e']) assert.equal(record.verify[key], null, key)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('run evidence write — a --strict run writes no record before the handoff and one at run commit that lists the handoff files', () => {
+  const { root, change } = shippedRepo()
+  try {
+    const { handoff } = strictToHandoff(root, change)
+    assert.equal(handoff.action, 'handoff')
+    assert.deepEqual(evidenceFilesOf(root, change), [], 'no record existed when the handoff step was emitted')
+    file(root, `openspec/changes/${change}/conformance.md`, '# Conformance\nall met\n')
+    file(root, `openspec/changes/${change}/code-explanation.md`, '# Explanation\nhow\n')
+    const commit = run(root, [...handoff.then.argv], { results: [HANDOFF_OK] }).step
+    assert.equal(commit.action, 'commit')
+    const runId = manifestOf(root).runId
+    assert.deepEqual(evidenceFilesOf(root, change), [`${runId}.json`])
+    const record = evidenceRecordOf(root, change, `${runId}.json`)
+    const listed = Object.fromEntries(record.paths.map(p => [p.path, p.blob]))
+    for (const name of ['conformance.md', 'code-explanation.md']) {
+      const rel = `openspec/changes/${change}/${name}`
+      const expected = execFileSync('git', ['hash-object', rel], { cwd: root, encoding: 'utf8' }).trim()
+      assert.equal(listed[rel], expected, `${rel} is listed with its blob id`)
+    }
+    assert.equal(record.strict, true)
+    assert.ok(briefingOf(root, commit).includes(evidenceRelOf(change, runId)))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('run evidence write — a handoff that returned nothing usable still gets its record at run commit', () => {
+  const { root, change } = shippedRepo()
+  try {
+    const { handoff } = strictToHandoff(root, change)
+    file(root, `openspec/changes/${change}/conformance.md`, '# Conformance\nleft behind\n')
+    const commit = run(root, [...handoff.then.argv]).step
+    assert.equal(commit.action, 'commit')
+    const runId = manifestOf(root).runId
+    const record = evidenceRecordOf(root, change, `${runId}.json`)
+    assert.ok(record.paths.some(p => p.path === `openspec/changes/${change}/conformance.md`), JSON.stringify(record.paths))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('run evidence write — a lean run whose final verification halts writes none', () => {
+  const { root, change } = leanWithProfile()
+  try {
+    const final = leanToVerifyFinal(root, change)
+    const halted = run(root, [...final.then.argv], { results: RED_UNIT_FINAL }).step
+    assert.equal(halted.action, 'halt')
+    assert.deepEqual(evidenceFilesOf(root, change), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('run evidence write — a strict run whose final verification halts writes none', () => {
+  const { root, change } = leanWithProfile()
+  try {
+    const review = toTail(root, change, ['--strict'])
+    writeLedgeredReview(root, { dismissed: 1 })
+    const verified = finishReview(root, review).step
+    assert.equal(verified.action, 'verify-final')
+    const halted = run(root, [...verified.then.argv], { results: RED_UNIT_FINAL }).step
+    assert.equal(halted.action, 'halt')
+    assert.deepEqual(evidenceFilesOf(root, change), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('run evidence write — a second run of the same change writes a second file and does not list the first', () => {
+  const { root, change } = shippedRepo()
+  try {
+    const first = leanToCommit(root, change)
+    assert.equal(first.action, 'commit')
+    const firstId = manifestOf(root).runId
+    const sha = realCommit(root)
+    assert.equal(closeAt(root, sha).step.action, 'complete')
+
+    file(root, `openspec/changes/${change}/tasks.md`, '# Tasks\n\n- [ ] 1.1 Add the thing to docs/guide.md\n- [ ] 1.2 Note it in README.md\n')
+    commitAll(root, 'reopen the tasks')
+    const verified = leanToVerifyFinal(root, change, [], 'hello\nand the thing, again\n')
+    const second = run(root, [...verified.then.argv]).step
+    assert.equal(second.action, 'commit')
+    const secondId = manifestOf(root).runId
+    assert.notEqual(secondId, firstId)
+    assert.deepEqual(evidenceFilesOf(root, change), [`${firstId}.json`, `${secondId}.json`].sort())
+    const record = evidenceRecordOf(root, change, `${secondId}.json`)
+    assert.ok(record.paths.some(p => p.path === 'README.md'))
+    assert.ok(record.paths.every(p => !p.path.includes(firstId)), 'the first record is not listed')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('run evidence write — a change directory that cannot be written gives one banner on the step and on the close, and the commit step is still emitted', () => {
+  const { root, change } = shippedRepo()
+  try {
+    // A plain file where the directory must go: the write cannot succeed.
+    file(root, `openspec/changes/${change}/evidence`, 'not a directory\n')
+    const commit = leanToCommit(root, change)
+    assert.equal(commit.action, 'commit', 'the step it would have emitted')
+    const onStep = (commit.banners || []).filter(b => String(b).startsWith(EVIDENCE_BANNER))
+    assert.equal(onStep.length, 1, JSON.stringify(commit.banners))
+    assert.match(onStep[0], /evidence/)
+    assert.ok(!briefingOf(root, commit).includes('/evidence/'), 'the commit prompt names no evidence file')
+    const closed = run(root, [...commit.then.argv], { results: [{ ok: true, sha: 'abc1234' }] }).step
+    assert.equal(closed.exitCode, 0)
+    assert.equal((closed.summary.match(/RUN EVIDENCE NOT WRITTEN:/g) || []).length, 1, closed.summary)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('run evidence write — --no-commit leaves the record in the tree and the close summary names it', () => {
+  const { root, change } = shippedRepo()
+  try {
+    const closing = leanToCommit(root, change, ['--no-commit'])
+    assert.equal(closing.action, 'close')
+    const runId = manifestOf(root).runId
+    assert.deepEqual(evidenceFilesOf(root, change), [`${runId}.json`])
+    const closed = run(root, [...closing.then.argv]).step
+    assert.ok(closed.summary.includes(evidenceRelOf(change, runId)), closed.summary)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('run evidence write — a run started where an earlier record sits emits the same steps as one started without', () => {
+  const shape = step => ({
+    action: step.action,
+    labels: (step.spawns || []).map(s => s.label),
+    then: step.then && step.then.argv
+  })
+  const walk = (withEarlier) => {
+    const { root, change } = shippedRepo()
+    try {
+      if (withEarlier) {
+        file(root, `openspec/changes/${change}/evidence/earlier-run.json`, { schema: 'interlock.run-evidence/1', runId: 'earlier-run', change, paths: [] })
+        commitAll(root, 'an earlier record')
+      }
+      const started = run(root, ['run', 'start', '--change', change]).step
+      file(root, '.claude/ship/classified.json', CLASSIFIED)
+      const batch = run(root, [...started.then.argv]).step
+      writeFileSync(join(root, 'README.md'), 'hello\nand the thing\n')
+      const recorded = run(root, [...batch.then.argv], {
+        results: batch.spawns.map((_, i) => laneOk(batch.lanes[i].map(t => t.id)))
+      }).step
+      const commit = run(root, [...recorded.then.argv]).step
+      const record = evidenceRecordOf(root, change, `${manifestOf(root).runId}.json`)
+      assert.ok(record.paths.every(p => !p.path.includes('earlier-run')), 'the earlier record is not listed')
+      return [started, batch, recorded, commit].map(shape)
+    } finally {
+      cleanup(root)
+    }
+  }
+  assert.deepEqual(walk(true), walk(false))
 })

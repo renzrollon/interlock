@@ -5369,3 +5369,40 @@ test('spend ceiling banners — each banner prefix of the ceiling has a docs/04 
   const flow = readFileSync(join(ROOT, 'docs', '10-agentic-workflow-ship-and-spec.md'), 'utf8')
   assert.ok(flow.includes('--max-spend-usd'), 'docs/10 does not name --max-spend-usd')
 })
+
+// --- run evidence banner (carry-run-evidence-to-the-merge, task 1.13) ------------
+//
+// The record's banner is raised by `lib/run-evidence.mjs`, outside `lib/run.mjs`,
+// so the ratchet over run.mjs never sees it: it is pinned here by name. Red until 3.4.
+
+test('run evidence banner — the prefix exported by lib/run-evidence.mjs has a docs/04 heading', async () => {
+  // Imported inside the test so a missing module fails this test by name, not the whole file at link time.
+  const mod = await import('../lib/run-evidence.mjs').catch(() => ({}))
+  const prefix = mod.RUN_EVIDENCE_BANNER_PREFIX
+  assert.equal(typeof prefix, 'string', 'lib/run-evidence.mjs exports RUN_EVIDENCE_BANNER_PREFIX')
+  assert.equal(prefix, 'RUN EVIDENCE NOT WRITTEN:')
+  const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  const name = prefix.replace(/:$/, '')
+  assert.ok(new RegExp(`^### .*\`?${name}\`?`, 'm').test(docs), `no \`### \` heading for ${name} in docs/04-when-it-stops.md`)
+  // The check itself: a doc without the heading is caught.
+  const without = docs.replace(new RegExp(`^### .*\`?${name}\`?.*$`, 'm'), '### something else')
+  assert.ok(!new RegExp(`^### .*\`?${name}\`?`, 'm').test(without))
+})
+
+test('run evidence banner — a fake-host ship run ends with one record in its change directory and no refusal banner', async () => {
+  const { root, output, prompts } = await runShip({ keepRepo: true })
+  try {
+    const dir = join(root, 'openspec', 'changes', DEMO_CHANGE, 'evidence')
+    const records = existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith('.json')) : []
+    assert.equal(records.length, 1, `one record in ${dir}: ${JSON.stringify(records)}`)
+    const record = JSON.parse(readFileSync(join(dir, records[0]), 'utf8'))
+    assert.equal(record.schema, 'interlock.run-evidence/1')
+    assert.equal(record.change, DEMO_CHANGE)
+    assert.ok(!/RUN EVIDENCE NOT WRITTEN/.test(output), 'no refusal banner in the run output')
+    const commit = prompts.find(p => p.label === 'commit')
+    assert.ok(commit, 'the run reached its commit step')
+    assert.ok(commit.prompt.includes(`openspec/changes/${DEMO_CHANGE}/evidence/${records[0]}`), 'the commit prompt names the record')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

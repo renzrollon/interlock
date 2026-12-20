@@ -145,6 +145,7 @@ import {
   VERIFY_CONTEXTS
 } from '../lib/verify.mjs'
 import { verifyExec } from '../lib/verify-exec.mjs'
+import { probeStart } from '../lib/verify-probe.mjs'
 import { spillBytes } from '../lib/spill.mjs'
 import { canonicalizePath, classifyRisk, formatRisk } from '../lib/risk.mjs'
 import { mergeDecision, foldMutationPaths } from '../lib/merge-lanes.mjs'
@@ -173,6 +174,7 @@ import { validatePipelineInput } from '../lib/pipeline.mjs'
 import { pipelineCommand } from '../lib/pipeline-cli.mjs'
 import { gatherLivingList, gatherMergeEvidence } from '../lib/merge-evidence.mjs'
 import { ancestorOrFalse, runEvidenceAt } from '../lib/merge-carry.mjs'
+import { computeBaselineAt } from '../lib/coverage-base.mjs'
 import { readLedger, summarize as summarizeLedger, formatLedger } from '../lib/ledger.mjs'
 import {
   computeFingerprint,
@@ -204,6 +206,7 @@ import { openspecCommand } from '../lib/openspec-cli.mjs'
 import { SETTLE_HELP, settleCommand } from '../lib/settle-cli.mjs'
 import { recordSettlePass, settlePassFlags } from '../lib/settle-record.mjs'
 import { intakeCommand } from '../lib/intake-cli.mjs'
+import { evidenceCommand } from '../lib/evidence-cli.mjs'
 import { domainContextCommand, reviewCommand } from '../lib/review-cli.mjs'
 import { firstUnknownFlag, helpFor } from '../lib/cli-flags.mjs'
 import { INDEX, helpCommand, unknownCommand } from '../lib/help-cli.mjs'
@@ -281,7 +284,7 @@ Usage:
                   [--handoff <f>]           repository and the files named, never
                   [--pipeline <f>]          a hosting platform (see
                   [--coverage <f>]          "merge-confidence:" below)
-                  [--run <f>]
+                  [--run <f>] [--probe <f>]
                   [--base <ref>] [--require-merge]
                   [--markdown]
                   [--metrics <change> [--pr <n>]]
@@ -294,6 +297,10 @@ Usage:
   interlock pipeline --gitlab <file|->
                   --pending <file>
                   [--exclude <name>]... [--out <file>]
+  interlock evidence check --base <ref>     Place a diff's paths against the run
+                [--head <ref>] [--require]  evidence it brings; a reading exits 0.
+                                            --require: 1 if any is not verified
+                                            or the check could not run
   interlock report [--since <iso>]          Indicators over the three recorded
                   [--change <name>]         corpora — outcome records, run
                                             trajectories, review metrics. Every
@@ -523,6 +530,9 @@ Usage:
   interlock verify coverage --base <ref> [--report <lcov>] [--baseline <file>]
                   [--compute-base]         Print the coverage input the merge
                                            verdict reads: figures, never a band
+  interlock verify probe [change] --base <ref> [--out <f>]
+                                           Run the change's new tests at its
+                                           start; every state it reports exits 0
   interlock verify cluster --failures <f>   Group failures by root-cause signature
   interlock verify repair --state <file>    Decide repair / halt / accept next
   interlock plan fingerprint [change]      Fingerprint a change's planning inputs
@@ -827,6 +837,8 @@ merge-confidence:
                          baseIsAncestor, diffPct, changedLines, unreportedFiles,
                          unreportedAddedLines }. Produced by "interlock verify
                          coverage".
+  --probe <file>         The result of "interlock verify probe --out"; reported
+                         with no band, for this head and base only.
   --run <file>           The evidence file a ship run's close writes
                          (.claude/ship/merge-confidence.json). Supplies what only
                          the run observed: the adjudicated review, the final
@@ -1425,6 +1437,8 @@ const BOOLEAN_FLAGS = new Set([
   'no-tdd',
   // `merge-confidence --require-merge`: exit 1 unless the verdict is MERGE.
   'require-merge',
+  // `evidence check --require`: a flag, so it never swallows what follows.
+  'require',
   // `verify coverage --compute-base`: measure the merge base in a temporary worktree
   // when no usable baseline exists. A flag, not a value: it must not swallow the next argument.
   'compute-base',
@@ -2884,68 +2898,6 @@ function readCoverageBaseline(root, flags) {
 const isAncestorOfHead = (root, sha) => ancestorOrFalse(root, sha, warn)
 
 /**
- * Measure the coverage of the merge base in a temporary worktree and record it as
- * the baseline (design D2). The worktree is removed in `finally`, whether the
- * command passed, failed or could not start; every failure is thrown to the
- * caller, which exits only after the cleanup, because `process.exit` would skip it.
- */
-function computeBaselineAt(root, base, profile) {
-  const coverage = profile && profile.coverage
-  const command = coverage && typeof coverage.command === 'string' ? coverage.command : ''
-  if (!command.trim()) throw new Error('--compute-base needs a coverage command in the test profile')
-  const reportRel = typeof coverage.report_path === 'string' && coverage.report_path ? coverage.report_path : 'coverage/lcov.info'
-  if (isAbsolute(reportRel)) throw new Error(`coverage.report_path ${reportRel} must be relative to compute a base figure`)
-
-  const mergeBase = gitText(root, ['merge-base', base, 'HEAD']).trim()
-  const tmp = realOr(mkdtempSync(join(tmpdir(), 'interlock-cov-base-')))
-  let added = false
-  try {
-    gitText(root, ['worktree', 'add', '--detach', tmp, mergeBase])
-    added = true
-    const cwd = resolve(tmp, (profile.unit && typeof profile.unit.cwd === 'string' && profile.unit.cwd.trim()) || '.')
-    if (cwd !== tmp && !cwd.startsWith(tmp + sep)) throw new Error(`unit.cwd leaves the repository`)
-    // The command's own output goes to stderr: stdout is the coverage input.
-    const ran = spawnSync(command, { shell: true, cwd, stdio: ['ignore', 2, 2] })
-    if (ran.error) throw new Error(`the coverage command "${command}" could not start on merge base ${mergeBase.slice(0, 7)}: ${ran.error.message}`)
-    if (ran.status !== 0) {
-      throw new Error(
-        `the coverage command "${command}" exited with status ${ran.status ?? `signal ${ran.signal}`} on merge base ${mergeBase.slice(0, 7)}`
-      )
-    }
-    const reportPath = resolve(cwd, reportRel)
-    let text
-    try {
-      text = readFileSync(reportPath, 'utf8')
-    } catch (err) {
-      throw new Error(`the coverage command "${command}" passed on merge base ${mergeBase.slice(0, 7)} but its report ${reportRel} could not be read: ${err.message}`)
-    }
-    const figures = readLcovFigures(text, tmp, cwd)
-    if (figures.totals.totalPct === null) {
-      throw new Error(`the report of "${command}" on merge base ${mergeBase.slice(0, 7)} instruments no line, so it has no project total`)
-    }
-    return { sha: mergeBase, totalPct: figures.totals.totalPct }
-  } finally {
-    if (added) {
-      try {
-        gitText(root, ['worktree', 'remove', '--force', tmp])
-      } catch {
-        // Falls through to the directory removal and the prune below.
-      }
-    }
-    try {
-      rmSync(tmp, { recursive: true, force: true })
-    } catch {
-      // Best effort: the prune below drops the registration either way.
-    }
-    try {
-      gitText(root, ['worktree', 'prune'])
-    } catch {
-      // A prune that fails leaves a stale registration, never a stale directory.
-    }
-  }
-}
-
-/**
  * The coverage input the merge verdict reads, computed from the head report, the
  * baseline and the diff against `base`: figures only, no band (design D2 of
  * judge-against-base-and-living-specs). This is the body of `interlock verify
@@ -3008,7 +2960,7 @@ function coverageInputFor(root, base, flags = {}) {
     if (flags['compute-base'] === true && (!baseline || baseIsAncestor !== true)) {
       let computed
       try {
-        computed = computeBaselineAt(root, base, profile)
+        computed = computeBaselineAt(root, base, profile, { gitText, realOr, readLcovFigures })
       } catch (err) {
         die(`--compute-base: ${(err && err.message) || err}`)
       }
@@ -3484,6 +3436,11 @@ async function main() {
       break
     }
 
+    case 'evidence': {
+      evidenceCommand({ ...cliIo, baseRefOf, commitOf, gitText }, root, positional, flags, json)
+      break
+    }
+
     case 'merge-confidence': {
       // Offline by construction: the repository, the files the caller names and
       // the published limits. Never gh, glab or the network (design D4).
@@ -3526,6 +3483,7 @@ async function main() {
         }
       }
       const coverage = readMergeInput(flags, 'coverage')
+      const probeFile = readMergeInput(flags, 'probe')
       const runFile = readMergeInput(flags, 'run')
       if (flags.base === true) die('--base needs a ref')
       const base = typeof flags.base === 'string' ? flags.base : null
@@ -3605,6 +3563,7 @@ async function main() {
           verify: verify ?? fromRun.verify ?? null,
           handoff,
           pipeline,
+          probe: probeFile,
           coverage: coverage ?? fromRun.coverage ?? null,
           // A run record exists only where a run wrote one; by hand there is none.
           run: fromRun.run ?? null
@@ -4411,9 +4370,38 @@ async function main() {
         const action = nextRepairAction(state)
         emit(json, action, formatVerification(action))
         if (action.action === 'halt') process.exit(1)
+      } else if (sub === 'probe') {
+        const name = requireChange(root, typeof flags.change === 'string' ? flags.change : positional[2], json)
+        const base = baseRefOf(root, flags)
+        if (!base) die('verify probe needs --base <ref>')
+        if (flags.out === true || flags.out === '') die('--out needs a file')
+        // Read here, never through readTestProfile, which ends the process on a file it cannot parse.
+        const at = locateInput(root, startStateHome(root, flags).home, TEST_PROFILE_PATH)
+        let profile
+        let profileReason = 'no test profile was found at .claude/testing/profile.json'
+        try {
+          if (at.path) profileReason = `the test profile ${at.path} is not valid JSON or not an object`
+          const read = at.path ? JSON.parse(readFileSync(at.path, 'utf8')) : null
+          if (read && typeof read === 'object' && !Array.isArray(read)) {
+            profile = read
+            const cwd = read.unit && read.unit.cwd
+            if (typeof cwd === 'string' && cwd.trim()) {
+              const rel = relative(root, resolve(root, cwd)) || '.'
+              if (rel.startsWith('..') || isAbsolute(rel)) {
+                profile = undefined
+                profileReason = `the test profile's unit.cwd ${JSON.stringify(cwd)} leaves the repository`
+              } else profile = { ...read, unit: { ...read.unit, cwd: rel } }
+            }
+          }
+        } catch {
+          // profileReason already says which.
+        }
+        const probe = await probeStart({ root, change: name, base, profile, profileReason })
+        if (typeof flags.out === 'string') writeJsonAtomic(flags.out, probe)
+        emit(json, probe, `start probe: ${probe.state}${probe.reason ? ` (${probe.reason})` : ''}\n${probe.files.map(f => `  ${f.path}  ${f.reading}\n`).join('')}${probe.leftOut.map(l => `  ${l.path}  left out: ${l.cause}\n`).join('')}`)
       } else {
         die(
-          `unknown verify subcommand: ${sub || '(none)'} — expected plan|judge|unit|spill|cluster|repair|exec|baseline|coverage`
+          `unknown verify subcommand: ${sub || '(none)'} — expected plan|judge|unit|spill|cluster|repair|exec|baseline|coverage|probe`
         )
       }
       break
