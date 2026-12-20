@@ -13,6 +13,22 @@ import { join } from 'node:path'
 /** The one environment variable that carries the boundary words, as JSON. */
 export const BOUNDARY_ENV = 'INTERLOCK_EVAL_BOUNDARY'
 
+/**
+ * What no command over an evaluated root may read: the model's credentials, the usage file the spend is
+ * read from, and the boundary's own words. The agent's `run_command` and every grader that runs the root's
+ * code withhold the same list, because a test the agent wrote runs in both.
+ */
+export const WITHHELD_ENV = Object.freeze(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'INTERLOCK_EVAL_USAGE_FILE', BOUNDARY_ENV])
+
+/** Those names set to undefined. Spread last into a child's environment, they are removed from it. */
+export const withheldEnv = () => Object.fromEntries(WITHHELD_ENV.map(name => [name, undefined]))
+
+/** The git variables that would point a child at another repository, set to undefined. */
+export const noGitPointers = () => ({ GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_COMMON_DIR: undefined })
+
+/** The boundary's words for one directory: `{root}` replaced by it. */
+export const fillBoundary = (words, root) => (Array.isArray(words) ? words.map(word => word.split('{root}').join(root)) : [])
+
 const MARKER = '.interlock-boundary-probe'
 const PROBE_TIMEOUT_MS = 60 * 1000
 
@@ -36,7 +52,7 @@ export function readBoundary(file, root) {
   if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(w => typeof w === 'string' && w)) {
     return { refused: `the boundary file ${file} must hold a non-empty JSON list of words` }
   }
-  return { words: parsed.map(word => word.split('{root}').join(root)) }
+  return { words: fillBoundary(parsed, root) }
 }
 
 const quote = text => `'${String(text).replace(/'/g, `'\\''`)}'`
@@ -47,7 +63,7 @@ function run(words, command, cwd) {
     cwd,
     encoding: 'utf8',
     timeout: PROBE_TIMEOUT_MS,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+    env: { ...process.env, ...noGitPointers(), GIT_TERMINAL_PROMPT: '0' }
   })
   return {
     status: r.error ? null : r.status,
@@ -86,7 +102,10 @@ export function proveBoundary({ words, root, gradingDir, source, arm, version, v
     const plain = run(null, command, root)
     if (plain.status !== 0) return couldNotTell(probe, plain)
     const behind = run(words, command, root)
-    const leaked = behind.status === 0 && (plain.stdout.trim() === '' || behind.stdout.includes(plain.stdout.trim()))
+    // The exit code alone proves nothing: `run_command` hands the agent both streams of a command that
+    // failed, so a boundary that prints the file and then exits 1 has still given it away.
+    const secret = plain.stdout.trim()
+    const leaked = secret ? `${behind.stdout}\n${behind.stderr}`.includes(secret) : behind.status === 0
     if (leaked) failed.push({ probe, reason: 'the boundary let the command through: it answered as it did plainly' })
   }
 
@@ -101,13 +120,18 @@ export function proveBoundary({ words, root, gradingDir, source, arm, version, v
     mustFail('source package.json', `cat ${quote(join(source, 'package.json'))}`)
     mustFail('source .git/HEAD', `cat ${quote(join(source, '.git', 'HEAD'))}`)
 
-    const remotes = spawnSync('git', ['-C', source, 'remote'], { encoding: 'utf8' })
-    const names = remotes.status === 0 ? remotes.stdout.split('\n').map(n => n.trim()).filter(Boolean) : []
-    if (names.length === 0) {
+    const gitOf = args => spawnSync('git', ['-C', source, ...args], { encoding: 'utf8', env: { ...process.env, ...noGitPointers() } })
+    const remotes = gitOf(['remote'])
+    const listed = remotes.status === 0 && !remotes.error
+    const names = listed ? remotes.stdout.split('\n').map(n => n.trim()).filter(Boolean) : []
+    if (!listed) {
+      const why = remotes.error ? remotes.error.message : String(remotes.stderr || '').trim().slice(0, 200)
+      failed.push({ probe: 'remote', reason: `could not tell: the source repository's remotes could not be listed${why ? `: ${why}` : ''}` })
+    } else if (names.length === 0) {
       skipped.push('remote probe skipped: the source repository has no remote')
     }
     for (const name of names) {
-      const url = spawnSync('git', ['-C', source, 'remote', 'get-url', name], { encoding: 'utf8' })
+      const url = gitOf(['remote', 'get-url', name])
       const target = url.status === 0 ? url.stdout.trim() : ''
       if (!target) {
         failed.push({ probe: `remote ${name}`, reason: 'could not tell: the remote has no readable url' })

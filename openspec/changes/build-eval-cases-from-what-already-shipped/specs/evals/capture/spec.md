@@ -119,6 +119,6 @@ The draft SHALL exit 1 and write nothing when the findings file cannot be read o
 
 #### Scenario: Failure — an output inside the suite
 
-- **GIVEN** an `--out` under `evals/`
+- **GIVEN** an `--out` under `evals/`, as written or through a link
 - **WHEN** capture runs with `--review`
 - **THEN** it refuses as the trajectory capture does

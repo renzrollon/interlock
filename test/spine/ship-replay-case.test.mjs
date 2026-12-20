@@ -667,3 +667,10 @@ test('replay case — the chronometer commit is the one the format was read at',
   const { CHRONOMETER_COMMIT } = await mod()
   assert.equal(CHRONOMETER_COMMIT, '822525f227d821746c77f11a0b40f6fd9157a1ca')
 })
+
+test('replay case — a name a case id cannot hold is left out by excludeReason, by the rule validateManifest reads', async () => {
+  const { excludeReason, isCaseId } = await mod()
+  assert.equal(excludeReason(facts({ id: 'add.dotted' })), 'name not usable as a case id')
+  assert.equal(excludeReason(facts({ id: 'add-plain_1' })), null)
+  for (const id of ['../x', 'a/b', 'a.b', '', null]) assert.equal(isCaseId(id), false, String(id))
+})

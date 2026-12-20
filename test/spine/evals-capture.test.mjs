@@ -9,7 +9,7 @@
 
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, symlinkSync, writeFileSync, existsSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -569,4 +569,37 @@ test('review capture — an output directory that already holds a case is refuse
   assert.match(r.text, /already holds a case/)
   assert.equal(readFileSync(join(tmp, 'draft', 'case.yaml'), 'utf8'), 'name: mine\n')
   assert.deepEqual(readdirSync(join(tmp, 'draft')), ['case.yaml'])
+})
+
+test('review capture — an output directory that reaches the suite through a link is refused and nothing is written', () => {
+  const { base, head } = reviewRepo(tmp)
+  mkdirSync(join(tmp, EVAL_SUITE_DIR))
+  symlinkSync(join(tmp, EVAL_SUITE_DIR), join(tmp, 'elsewhere'))
+  const r = runReview(tmp, { base, head, out: 'elsewhere/draft' })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /never writes into the suite/)
+  assert.deepEqual(readdirSync(join(tmp, EVAL_SUITE_DIR)), [])
+})
+
+test('review capture — --base or --head without --review is refused, and a --run draft is not made from them', () => {
+  for (const flag of ['--base', '--head']) {
+    const r = spawnSync('node', [CLI, 'evals', 'capture', '--run', 'r1', '--out', 'draft', flag, 'abc'], { cwd: tmp, env: SCRATCH_GIT, encoding: 'utf8' })
+    assert.equal(r.status, 1, r.stderr)
+    assert.match(r.stderr, /--base and --head belong to --review/)
+  }
+  assert.equal(existsSync(join(tmp, 'draft')), false)
+})
+
+test('review capture — probeProblems refuses a probe whose grader is a path out of graders/, and reads no such file', async () => {
+  const { probeProblems } = await import('../../lib/evals-capture.mjs')
+  const dir = join(tmp, 'case')
+  mkdirSync(join(dir, 'probes'), { recursive: true })
+  mkdirSync(join(dir, 'graders'))
+  writeFileSync(join(tmp, 'outside.md'), "pattern: 'anything'\n")
+  for (const grader of ['../../outside.md', '/etc/hosts', 'sub/x.md', 'x.txt']) {
+    writeFileSync(join(dir, 'probes', '01-x.json'), JSON.stringify({ grader, match: 'nothing it finds', reject: [] }))
+    const problems = probeProblems(dir)
+    assert.equal(problems.length, 1, JSON.stringify(problems))
+    assert.match(problems[0], /must be the name of a \.md file in graders\//)
+  }
 })

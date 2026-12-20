@@ -1114,3 +1114,125 @@ test('replay script — the declaration this change adds has every field the exp
   }
   assert.ok(typeof declaration.briefLine === 'string' && declaration.briefLine.trim(), 'the brief line')
 })
+
+// ============================================================================
+// inputs a build, a check or an export cannot read
+// ============================================================================
+
+test('replay script — a build.json that does not parse stops the build before anything is measured, and is left as it was', () => {
+  const fx = copyOf('base')
+  assert.equal(build(fx.dir, changes('add-greeter')).status, 0)
+  const summary = join(replayDir(fx.dir), 'build.json')
+  for (const text of ['{ not json', '{"schema":"interlock.replay-build/1"}']) {
+    writeFileSync(summary, text)
+    const r = build(fx.dir, changes('add-config'))
+    assert.equal(r.status, 1, r.out)
+    assert.match(r.stderr, /build\.json could not be read/)
+    assert.equal(readFileSync(summary, 'utf8'), text, 'the file is not rewritten')
+    assert.equal(hasManifest(fx.dir, 'add-config'), false, 'nothing was built')
+  }
+})
+
+test('replay script — a history that cannot be read leaves a change out as history not readable, and not as no commit found', () => {
+  const dir = fresh('unborn')
+  git(dir, ['init', '-q', '-b', 'main'])
+  const r = build(dir, changes('add-greeter'))
+  assert.equal(r.status, 0, r.out)
+  assert.equal(countOf(r.stdout, 'history not readable'), 1, r.out)
+  assert.equal(countOf(r.stdout, 'no commit found'), null, r.out)
+})
+
+test('replay script — over a shallow clone that lacks the base, a change is left out as history not readable and the build exits 0', () => {
+  const fx = copyOf('base')
+  git(fx.dir, ['branch', 'shipped', fx.shas.greeter])
+  const clone = join(fresh('shallow'), 'clone')
+  git(fx.dir, ['clone', '-q', '--depth', '1', '--branch', 'shipped', `file://${fx.dir}`, clone])
+  const r = build(clone, changes('add-greeter'))
+  assert.equal(r.status, 0, r.out)
+  assert.equal(countOf(r.stdout, 'history not readable'), 1, r.out)
+  assert.equal(hasManifest(clone, 'add-greeter'), false)
+})
+
+test('replay script — a manifest that does not parse is kept and named, and is not counted in the admitted mix', () => {
+  const fx = copyOf('base')
+  assert.equal(build(fx.dir, changes('add-greeter')).status, 0)
+  writeFileSync(casePath(fx.dir, 'add-greeter'), '{ broken')
+  const r = build(fx.dir, changes('add-greeter'))
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.stdout, /add-greeter: already built.*not readable JSON.*run check/)
+  assert.match(r.stdout, /mix, admitted \(0\)/)
+  assert.match(r.stdout, /held out: 0 of 0 admitted/)
+  assert.equal(readFileSync(casePath(fx.dir, 'add-greeter'), 'utf8'), '{ broken')
+})
+
+test('replay script — two manifests that do not parse are retired under two names, and the rebuilt case is whole', () => {
+  const fx = copyOf('base')
+  assert.equal(build(fx.dir, changes('add-greeter')).status, 0)
+  const built = manifestOf(fx.dir, 'add-greeter').revision
+  for (const text of ['{ broken one', '{ broken two']) {
+    writeFileSync(casePath(fx.dir, 'add-greeter'), text)
+    const r = build(fx.dir, [...changes('add-greeter'), '--rebuild'])
+    assert.equal(r.status, 0, r.out)
+    assert.equal(manifestOf(fx.dir, 'add-greeter').revision, built)
+  }
+  const kept = retiredOf(fx.dir)
+  assert.equal(kept.length, 2, kept.join(', '))
+  assert.deepEqual(kept.map(name => readFileSync(join(replayDir(fx.dir), 'retired', name), 'utf8')).sort(), ['{ broken one', '{ broken two'])
+  assert.deepEqual(casesOf(fx.dir), ['add-greeter.json'], 'no temporary file is left beside the case')
+})
+
+test('replay script — a change whose name a case id cannot hold is left out with its reason, and no manifest is written', () => {
+  const fx = copyOf('base')
+  commit(
+    fx.dir,
+    {
+      write: {
+        ...artifacts('add.dotted', [[true, '1.1', 'Add it']], 'A dotted name', 'src/dotted.mjs'),
+        'src/dotted.mjs': 'export const dotted = 1\n',
+        'test/dotted.test.mjs': testImporting("import { dotted } from '../src/dotted.mjs'", '  assert.equal(dotted, 1)')
+      }
+    },
+    'feat(dotted): add it',
+    '2026-01-21T12:00:00Z'
+  )
+  const r = build(fx.dir, changes('add.dotted'))
+  assert.equal(r.status, 0, r.out)
+  assert.equal(countOf(r.stdout, 'name not usable as a case id'), 1, r.out)
+  assert.deepEqual(casesOf(fx.dir), [])
+})
+
+test('replay script — check with no --admit says when a manifest was edited after it was built', () => {
+  const fx = copyOf('base')
+  assert.equal(build(fx.dir, changes('add-greeter')).status, 0)
+  assert.doesNotMatch(replay(fx.dir, ['check']).out, /does not match/)
+  const m = manifestOf(fx.dir, 'add-greeter')
+  m.heldBack[0].sha256 = '0'.repeat(64)
+  writeFileSync(casePath(fx.dir, 'add-greeter'), JSON.stringify(m, null, 2))
+  const r = replay(fx.dir, ['check'])
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.stdout, /add-greeter: the revision does not match the manifest's own fields: run check --admit/)
+})
+
+test('replay script — an export counts what the package ships, and says when package.json could not tell it', () => {
+  const fx = builtCopy()
+  const target = writeTarget()
+  const indexOf = label => {
+    const out = join(fresh(label), 'out')
+    const r = exportTo(fx.dir, out, ['--target', target])
+    assert.equal(r.status, 0, r.out)
+    return { index: readJson(join(out, 'export.json')), out: r.out }
+  }
+  writeFileSync(join(fx.dir, 'package.json'), JSON.stringify({ name: 'x', files: ['src'] }))
+  const counted = indexOf('holds')
+  assert.equal(counted.index.tasks.find(t => t.id === 'add-greeter').packageHolds, 1)
+  assert.equal(counted.index.packageHoldsReason, undefined)
+
+  for (const text of ['{ broken', JSON.stringify({ name: 'x' })]) {
+    writeFileSync(join(fx.dir, 'package.json'), text)
+    const { index, out } = indexOf('unknown')
+    for (const t of index.tasks) assert.equal(t.packageHolds, null, 'never 0 for a package nobody read')
+    assert.match(index.packageHoldsReason, /packageHolds was not computed/)
+    assert.match(out, /package holds unknown/)
+    assert.match(out, /packageHolds was not computed/)
+  }
+})

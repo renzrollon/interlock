@@ -11,7 +11,14 @@ produces.
 node evals/ship/run.mjs --help          # what it does and what it costs
 node evals/ship/run.mjs --prepare-only  # no model, no spend, no row
 node evals/ship/run.mjs                 # METERED: every fixture, both arms
+node evals/ship/run.mjs --case <id> --prepare-only       # build and check one replay case, no model
+node evals/ship/run.mjs --case <id> --boundary <file>    # METERED: one replay case, behind a boundary
 ```
+
+A **replay case** is built from a change this repository already shipped, and is
+graded by the tests that change's author wrote. What a case is, what the boundary
+has to deny and what it has to allow are in [`replay/README.md`](./replay/README.md).
+The rest of this page is about the hand-built fixtures.
 
 **Ordinary CI runs the prepare-only path**, on every pull request and every push
 to the default branch, as its own job in `.github/workflows/ci.yml`. That job

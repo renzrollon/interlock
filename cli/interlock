@@ -607,9 +607,10 @@ Exit codes:
                              problem (exit 3) is non-zero but distinct, so
                              neither reads as a clean pass
     evals capture            the capture was refused — the run is not
-                             reconstructable, the output directory resolves
-                             inside evals/, or it already holds a case. Nothing
-                             was written on any of the three
+                             reconstructable, or with --review the findings file
+                             or a commit cannot be read or no finding is kept;
+                             or the output directory resolves inside evals/ or
+                             already holds a case. Nothing was written
     evals promote            at least one case may not yet be promoted (exit 1);
                              a history too thin to decide (exit 2) is non-zero
                              but distinct, because "not enough evidence" must

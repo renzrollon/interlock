@@ -41,8 +41,8 @@ import {
   runUnitCommand,
   tallyCriteria
 } from './graders.mjs'
-import { rowIdentity, validateManifest } from './replay-case.mjs'
-import { packageHolds, proveBoundary as proveBoundaryReal, readBoundary } from './replay-boundary.mjs'
+import { isCaseId, rowIdentity, validateManifest } from './replay-case.mjs'
+import { fillBoundary, packageHolds, proveBoundary as proveBoundaryReal, readBoundary } from './replay-boundary.mjs'
 import { agentRoot, fileAt } from './replay-git.mjs'
 import {
   HOST_ID,
@@ -555,9 +555,10 @@ function frozenProfile(manifest) {
 /**
  * A replay case's readiness, run offline before anything is spent: the case is admitted, and
  * `interlock validate` reads its change ready. The visible suite is then run for its counts and may be
- * green or red: red is proven already, by admission, on the tests the agent does not see.
+ * green or red: red is proven already, by admission, on the tests the agent does not see. It runs behind
+ * the boundary, as the graded run of the same suite does, so the two counts are measured alike.
  */
-export function checkReplayReady(manifest, fixture, root) {
+export function checkReplayReady(manifest, fixture, root, { boundary } = {}) {
   const tests = (manifest.heldBack || []).filter(f => f.role === 'test').map(f => f.path)
   const a = manifest.admitted
   const admitted =
@@ -583,7 +584,7 @@ export function checkReplayReady(manifest, fixture, root) {
       baselineCounts: null
     }
   }
-  const before = runUnitCommand(fixture, root)
+  const before = runUnitCommand(fixture, root, { boundary })
   return {
     ok: true,
     reason: null,
@@ -677,10 +678,7 @@ async function runReplayArm({
     const head = execSeam('git', ['rev-parse', 'HEAD'], { cwd: root })
     const commit = String(head.stdout || '').trim()
 
-    const ready = checkReplayReady(manifest, fixture, root)
-    if (!ready.ok) return none(ready.reason, { root: keep ? root : null })
-
-    const words = boundary.map(word => word.split('{root}').join(root))
+    const words = fillBoundary(boundary, root)
     const verdict = await proveBoundary({
       arm,
       root,
@@ -696,6 +694,9 @@ async function runReplayArm({
       })
     }
     if (verdict.skipped && verdict.skipped.length) for (const note of verdict.skipped) onLog(`  ${fixture.id} / ${arm}: ${note}`)
+
+    const ready = checkReplayReady(manifest, fixture, root, { boundary: words })
+    if (!ready.ok) return none(ready.reason, { root: keep ? root : null })
 
     onLog(`  ${fixture.id} / ${arm}: running against ${root}`)
     const start = { fixture, root, agent, usageFile, env, timeoutMs, boundary: words }
@@ -725,7 +726,7 @@ async function runReplayArm({
       baselineCounts: ready.baselineCounts,
       expectCommit: true,
       workDir: usageBase,
-      replay: { manifest, repo, gradingDir }
+      replay: { manifest, repo, gradingDir, boundary }
     })
 
     return {
@@ -1091,6 +1092,8 @@ const DEFAULT_REPLAY_DIR = join(HERE, 'replay')
 function loadCases(ids, replayDir) {
   const cases = []
   for (const id of ids) {
+    // Checked before it is joined into a path: an id holds no separator and no dot, so the file is under cases/.
+    if (!isCaseId(id)) return { refused: `${id} is not a case id: letters, digits, _ and -` }
     const file = join(replayDir, 'cases', `${id}.json`)
     let manifest
     try {

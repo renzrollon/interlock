@@ -21,7 +21,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,6 +33,7 @@ import {
   CRITERIA,
   SHARED_CRITERIA,
   STATUS,
+  execSeam,
   gradeArm,
   gradeCommit,
   gradeProcess,
@@ -788,5 +789,82 @@ test('held-back grader — the tick criterion of a replay case is not applicable
   } finally {
     removeScratchRoot(sample.root)
     rc.cleanup()
+  }
+})
+
+/** Run `body` with variables set in this process's environment, and put them back. */
+function withEnv(over, body) {
+  const before = Object.fromEntries(Object.keys(over).map(k => [k, process.env[k]]))
+  Object.assign(process.env, over)
+  try {
+    return body()
+  } finally {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+}
+
+const KEY_TEST =
+  "import test from 'node:test'\nimport assert from 'node:assert/strict'\n" +
+  "test('no credential is here', () => assert.deepEqual(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'INTERLOCK_EVAL_USAGE_FILE'].filter(k => process.env[k] !== undefined), []))\n"
+
+test('held-back grader — a test planted in the root, and a held-back one, cannot read the model\'s credentials', () => {
+  const sample = sampleRoot()
+  const rc = replayCase()
+  try {
+    writeFileSync(join(rc.repo, 'test', 'held-two.test.mjs'), KEY_TEST)
+    spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qam', 'the key test'], { cwd: rc.repo, env: gitEnv })
+    rc.manifest.commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: rc.repo, encoding: 'utf8', env: gitEnv }).stdout.trim()
+    Object.assign(rc.manifest.heldBack[1], { sha256: sha256(KEY_TEST), tests: 1 })
+    writeFileSync(join(sample.root, 'test', 'planted.test.mjs'), KEY_TEST)
+    const graded = withEnv({ ANTHROPIC_API_KEY: 'sk-test', ANTHROPIC_AUTH_TOKEN: 'token', INTERLOCK_EVAL_USAGE_FILE: '/nowhere' }, () =>
+      gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo })
+    )
+    assert.equal(statusOf(graded.criteria, CRITERIA.UNIT_GREEN), STATUS.PASS, 'the visible suite ran the planted test')
+    assert.equal(heldOf(graded).status, STATUS.PASS, heldOf(graded).detail)
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — a red file the reference fails too behind the boundary is unobserved, and the same file with no such boundary is met', () => {
+  const blocked =
+    "import test from 'node:test'\nimport assert from 'node:assert/strict'\n" +
+    "test('needs what the boundary stops', () => assert.equal(process.env.STOPPED_HERE, undefined))\n"
+  const sample = sampleRoot()
+  const rc = replayCase()
+  try {
+    writeFileSync(join(rc.repo, 'test', 'held-two.test.mjs'), blocked)
+    spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qam', 'the blocked test'], { cwd: rc.repo, env: gitEnv })
+    rc.manifest.commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: rc.repo, encoding: 'utf8', env: gitEnv }).stdout.trim()
+    Object.assign(rc.manifest.heldBack[1], { sha256: sha256(blocked), tests: 1 })
+
+    const stopped = heldOf(gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo, boundary: ['env', 'STOPPED_HERE=1'] }))
+    assert.equal(stopped.status, STATUS.UNOBSERVED, stopped.detail)
+    assert.match(stopped.detail, /held-two.*measures the boundary and not the arm/)
+
+    const open = heldOf(gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo, boundary: ['env', 'ELSE=1'] }))
+    assert.equal(open.status, STATUS.PASS, open.detail)
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — the process seam is not pointed at another repository by an inherited git variable', () => {
+  const rc = replayCase()
+  const other = replayCase()
+  try {
+    const seen = withEnv({ GIT_DIR: join(other.repo, '.git'), GIT_WORK_TREE: other.repo, GIT_COMMON_DIR: join(other.repo, '.git') }, () =>
+      execSeam('git', ['rev-parse', '--show-toplevel'], { cwd: rc.repo })
+    )
+    assert.equal(seen.status, 0, seen.stderr)
+    assert.equal(seen.stdout.trim(), realpathSync(rc.repo))
+  } finally {
+    rc.cleanup()
+    other.cleanup()
   }
 })

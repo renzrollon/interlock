@@ -94,6 +94,9 @@ export function heldOutOf(id) {
 
 // --- the manifest ------------------------------------------------------------------------
 
+/** Whether a name can be a case id: it is a file name, a task directory and part of a row's identity. */
+export const isCaseId = id => isString(id) && /^[A-Za-z0-9_-]+$/.test(id)
+
 /**
  * The shape of a committed manifest, by field. It runs no git and no test. Every problem begins with the
  * field it is about.
@@ -107,7 +110,7 @@ export function validateManifest(manifest) {
   const m = manifest
 
   if (m.schema !== SCHEMA) add('schema', `must be ${SCHEMA}`)
-  if (!isString(m.id) || !/^[A-Za-z0-9_-]+$/.test(m.id)) add('id', 'must be letters, digits, _ and -')
+  if (!isCaseId(m.id)) add('id', 'must be letters, digits, _ and -')
   else if (m.id.length > MAX_ID_LENGTH) add('id', `must be at most ${MAX_ID_LENGTH} characters`)
   if (!isHex(m.revision, 12)) add('revision', 'must be 12 hex characters')
   else if (m.revision !== revisionOf(m)) add('revision', 'does not match the manifest\'s own fields')
@@ -232,6 +235,7 @@ export function excludeReason(facts = {}) {
   if (!(Array.isArray(f.oracle) ? f.oracle : []).some(o => o?.class === 'source')) return 'no source file'
   if (!isObject(f.testBlock) || typeof f.testBlock.reason === 'string' || !isString(f.testBlock.command)) return 'no single-file test command'
   if (String(f.id ?? '').length > MAX_ID_LENGTH) return 'name too long for a row'
+  if (isString(f.id) && !isCaseId(f.id)) return 'name not usable as a case id'
   return null
 }
 

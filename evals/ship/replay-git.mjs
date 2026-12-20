@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { formOf, outcomeOf } from '../../lib/run-red-proof.mjs'
 import { parseNodeTestCounts } from './graders.mjs'
+import { withheldEnv } from './replay-boundary.mjs'
 
 const NOT_READABLE = 'history not readable'
 const PROFILE_PATH = '.claude/testing/profile.json'
@@ -83,6 +84,15 @@ export function commitFacts({ repo, commit, exec }) {
   const meta = git(exec, repo, ['show', '-s', '--format=%P%x1f%s%x1f%b', commit])
   if (!ok(meta)) return unreadable(meta)
   const [parents = '', subject = '', ...body] = text(meta.stdout).split('\x1f')
+  // At the edge of a shallow clone git shows a commit as if it had no parent, and its diff as if every file
+  // were added. The commit object still names the parent, so the two together tell a cut from a root.
+  const raw = git(exec, repo, ['cat-file', 'commit', commit])
+  if (!ok(raw)) return unreadable(raw)
+  const header = text(raw.stdout).split('\n\n')[0]
+  const named = (header.match(/^parent [0-9a-f]+$/gm) || []).length
+  if (named !== parents.split(/\s+/).filter(Boolean).length) {
+    return { ok: false, reason: `${NOT_READABLE}: this clone does not hold the parent of ${commit} (a shallow clone)` }
+  }
   const diff = git(exec, repo, ['diff-tree', '--root', '-r', '--no-renames', '--name-status', '-z', '--no-commit-id', commit])
   if (!ok(diff)) return unreadable(diff)
   const parts = text(diff.stdout).split('\0').filter(Boolean)
@@ -216,8 +226,11 @@ export function agentRoot({ repo, manifest, root, profile, exec }) {
 
 const quote = path => `'${String(path).replace(/'/g, `'\\''`)}'`
 
-/** Run the held-back files of role test, one at a time, in the frozen directory. */
-export function runHeldBack({ tree, test, files, timeoutMs, exec }) {
+/**
+ * Run the held-back files of role test, one at a time, in the frozen directory. `boundary` is a scored
+ * run's words, filled for `tree`; admission, which runs no agent's code, gives none.
+ */
+export function runHeldBack({ tree, test, files, timeoutMs, exec, boundary = [] }) {
   const form = formOf({ single_file: test && test.singleFile })
   const cwd = String((test && test.cwd) || '.').replace(/^(?:\.\/)+/, '').replace(/\/+$/, '')
   const base = !cwd || cwd === '.' ? '' : cwd
@@ -226,7 +239,8 @@ export function runHeldBack({ tree, test, files, timeoutMs, exec }) {
     NODE_TEST_CONTEXT: undefined,
     GIT_CONFIG_COUNT: '1',
     GIT_CONFIG_KEY_0: 'commit.gpgsign',
-    GIT_CONFIG_VALUE_0: 'false'
+    GIT_CONFIG_VALUE_0: 'false',
+    ...withheldEnv()
   }
   const results = []
   for (const file of files || []) {
@@ -237,7 +251,8 @@ export function runHeldBack({ tree, test, files, timeoutMs, exec }) {
       results.push({ ...row, reason: form.skipped || `${file.path} lies outside ${base}` })
       continue
     }
-    const r = call(exec, 'sh', ['-c', form.command(quote(rel))], {
+    const argv = [...boundary, 'sh', '-c', form.command(quote(rel))]
+    const r = call(exec, argv[0], argv.slice(1), {
       cwd: base ? join(tree, base) : tree,
       env,
       timeoutMs

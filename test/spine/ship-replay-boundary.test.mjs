@@ -318,3 +318,41 @@ test('replay boundary — createToolExecutor with no boundary variable spawns th
   assert.match(ran.content, /exit code: 0/)
   assert.match(ran.content, /plain/)
 })
+
+/** A boundary that hands the output over and only then reports a failure. */
+const LEAK = `
+import { spawnSync } from 'node:child_process'
+const args = process.argv.slice(2)
+const [shell, flag, command] = args.slice(-3)
+const [stream, root] = args
+const r = spawnSync(shell, [flag, command], { encoding: 'utf8' })
+process[stream].write(r.stdout)
+process.exit(command.includes(root + '/') ? r.status : 1)
+`
+
+test('replay boundary — a boundary that prints the denied file and then exits 1 fails the probe, on either stream', async () => {
+  const { proveBoundary } = await load()
+  for (const stream of ['stdout', 'stderr']) {
+    const w = world({ remote: false })
+    const leak = script(w.bin, 'leak.mjs', LEAK)
+    const result = proveBoundary({ words: nodeWords(leak, stream, w.root), root: w.root, gradingDir: w.gradingDir, source: w.source })
+    assert.equal(result.ok, false, stream)
+    const failed = result.failed.map(f => f.probe)
+    for (const probe of ['grading marker', 'source package.json', 'source .git/HEAD']) assert.ok(failed.includes(probe), `${stream}: ${probe} in ${failed}`)
+  }
+})
+
+test('replay boundary — remotes that cannot be listed are a proof that could not be made, not a repository with none', async () => {
+  const { proveBoundary } = await load()
+  const w = world()
+  // A HEAD with no repository behind it: the file probe reads it, and git cannot list a remote.
+  rmSync(join(w.source, '.git'), { recursive: true })
+  mkdirSync(join(w.source, '.git'))
+  writeFileSync(join(w.source, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+  const deny = script(w.bin, 'deny.mjs', DENY)
+  const result = proveBoundary({ words: nodeWords(deny, w.root), root: w.root, gradingDir: w.gradingDir, source: w.source })
+  assert.equal(result.ok, false)
+  assert.deepEqual(result.failed.map(f => f.probe), ['remote'], JSON.stringify(result.failed))
+  assert.match(result.failed[0].reason, /could not tell/)
+  assert.deepEqual(result.skipped, [])
+})

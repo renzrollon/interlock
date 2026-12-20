@@ -13,7 +13,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
-import { BOUNDARY_ENV } from '../replay-boundary.mjs'
+import { BOUNDARY_ENV, WITHHELD_ENV } from '../replay-boundary.mjs'
 
 /** How much of a file the agent may read in one call. */
 const MAX_READ_BYTES = 256 * 1024
@@ -143,10 +143,7 @@ export function createToolExecutor({ cwd, commandTimeoutMs = DEFAULT_COMMAND_TIM
   // The boundary's words, when a scored replay set them, go before the shell of
   // run_command. The variable is the runner's, never the command's own.
   const boundaryText = commandEnv[BOUNDARY_ENV]
-  delete commandEnv[BOUNDARY_ENV]
-  delete commandEnv.ANTHROPIC_API_KEY
-  delete commandEnv.ANTHROPIC_AUTH_TOKEN
-  delete commandEnv.INTERLOCK_EVAL_USAGE_FILE
+  for (const name of WITHHELD_ENV) delete commandEnv[name]
 
   return function execute({ name, input }) {
     const args = input && typeof input === 'object' ? input : {}

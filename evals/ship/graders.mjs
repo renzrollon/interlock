@@ -52,7 +52,8 @@ import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readUnitCommand } from './fixtures.mjs'
 import { judgeHeldBack } from './replay-case.mjs'
-import { fileAt, runHeldBack } from './replay-git.mjs'
+import { fillBoundary, withheldEnv } from './replay-boundary.mjs'
+import { exportTree, fileAt, runHeldBack } from './replay-git.mjs'
 import { PROCESS_CRITERIA, walkTrajectory } from './trajectory.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -176,12 +177,18 @@ export function interlock(args, { cwd } = {}) {
  * suite grade green whenever the eval was invoked from inside a test — which is
  * exactly how this grader is exercised offline. A grader that reports red as
  * green is worse than no grader.
+ *
+ * The model's credentials are withheld for the reason `run_command` withholds
+ * them: the suite graded here holds tests the agent wrote. `boundary` is a
+ * scored replay's words, put before the shell, so those tests run where the
+ * agent's own commands ran and not outside it.
  */
-export function shell(command, { cwd, env } = {}) {
-  const run = spawnSync('sh', ['-c', command], {
+export function shell(command, { cwd, env, boundary } = {}) {
+  const argv = [...(boundary || []), 'sh', '-c', command]
+  const run = spawnSync(argv[0], argv.slice(1), {
     cwd,
     encoding: 'utf8',
-    env: { ...(env || process.env), NODE_TEST_CONTEXT: undefined },
+    env: { ...(env || process.env), NODE_TEST_CONTEXT: undefined, ...withheldEnv() },
     maxBuffer: 32 * 1024 * 1024
   })
   return {
@@ -247,15 +254,17 @@ export function parseNodeTestCounts(output) {
  * The command comes from the fixture's committed testing profile and is never
  * guessed: a fixture with no profile is a defect in the apparatus, and the
  * caller is told so rather than handed `npm test`.
+ *
+ * `boundary` is a scored replay's, its words filled for `root`.
  */
-export function runUnitCommand(fixture, root) {
+export function runUnitCommand(fixture, root, { boundary } = {}) {
   // A replay case carries the command its manifest froze; a fixture reads its committed profile.
   const unit =
     fixture && fixture.unit && typeof fixture.unit.command === 'string' && fixture.unit.command.trim()
       ? { command: fixture.unit.command, cwd: fixture.unit.cwd || '.' }
       : readUnitCommand(fixture)
   const started = Date.now()
-  const run = shell(unit.command, { cwd: join(root, unit.cwd) })
+  const run = shell(unit.command, { cwd: join(root, unit.cwd), boundary })
   const counts = parseNodeTestCounts(`${run.stdout}\n${run.stderr}`)
   return {
     kind: 'unit',
@@ -416,10 +425,10 @@ export function gradeCommit({ root, baselineCommit, expectCommit = true, receipt
  * own, run against the fixture's committed baseline counts, and this eval
  * defines no additional judgement to catch a weakened test.
  */
-export function gradeUnit({ root, fixture, baselineCounts, resultPath }) {
+export function gradeUnit({ root, fixture, baselineCounts, resultPath, boundary }) {
   let result
   try {
-    result = runUnitCommand(fixture, root)
+    result = runUnitCommand(fixture, root, { boundary })
   } catch (err) {
     const detail = messageOf(err)
     return {
@@ -675,18 +684,23 @@ export function gradeReceipt({ root, runId }) {
 const HELD_BACK_TIMEOUT_MS = 600000
 
 /**
- * The one process seam the replay modules take: a real process, the caller's environment under the
- * process's own. A key the caller sets to `undefined` is removed from the child's.
+ * The one process seam the replay modules take, the builder's and the graders'. A call's `env` is merged
+ * over the process environment, and a key set to `undefined` is removed from the child's. A git variable
+ * that would point a child at another repository is dropped, except the private index an export asks for.
  */
 export function execSeam(file, args, o = {}) {
+  const own = o.env && typeof o.env === 'object' ? o.env : {}
+  const env = { ...process.env, ...own }
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR']) delete env[key]
+  if (!own.GIT_INDEX_FILE || own.GIT_INDEX_FILE === process.env.GIT_INDEX_FILE) delete env.GIT_INDEX_FILE
   const r = spawnSync(file, args, {
     cwd: o.cwd,
-    env: { ...process.env, ...(o.env || {}) },
+    env,
     input: o.input,
     encoding: o.encoding === 'buffer' ? 'buffer' : 'utf8',
-    timeout: o.timeoutMs,
+    timeout: Number.isFinite(o.timeoutMs) && o.timeoutMs > 0 ? o.timeoutMs : undefined,
     killSignal: 'SIGKILL',
-    maxBuffer: 64 * 1024 * 1024
+    maxBuffer: 1 << 29
   })
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, signal: r.signal, error: r.error }
 }
@@ -744,13 +758,49 @@ function placement(copyReal, path) {
 const sha256Of = bytes => createHash('sha256').update(bytes).digest('hex')
 
 /**
+ * Which of the red files the recorded reference fails too, behind the same boundary.
+ *
+ * Admission measured the reference with no boundary, so a test the boundary stops (one that binds a port
+ * where the network is closed, say) reads red for an arm that did the work. Such a file measures the
+ * boundary. The tree is built after the arm has ended, only when a file is red, and is removed before this
+ * returns.
+ *
+ * @returns {{ paths: Set<string> } | { reason: string }}
+ */
+function redOnReference({ replay, files, base, timeoutMs, exec }) {
+  const { manifest, repo, boundary } = replay
+  const tree = mkdtempSync(join(base, 'interlock-held-back-reference-'))
+  try {
+    const built = exportTree({ repo, commit: manifest.base, dest: tree, exec })
+    if (!built.ok) return { reason: built.reason }
+    const real = realpathSync(tree)
+    for (const file of [...manifest.heldBack, ...(manifest.oracle || [])]) {
+      const read = fileAt({ repo, commit: manifest.commit, path: file.path, exec })
+      if (!read.ok) return { reason: read.reason }
+      mkdirSync(dirname(join(real, file.path)), { recursive: true })
+      writeFileSync(join(real, file.path), read.bytes)
+    }
+    const ran = runHeldBack({ tree: real, test: manifest.test, files, timeoutMs, exec, boundary: fillBoundary(boundary, real) })
+    return { paths: new Set(ran.filter(r => r.outcome !== 'passes').map(r => r.path)) }
+  } catch (err) {
+    return { reason: messageOf(err) }
+  } finally {
+    rmSync(tree, { recursive: true, force: true })
+  }
+}
+
+/**
  * Grade the tests the agent never saw, last and in a copy.
  *
  * Each held-back file is read at the shipped commit, checked against its recorded hash, written into a
  * copy of the finished root, and the files of role `test` are run there through the command the manifest
  * froze. The root is not written to, and no command is read from it.
  *
- * @param {{ root: string, replay: { manifest: object, repo: string, gradingDir?: string, timeoutMs?: number, exec?: Function } }} input
+ * `boundary` is the scored run's words with `{root}` unfilled. The tests import what the agent wrote, so
+ * they run behind it, filled for the copy. The copy then sits beside the grading directory and not in it:
+ * a proven boundary denies that directory.
+ *
+ * @param {{ root: string, replay: { manifest: object, repo: string, gradingDir?: string, boundary?: string[], timeoutMs?: number, exec?: Function } }} input
  */
 export function gradeHeldBack({ root, replay }) {
   const manifest = replay.manifest
@@ -762,7 +812,9 @@ export function gradeHeldBack({ root, replay }) {
 
   let copy = null
   try {
-    const base = replay.gradingDir && existsSync(replay.gradingDir) ? replay.gradingDir : tmpdir()
+    const grading = replay.gradingDir && existsSync(replay.gradingDir) ? replay.gradingDir : null
+    const base = grading ? (replay.boundary ? dirname(grading) : grading) : tmpdir()
+    const timeoutMs = Number.isInteger(replay.timeoutMs) && replay.timeoutMs > 0 ? replay.timeoutMs : HELD_BACK_TIMEOUT_MS
     copy = mkdtempSync(join(base, 'interlock-held-back-'))
     const copyReal = realpathSync(copy)
     copyWithoutGit(realpathSync(root), copyReal)
@@ -801,13 +853,24 @@ export function gradeHeldBack({ root, replay }) {
         tree: copyReal,
         test: manifest.test,
         files: run,
-        timeoutMs: Number.isInteger(replay.timeoutMs) && replay.timeoutMs > 0 ? replay.timeoutMs : HELD_BACK_TIMEOUT_MS,
-        exec
+        timeoutMs,
+        exec,
+        boundary: fillBoundary(replay.boundary, copyReal)
       }).map(r => [r.path, r])
     )
+    const red = run.filter(f => ran.get(f.path)?.outcome === 'red')
+    const control = replay.boundary && red.length ? redOnReference({ replay, files: red, base, timeoutMs, exec }) : null
+    /** Why a red file is no reading of the arm, or null when it is one. */
+    const notTheArm = path => {
+      if (!control || !red.some(f => f.path === path)) return null
+      if (control.reason) return `red, and the reference could not be run behind the boundary to tell why: ${control.reason}`
+      return control.paths.has(path) ? 'the reference fails it behind this boundary too, so it measures the boundary and not the arm' : null
+    }
     const merged = results.map(r => {
       const measured = ran.get(r.path)
-      return measured ? { ...r, exit: measured.exit, tests: measured.tests } : r
+      if (!measured) return r
+      const unread = notTheArm(r.path)
+      return unread ? { ...r, unobserved: unread } : { ...r, exit: measured.exit, tests: measured.tests }
     })
     // A support file is placed and never run: it is read only where it could not be placed.
     const roleOf = new Map(held.map(f => [f.path, f.role]))
@@ -893,7 +956,8 @@ export function gradeArm({
     receipt = graded.receipt
   }
 
-  const unit = gradeUnit({ root, fixture: visible, baselineCounts, resultPath: workDir })
+  const boundary = replay && replay.boundary ? fillBoundary(replay.boundary, root) : undefined
+  const unit = gradeUnit({ root, fixture: visible, baselineCounts, resultPath: workDir, boundary })
   criteria.push(...unit.criteria)
   criteria.push(gradeCommit({ root, baselineCommit, expectCommit, receipt }))
   if (replay) criteria.push(gradeHeldBack({ root, replay }))

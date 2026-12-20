@@ -236,7 +236,7 @@ export async function runControlArm({
   // Then the fixture's own unit command, then a commit — the two steps the loop
   // ends with, kept so the arms end in the same shape. No repair round: a
   // control that repaired a red suite would be a loop with extra steps.
-  const unit = runUnitCommand(fixture, root)
+  const unit = runUnitCommand(fixture, root, { boundary })
   const added = shell('git add -A', { cwd: root })
   const committed = spawnSync(
     'git',

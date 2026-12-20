@@ -19,6 +19,16 @@ A replay case SHALL be one JSON file under `evals/ship/replay/cases/` with the s
 - **WHEN** the manifest is checked
 - **THEN** the check names the field and refuses the case
 
+### Requirement: The replay rules SHALL be kept apart from the reads and from the script
+
+The rules that decide a case SHALL live in `evals/ship/replay-case.mjs`, which reads no file and starts no process. The git reads, the trees and the held-back run SHALL live in `evals/ship/replay-git.mjs`, the boundary and its probes in `evals/ship/replay-boundary.mjs`, and the forms a person runs in `evals/ship/replay.mjs`. None of the four SHALL be in the shipped package.
+
+#### Scenario: Happy path — a rule is tested with no repository
+
+- **GIVEN** plain facts about a commit
+- **WHEN** `evals/ship/replay-case.mjs` is asked whether the change is left out
+- **THEN** it answers with no file read and no process started
+
 ### Requirement: A case SHALL carry a revision of what it measures, and a replaced manifest SHALL be kept
 
 The revision SHALL be taken from the id, the kind, the change, both commits, the artifacts directory, the test command, the held-back files, the reference files and the held-out mark, and from nothing else. `--rebuild` SHALL rewrite the manifest in place when the revision is the same. When it differs, the builder SHALL first move the old manifest to `evals/ship/replay/retired/`, named by its id and revision.
@@ -232,6 +242,12 @@ Each change or fix a build considers SHALL end in one of four outcomes: built, a
 - **WHEN** the builder considers the change
 - **THEN** it is left out with the reason `history not readable`, and the builder exits 0
 
+#### Scenario: Failure — a name a case id cannot hold
+
+- **GIVEN** a change whose name holds a dot
+- **WHEN** the builder considers it
+- **THEN** it is left out with the reason `name not usable as a case id`, and no manifest is written
+
 ### Requirement: The builder SHALL keep a summary of every outcome beside the cases
 
 The builder SHALL write `evals/ship/replay/build.json` with one entry per change or fix ever considered: its outcome, its reason, and its commit type and size when they are known. A build SHALL replace the entries of the changes it considered and SHALL leave the others. A count of cases not admitted SHALL be read from this summary, and SHALL be stated as not known when there is none.
@@ -247,6 +263,12 @@ The builder SHALL write `evals/ship/replay/build.json` with one entry per change
 - **GIVEN** a change whose case is built
 - **WHEN** it is considered again without `--rebuild`
 - **THEN** the run prints `already built`, the manifest's bytes do not change, and the summary's entry still reads built
+
+#### Scenario: Failure — a summary that cannot be read
+
+- **GIVEN** a `build.json` that is not JSON
+- **WHEN** one change is built
+- **THEN** the build exits 1 before it measures anything, names the file, and leaves it as it was
 
 #### Scenario: Failure — no summary
 

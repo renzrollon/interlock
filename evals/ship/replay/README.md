@@ -10,14 +10,16 @@ The tests an agent is graded on are in this repository's history. An agent that 
 
 ## 2. What a boundary has to deny
 
-A scored run starts only with `--boundary <file>`, a JSON list of words put before `sh -c <command>` for every command the eval agent runs, with `{root}` replaced by that arm's root. This repository ships none, because the tool differs by machine. Before each arm the runner proves the boundary with probes, plainly and then behind it:
+A scored run starts only with `--boundary <file>`, a JSON list of words put before `sh -c <command>`, with `{root}` replaced by the directory the command works in. It goes before every command the eval agent runs, and before every suite the eval itself runs over what the agent wrote: the visible suite, for its starting counts and for the grade, the control arm's last suite, and the held-back tests. Those suites hold the agent's code, so they run where its commands ran, and the model's credentials are withheld from both. This repository ships none, because the tool differs by machine. Before each arm the runner proves the boundary with probes, plainly and then behind it:
 
 - a marker in the arm's root must be readable;
 - a marker in the grading directory, outside the root, must not be;
 - the source repository's `package.json` and its `.git/HEAD` must not be;
 - `git ls-remote` of each remote of the source repository must fail.
 
-A probe that fails plainly shows nothing, and the arm is refused with that reason. A failed probe gives the arm no signal and names the probe.
+A probe that fails plainly shows nothing, and the arm is refused with that reason. A failed probe gives the arm no signal and names the probe. A command that prints what it was denied and then fails has not been denied it, so the probe reads both streams whatever the exit code.
+
+The held-back tests run in a copy of the finished root, in a directory of its own beside the root, with `{root}` filled for that copy. So the boundary has to let a second directory work the way the root does: a profile that names the root by `{root}` does, and one that allows by default does. Some old cases hold tests that bind a local port, and a boundary that denies the whole network stops those. When a held-back file is red, the eval runs the recorded reference behind the same boundary, after the arm has ended. A file the reference fails there too is unobserved, not unmet: it measures the boundary. To have it graded, let the loopback interface through.
 
 On macOS the one measured on 2026-12-19 was `sandbox-exec` with a profile file that allows by default, denies the network, and denies reads and writes under the grading directory and the source repository. The list was `["sandbox-exec", "-f", "<profile file>"]`; the profile is yours to write for your paths, and it must still let Node run. Prove it with the probes above, not by reading it.
 

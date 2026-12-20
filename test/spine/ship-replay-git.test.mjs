@@ -487,3 +487,15 @@ test('replay git — runHeldBack reports no test count when the runner printed n
   assert.equal(plain.outcome, 'passes')
   assert.equal(plain.tests, null)
 })
+
+test('replay git — commitFacts of a commit at the edge of a shallow clone reads history not readable, and not a commit with no parent', async () => {
+  const { commitFacts } = await mod()
+  const { repo, B } = world()
+  git(repo, ['branch', 'shipped', B])
+  const shallow = join(scratch('shallow'), 'clone')
+  git(repo, ['clone', '-q', '--depth', '1', '--branch', 'shipped', `file://${repo}`, shallow])
+  const facts = commitFacts({ repo: shallow, commit: B, exec: realExec })
+  assert.equal(facts.ok, false, JSON.stringify(facts))
+  assert.match(facts.reason, /^history not readable: .*shallow clone/)
+  assert.equal(commitFacts({ repo, commit: B, exec: realExec }).parents.length, 1, 'the full repository still reads its parent')
+})

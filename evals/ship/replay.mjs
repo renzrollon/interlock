@@ -19,7 +19,7 @@
 // that could not be written. `check` 0 when every manifest holds. `list` 0. `export` 0 when written, 1 on a
 // refusal. A usage error is 1 on every form.
 
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   existsSync,
@@ -68,6 +68,7 @@ import {
   testBlockOf,
   validateManifest
 } from './replay-case.mjs'
+import { execSeam } from './graders.mjs'
 import { packageHolds } from './replay-boundary.mjs'
 import { commitFacts, exportTree, fileAt, runHeldBack, taskListHistory } from './replay-git.mjs'
 
@@ -87,30 +88,9 @@ const err = line => process.stderr.write(`${line}\n`)
 class Usage extends Error {}
 
 // --- the process seam -------------------------------------------------------------------
-
-/**
- * The one way this script runs a process. A call's `env` is merged over the process environment, and a
- * key set to undefined removes it (the held-back run needs `NODE_TEST_CONTEXT` gone). A git variable that
- * would point a child at another repository is dropped, except the private index an export asks for.
- */
-function makeExec() {
-  return (file, args, o = {}) => {
-    const own = o.env && typeof o.env === 'object' ? o.env : {}
-    const env = { ...process.env, ...own }
-    for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR']) delete env[key]
-    if (!own.GIT_INDEX_FILE || own.GIT_INDEX_FILE === process.env.GIT_INDEX_FILE) delete env.GIT_INDEX_FILE
-    const r = spawnSync(file, args, {
-      cwd: o.cwd,
-      env,
-      input: o.input,
-      timeout: Number.isFinite(o.timeoutMs) && o.timeoutMs > 0 ? o.timeoutMs : undefined,
-      killSignal: 'SIGKILL',
-      encoding: o.encoding === 'buffer' ? 'buffer' : 'utf8',
-      maxBuffer: 1 << 29
-    })
-    return { status: r.status, stdout: r.stdout, stderr: r.stderr, signal: r.signal, error: r.error }
-  }
-}
+//
+// Every git read, export and test run of this script goes through `execSeam` of `graders.mjs`, the seam the
+// graders use.
 
 /** The shape `readHistory` and `resolveStateHome` want: stdout as a string, a throw on failure. */
 function throwingExec(file, args, { cwd, maxBuffer } = {}) {
@@ -201,7 +181,7 @@ function realResolve(path) {
 const within = (parent, child) => child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep)
 
 function context(flags) {
-  const exec = makeExec()
+  const exec = execSeam
   const cwd = process.cwd()
   const top = exec('git', ['-C', cwd, 'rev-parse', '--show-toplevel'])
   if (top.status !== 0 || top.error) throw new Usage(`${cwd} is not inside a git repository`)
@@ -417,7 +397,8 @@ function assess(ctx, spec, { timeoutMs, tmpBase, keep }) {
 
   if (!isString(choice.commit)) {
     const reason = excludeReason({ id, kind, choice })
-    return leftOut(reason, { detail: Array.isArray(choice.commits) && choice.commits.length ? choice.commits.map(c => c.slice(0, 7)).join(', ') : null })
+    const commits = Array.isArray(choice.commits) && choice.commits.length ? choice.commits.map(c => c.slice(0, 7)).join(', ') : null
+    return leftOut(reason, { detail: choice.detail ?? commits })
   }
 
   const facts = commitFacts({ repo: ctx.root, commit: choice.commit, exec: ctx.exec })
@@ -517,17 +498,20 @@ function writeAtomic(path, text) {
   renameSync(temporary, path)
 }
 
+/**
+ * Keep an old manifest under `retired/`. The caller then replaces or removes the one in `cases/`, so a stop
+ * between the two leaves both copies and never neither.
+ */
 function retire(ctx, id, bytes) {
-  let revision = 'unknown'
+  let revision
   try {
     const old = JSON.parse(bytes.toString('utf8'))
     revision = /^[0-9a-f]{12}$/.test(old.revision) ? old.revision : revisionOf(old)
   } catch {
-    // an old file that does not parse keeps the name unknown
+    // A file that does not parse has no revision. Its bytes name it, so two of them do not share a name.
+    revision = `unknown-${sha256Of(bytes).slice(0, 12)}`
   }
-  mkdirSync(ctx.retiredDir, { recursive: true })
-  writeFileSync(join(ctx.retiredDir, `${id}@${revision}.json`), bytes)
-  unlinkSync(join(ctx.casesDir, `${id}.json`))
+  writeAtomic(join(ctx.retiredDir, `${id}@${revision}.json`), bytes)
   return revision
 }
 
@@ -573,22 +557,40 @@ function specForChange(ctx, name, runs) {
     )
   ]
   const history = taskListHistory({ repo: ctx.root, change: name, exec: ctx.exec })
-  const choice = chooseCommit({ receipts, commits: history.ok ? history.commits : [] })
+  let choice = chooseCommit({ receipts, commits: history.ok ? history.commits : [] })
+  // A history nobody could read is not a history with no commit in it.
+  if (!history.ok && !receipts.length) choice = { reason: 'history not readable', commits: [], detail: history.reason }
   return { id: name, kind: 'shipped-change', change: name, fixes: null, choice }
+}
+
+/**
+ * The entry of a manifest a build leaves where it is. One that does not parse is still a manifest that exists,
+ * so it stays and the output says so; it holds no case, so it is not counted in the admitted mix.
+ */
+function keptEntry(id, casePath, kept = null) {
+  let m = null
+  let note = kept
+  try {
+    m = readJsonFile(casePath)
+  } catch (e) {
+    note = [kept, `the manifest there is not readable JSON (${errorText(e)}): run check, or build it again with --rebuild`].filter(Boolean).join('; ')
+  }
+  return {
+    id,
+    outcome: 'already built',
+    reason: null,
+    type: m?.type ?? null,
+    oracleLines: m?.size?.oracleLines ?? null,
+    heldOut: m?.heldOut === true,
+    manifest: m,
+    ...(note ? { kept: note } : {})
+  }
 }
 
 function consider(ctx, spec, flags, limits) {
   const casePath = join(ctx.casesDir, `${spec.id}.json`)
   const exists = existsSync(casePath)
-  if (exists && !flags.rebuild) {
-    let m = {}
-    try {
-      m = readJsonFile(casePath)
-    } catch {
-      // an unreadable manifest is still a manifest that exists
-    }
-    return { id: spec.id, outcome: 'already built', reason: null, type: m.type ?? null, oracleLines: m.size?.oracleLines ?? null, heldOut: m.heldOut === true, manifest: m }
-  }
+  if (exists && !flags.rebuild) return keptEntry(spec.id, casePath)
   const result = assess(ctx, spec, limits)
   const entry = { id: spec.id, outcome: result.outcome, reason: result.reason, type: result.type, oracleLines: result.oracleLines, detail: result.detail ?? null }
 
@@ -603,31 +605,16 @@ function consider(ctx, spec, flags, limits) {
       }
       if (oldRevision !== result.manifest.revision) retire(ctx, spec.id, old)
     }
-    mkdirSync(ctx.casesDir, { recursive: true })
-    writeFileSync(casePath, manifestText(result.manifest))
+    writeAtomic(casePath, manifestText(result.manifest))
     return { ...entry, heldOut: result.manifest.heldOut, manifest: result.manifest }
   }
 
   if (exists) {
     if (result.reason === 'could not run' || result.reason === 'history not readable') {
-      let m = {}
-      try {
-        m = readJsonFile(casePath)
-      } catch {
-        // keep the file; only its entry fields are lost
-      }
-      return {
-        id: spec.id,
-        outcome: 'already built',
-        reason: null,
-        type: m.type ?? null,
-        oracleLines: m.size?.oracleLines ?? null,
-        heldOut: m.heldOut === true,
-        manifest: m,
-        kept: `kept: the rebuild could not measure it (${result.reason}${result.detail ? `: ${String(result.detail).slice(0, 160)}` : ''})`
-      }
+      return keptEntry(spec.id, casePath, `kept: the rebuild could not measure it (${result.reason}${result.detail ? `: ${String(result.detail).slice(0, 160)}` : ''})`)
     }
     retire(ctx, spec.id, readFileSync(casePath))
+    unlinkSync(casePath)
     entry.retired = true
   }
   return entry
@@ -669,6 +656,19 @@ function cmdBuild(flags) {
   } catch (e) {
     err(`the scratch base ${tmpBase} could not be made: ${errorText(e)}`)
     return 1
+  }
+
+  // Read before anything is measured or written: a build replaces only the entries it considered, so a summary
+  // it cannot read is one it would empty.
+  let previous = null
+  if (existsSync(ctx.summaryPath)) {
+    try {
+      previous = readJsonFile(ctx.summaryPath)
+      if (!Array.isArray(previous?.entries)) throw new Error('it holds no entries list')
+    } catch (e) {
+      err(`${ctx.summaryPath} could not be read: ${errorText(e)}. Nothing was built: restore or remove the file first, because a build keeps the outcomes it did not consider`)
+      return 1
+    }
   }
 
   const history = loadHistory(ctx)
@@ -716,12 +716,6 @@ function cmdBuild(flags) {
   }
 
   const at = new Date().toISOString()
-  let previous = null
-  try {
-    previous = existsSync(ctx.summaryPath) ? readJsonFile(ctx.summaryPath) : null
-  } catch {
-    previous = null
-  }
   const summary = mergeSummary(previous, results.map(({ id, outcome, reason, type, oracleLines }) => ({ id, outcome, reason, type, oracleLines })), { at })
   try {
     mkdirSync(ctx.replayDir, { recursive: true })
@@ -771,7 +765,9 @@ function cmdCheck(flags) {
     const shape = validateManifest(c.manifest)
     // A revision that no longer matches the fields is a question of what was measured: the shape alone is
     // well formed, and `--admit` is the check that reads the commit and says which side is right.
-    const own = shape.problems.filter(p => flags.admit || !p.startsWith('revision: does not match'))
+    const edited = p => p.startsWith('revision: does not match')
+    const own = shape.problems.filter(p => flags.admit || !edited(p))
+    if (!flags.admit && shape.problems.some(edited)) out(`${c.id}: the revision does not match the manifest's own fields: run check --admit`)
     for (const p of own) problems.push(`${c.id}: ${p}`)
     if (own.length) continue
     if (flags.admit) {
@@ -958,11 +954,19 @@ function cmdExport(flags) {
       }
     : { count: null, reason: `the count of cases not admitted is not known: ${summaryReason}` }
 
-  let pkg = {}
-  try {
-    pkg = readJsonFile(join(ctx.root, 'package.json'))
-  } catch {
-    pkg = {}
+  // A repository with no package.json ships no package, so it holds none of a case's files. One that cannot be
+  // read, or that lists no files, says nothing about what it ships: the count is then not known, never 0.
+  let shipped = []
+  let holdsUnknown = null
+  const packagePath = join(ctx.root, 'package.json')
+  if (existsSync(packagePath)) {
+    try {
+      shipped = readJsonFile(packagePath)?.files
+      if (!Array.isArray(shipped)) throw new Error('it lists no files')
+    } catch (e) {
+      shipped = null
+      holdsUnknown = `packageHolds was not computed: package.json could not be read for what it ships: ${errorText(e)}`
+    }
   }
 
   const files = new Map()
@@ -1029,11 +1033,11 @@ function cmdExport(flags) {
       oracleLines: m.size.oracleLines,
       hiddenFiles: m.heldBack.length,
       hiddenTests: m.size.heldBackTests,
-      packageHolds: packageHolds(m.oracle.map(o => o.path), pkg.files).held.length
+      packageHolds: shipped ? packageHolds(m.oracle.map(o => o.path), shipped).held.length : null
     })
   }
   files.set(`targets/${declaration.name}/target.json`, `${JSON.stringify(declaration, null, 2)}\n`)
-  files.set('export.json', `${JSON.stringify({ schema: EXPORT_SCHEMA, chronometer: CHRONOMETER_COMMIT, tasks, notExported, notAdmitted }, null, 2)}\n`)
+  files.set('export.json', `${JSON.stringify({ schema: EXPORT_SCHEMA, chronometer: CHRONOMETER_COMMIT, tasks, notExported, notAdmitted, ...(holdsUnknown ? { packageHoldsReason: holdsUnknown } : {}) }, null, 2)}\n`)
 
   try {
     for (const [rel, text] of files) {
@@ -1048,9 +1052,10 @@ function cmdExport(flags) {
 
   if (!tasks.length) out('no admitted case to export: the index is written with no task')
   for (const t of tasks) {
-    out(`${t.id}: oracle ${t.oracleFiles} file(s) ${t.oracleLines} line(s); hidden ${t.hiddenFiles} file(s) ${t.hiddenTests ?? 'unknown'} test(s); package holds ${t.packageHolds}`)
+    out(`${t.id}: oracle ${t.oracleFiles} file(s) ${t.oracleLines} line(s); hidden ${t.hiddenFiles} file(s) ${t.hiddenTests ?? 'unknown'} test(s); package holds ${t.packageHolds ?? 'unknown'}`)
   }
   for (const n of notExported) out(`not exported ${n.id}: ${n.reason}`)
+  if (holdsUnknown) out(holdsUnknown)
   out(`exported ${tasks.length} task(s) to ${target}; chronometer ${CHRONOMETER_COMMIT.slice(0, 7)}`)
   if (notAdmitted.count === null) out(notAdmitted.reason)
   else out(`cases not admitted by the last build: ${notAdmitted.count}`)

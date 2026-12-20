@@ -14,14 +14,14 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EVAL_CAPS, MODEL_PRICES } from '../../lib/limits.mjs'
 import { applyReference, copyTree, readFixture, readFixtures } from '../../evals/ship/fixtures.mjs'
 import { readShipOutcomes } from '../../lib/eval-history.mjs'
 import { AGENT_IDENTITY } from '../../evals/ship/agent/main.mjs'
 import { DEFAULT_MODEL } from '../../evals/ship/agent/model.mjs'
-import { armEnv, priceUsage, readAgentUsage } from '../../evals/ship/arms.mjs'
+import { armEnv, priceUsage, readAgentUsage, runControlArm } from '../../evals/ship/arms.mjs'
 import { PROCESS_CRITERIA } from '../../evals/ship/trajectory.mjs'
 import {
   ceilingStop,
@@ -868,6 +868,33 @@ function put(dir, path, text) {
   writeFileSync(join(dir, path), text)
 }
 
+// `stub-boundary --root <root> sh -c <command>`, on PATH: it runs the command unchanged, and writes the
+// root it was filled with, the directory and the command to $STUB_BOUNDARY_LOG when that is set. The graders
+// put the boundary's words before the suites they run, so the stub has to be a command that exists.
+const STUB_BIN = scratchDir('bin')
+writeFileSync(
+  join(STUB_BIN, 'stub-boundary'),
+  '#!/bin/sh\nroot="$2"\nshift 2\nif [ -n "$STUB_BOUNDARY_LOG" ]; then printf "%s\\t%s\\t%s\\n" "$root" "$PWD" "$3" >> "$STUB_BOUNDARY_LOG"; fi\nexec "$@"\n',
+  { mode: 0o755 }
+)
+process.env.PATH = `${STUB_BIN}${delimiter}${process.env.PATH}`
+
+/** What the stub boundary was asked to run while `body` ran: `[{ root, cwd, command }]`. */
+async function behindTheStub(body) {
+  const log = join(scratchDir('stub-log'), 'log')
+  process.env.STUB_BOUNDARY_LOG = log
+  try {
+    await body()
+  } finally {
+    delete process.env.STUB_BOUNDARY_LOG
+  }
+  if (!existsSync(log)) return []
+  return readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => {
+    const [root, cwd, command] = line.split('\t')
+    return { root, cwd, command }
+  })
+}
+
 /**
  * A source repository: a base commit whose visible suite is green, and a shipped commit that adds the
  * reference source, two test files, and the change's artifacts with every box ticked.
@@ -1228,4 +1255,77 @@ test('replay run — a hand-built fixture that starts green still gives no signa
   assert.equal(result.signal, 'none')
   assert.match(result.reason, /already green/)
   assert.equal(calls.length, 0)
+})
+
+test('replay run — readiness, the visible suite and the held-back tests all run behind the boundary, each filled for its own directory', async () => {
+  const world = await replayWorld()
+  let graded
+  let proof
+  const ran = await behindTheStub(async () => {
+    const { result, proofs } = await replayArm(world, 'control', { writeReference: true })
+    graded = result
+    proof = proofs[0]
+  })
+  assert.equal(graded.signal, 'graded', graded.reason)
+  const suites = ran.filter(r => r.command === world.manifest.test.command)
+  assert.equal(suites.length, 2, `the starting counts and the graded suite: ${JSON.stringify(ran)}`)
+  for (const r of suites) assert.equal(r.root, proof.root)
+  const held = ran.filter(r => r.command.startsWith('node --test '))
+  assert.equal(held.length, 2, 'one run per held-back test file')
+  for (const r of held) {
+    assert.equal(r.cwd, r.root, 'the words are filled for the copy, which is where the test runs')
+    assert.notEqual(r.root, proof.root, 'a copy, not the root')
+    assert.ok(!r.root.startsWith(`${realpathSync(world.tmpBase)}/interlock-eval-grade-`), 'not in the grading directory, which a proven boundary denies')
+  }
+  assert.equal(criterionOf(graded, 'held-back-tests-pass').status, 'pass')
+  assert.deepEqual(readdirSync(world.tmpBase), [], 'nothing is left behind')
+})
+
+test('replay run — the boundary is proven before the case\'s own suite is run for its starting counts', async () => {
+  // The case's suite writes a file wherever it runs, behind a boundary or not.
+  const world = await replayWorld({ marker: true })
+  const marker = join(scratchDir('proof-marker'), 'ran')
+  process.env.REPLAY_MARKER = marker
+  try {
+    const { result } = await replayArm(world, 'control', { prove: () => ({ ok: false, probe: 'p', reason: 'r' }) })
+    assert.equal(result.signal, 'none')
+    assert.equal(existsSync(marker), false, 'no suite ran before the proof')
+    const proven = await replayArm(world, 'control')
+    assert.equal(proven.result.signal, 'graded', proven.result.reason)
+    assert.equal(existsSync(marker), true, 'and it runs once the boundary is proven')
+  } finally {
+    delete process.env.REPLAY_MARKER
+  }
+})
+
+test('replay run — the control arm\'s own last suite runs behind the boundary too', async () => {
+  const prepared = prepareScratchRoot(REPLAY_FIXTURE, { tmpBase: scratchDir('control-root') })
+  try {
+    const ran = await behindTheStub(async () => {
+      // An agent that answers nothing: every prompt fails in transport, and the arm still ends with its suite.
+      await runControlArm({
+        fixture: REPLAY_FIXTURE,
+        root: prepared.root,
+        agent: { ...selectAgent({}), command: 'false' },
+        usageFile: join(scratchDir('control-usage'), 'usage.jsonl'),
+        boundary: ['stub-boundary', '--root', prepared.root],
+        env: { ...SCRATCH_GIT },
+        timeoutMs: 20_000
+      })
+    })
+    assert.equal(ran.length, 1, JSON.stringify(ran))
+    assert.equal(ran[0].root, prepared.root)
+  } finally {
+    removeScratchRoot(prepared.root)
+  }
+})
+
+test('replay run — a --case value that is not a case id is refused before any file is read', async () => {
+  const world = await replayWorld()
+  for (const id of ['../cases/replay-sample', 'replay.sample', 'a/b']) {
+    const r = runCli(['--prepare-only', '--case', id, ...caseFlags(world)])
+    assert.equal(r.code, 1, r.text)
+    assert.match(r.text, /is not a case id/)
+  }
+  assert.deepEqual(readdirSync(world.tmpBase), [])
 })
