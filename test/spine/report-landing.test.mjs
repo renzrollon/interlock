@@ -1045,3 +1045,15 @@ test('later fix commits — the report counts the same runs it lists, and a read
   assert.equal(new Set(list.flatMap(e => e.fixes)).size, laterFixes.fixCommits)
   assert.deepEqual(await fixCommits(runs, { ok: false, reason: 'git history could not be read' }), [])
 })
+
+// A release review, finding 8: every run's commit adds its evidence record.
+test('report landing — a commit that modified files and added only its evidence record is not observed for the later fix', async () => {
+  const files = [
+    { status: 'M', path: 'src/old.js' },
+    { status: 'A', path: 'openspec/changes/add-widget/evidence/run-a.json' }
+  ]
+  const { laterFixes } = await figures([run('a', H(2))], readOf(world([], { branchFiles: files })))
+  assert.equal(laterFixes.noFileAdded, 1)
+  assert.equal(laterFixes.rate.value, null)
+  assert.equal(laterFixes.rate.notObserved, 1)
+})

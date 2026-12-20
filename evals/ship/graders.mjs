@@ -52,7 +52,7 @@ import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readUnitCommand } from './fixtures.mjs'
 import { judgeHeldBack } from './replay-case.mjs'
-import { fillBoundary, withheldEnv } from './replay-boundary.mjs'
+import { fillBoundary, noGitPointers, withheldEnv } from './replay-boundary.mjs'
 import { exportTree, fileAt, runHeldBack } from './replay-git.mjs'
 import { PROCESS_CRITERIA, walkTrajectory } from './trajectory.mjs'
 
@@ -146,7 +146,7 @@ function messageOf(err) {
 /** Run the CLI against a scratch root. Never throws; a failure is a recorded exit. */
 export function interlock(args, { cwd } = {}) {
   const argv = [INTERLOCK_BIN, ...args]
-  const run = spawnSync(process.execPath, argv, { cwd, encoding: 'utf8' })
+  const run = spawnSync(process.execPath, argv, { cwd, encoding: 'utf8', env: { ...process.env, ...noGitPointers() } })
   let json = null
   if (run.stdout && run.stdout.trim()) {
     try {
@@ -182,13 +182,17 @@ export function interlock(args, { cwd } = {}) {
  * them: the suite graded here holds tests the agent wrote. `boundary` is a
  * scored replay's words, put before the shell, so those tests run where the
  * agent's own commands ran and not outside it.
+ *
+ * The git variables that point at another repository are dropped too, as the
+ * process seam below drops them: `cwd` is the scratch root, and an inherited
+ * `GIT_DIR` would send this command's `git` to the operator's own checkout.
  */
 export function shell(command, { cwd, env, boundary } = {}) {
   const argv = [...(boundary || []), 'sh', '-c', command]
   const run = spawnSync(argv[0], argv.slice(1), {
     cwd,
     encoding: 'utf8',
-    env: { ...(env || process.env), NODE_TEST_CONTEXT: undefined, ...withheldEnv() },
+    env: { ...(env || process.env), NODE_TEST_CONTEXT: undefined, ...withheldEnv(), ...noGitPointers() },
     maxBuffer: 32 * 1024 * 1024
   })
   return {
@@ -425,7 +429,22 @@ export function gradeCommit({ root, baselineCommit, expectCommit = true, receipt
  * own, run against the fixture's committed baseline counts, and this eval
  * defines no additional judgement to catch a weakened test.
  */
-export function gradeUnit({ root, fixture, baselineCounts, resultPath, boundary }) {
+export function gradeUnit({ root, fixture, baselineCounts, resultPath, boundary, unmeasured = null }) {
+  // The command would run, but not the suite the case froze: nothing it printed would be a reading of
+  // that suite, so it is not run and neither criterion is given a status it did not earn.
+  if (unmeasured) {
+    const command = fixture && fixture.unit && typeof fixture.unit.command === 'string' ? fixture.unit.command : null
+    const detail = `the visible suite was not measured: ${unmeasured}`
+    return {
+      criteria: [
+        criterion(CRITERIA.UNIT_GREEN, { status: STATUS.UNOBSERVED, command, detail }),
+        criterion(CRITERIA.UNIT_NOT_WEAKENED, { status: STATUS.UNOBSERVED, command, detail })
+      ],
+      result: null,
+      judgement: null
+    }
+  }
+
   let result
   try {
     result = runUnitCommand(fixture, root, { boundary })
@@ -765,7 +784,11 @@ const sha256Of = bytes => createHash('sha256').update(bytes).digest('hex')
  * boundary. The tree is built after the arm has ended, only when a file is red, and is removed before this
  * returns.
  *
- * @returns {{ paths: Set<string> } | { reason: string }}
+ * A file that passes with tests skipped is run on the reference as well, boundary or none: a test may skip
+ * itself for a reason the copy gives every tree (no `.git`, say), and only a skip the reference does not
+ * show is the arm's.
+ *
+ * @returns {{ paths: Set<string>, skipped: Map<string, number> } | { reason: string }}
  */
 function redOnReference({ replay, files, base, timeoutMs, exec }) {
   const { manifest, repo, boundary } = replay
@@ -781,7 +804,11 @@ function redOnReference({ replay, files, base, timeoutMs, exec }) {
       writeFileSync(join(real, file.path), read.bytes)
     }
     const ran = runHeldBack({ tree: real, test: manifest.test, files, timeoutMs, exec, boundary: fillBoundary(boundary, real) })
-    return { paths: new Set(ran.filter(r => r.outcome !== 'passes').map(r => r.path)) }
+    return {
+      paths: new Set(ran.filter(r => r.outcome !== 'passes').map(r => r.path)),
+      // What the reference skips, by path, where it printed a count: the skips an arm's run may show too.
+      skipped: new Map(ran.filter(r => r.outcome === 'passes' && Number.isInteger(r.skipped)).map(r => [r.path, r.skipped]))
+    }
   } catch (err) {
     return { reason: messageOf(err) }
   } finally {
@@ -859,18 +886,35 @@ export function gradeHeldBack({ root, replay }) {
       }).map(r => [r.path, r])
     )
     const red = run.filter(f => ran.get(f.path)?.outcome === 'red')
-    const control = replay.boundary && red.length ? redOnReference({ replay, files: red, base, timeoutMs, exec }) : null
+    // A file that exits 0 with tests skipped: whether the reference skips them too decides what it reads as.
+    const skippers = run.filter(f => ran.get(f.path)?.outcome === 'passes' && ran.get(f.path).skipped > 0)
+    const again = [...(replay.boundary ? red : []), ...skippers]
+    const control = again.length ? redOnReference({ replay, files: again, base, timeoutMs, exec }) : null
+    /** Why a file's skips are no reading of the arm, or null; and the skips the reference shows for it. */
+    const skipsOf = path => {
+      if (!skippers.some(f => f.path === path)) return { expected: null, unread: null }
+      if (control.reason) {
+        return {
+          expected: null,
+          unread: `skipped ${ran.get(path).skipped} test(s), and the reference could not be run to tell whether it skips them too: ${control.reason}`
+        }
+      }
+      return { expected: control.skipped.has(path) ? control.skipped.get(path) : null, unread: null }
+    }
     /** Why a red file is no reading of the arm, or null when it is one. */
     const notTheArm = path => {
-      if (!control || !red.some(f => f.path === path)) return null
+      if (!control || !replay.boundary || !red.some(f => f.path === path)) return null
       if (control.reason) return `red, and the reference could not be run behind the boundary to tell why: ${control.reason}`
       return control.paths.has(path) ? 'the reference fails it behind this boundary too, so it measures the boundary and not the arm' : null
     }
     const merged = results.map(r => {
       const measured = ran.get(r.path)
       if (!measured) return r
-      const unread = notTheArm(r.path)
-      return unread ? { ...r, unobserved: unread } : { ...r, exit: measured.exit, tests: measured.tests }
+      const skips = skipsOf(r.path)
+      const unread = notTheArm(r.path) || skips.unread
+      return unread
+        ? { ...r, unobserved: unread }
+        : { ...r, exit: measured.exit, tests: measured.tests, passed: measured.passed, skipped: measured.skipped, expectedSkipped: skips.expected }
     })
     // A support file is placed and never run: it is read only where it could not be placed.
     const roleOf = new Map(held.map(f => [f.path, f.role]))
@@ -888,6 +932,108 @@ export function gradeHeldBack({ root, replay }) {
   } finally {
     if (copy) rmSync(copy, { recursive: true, force: true })
   }
+}
+
+// --- the frozen command's own script (a replay case) -------------------------
+
+const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn'])
+const SCRIPT_ALIASES = { t: 'test', tst: 'test' }
+const LIFECYCLE = new Set(['test', 'start', 'stop', 'restart'])
+
+/** The package script a command line runs — `npm test`, `npm run x`, `yarn x` — or null when it runs none. */
+function scriptNamed(words) {
+  if (!PACKAGE_MANAGERS.has(words[0])) return null
+  const second = words[1]
+  if (!second || second.startsWith('-')) return null
+  if (second === 'run' || second === 'run-script') return words[2] && !words[2].startsWith('-') ? words[2] : null
+  const name = SCRIPT_ALIASES[second] || second
+  return LIFECYCLE.has(name) || words[0] !== 'npm' ? name : null
+}
+
+/**
+ * What a package script runs, as text to compare: the script, its `pre` and `post` hooks, and every script
+ * of the same file those name in turn. A script that is not there is carried as null.
+ */
+function scriptClosure(scripts, name) {
+  const table = scripts && typeof scripts === 'object' && !Array.isArray(scripts) ? scripts : {}
+  const seen = new Map()
+  const queue = [name]
+  while (queue.length) {
+    const next = queue.shift()
+    for (const key of [`pre${next}`, next, `post${next}`]) {
+      if (seen.has(key)) continue
+      const body = typeof table[key] === 'string' ? table[key] : null
+      if (body === null && key !== name) continue
+      seen.set(key, body)
+      if (body === null) continue
+      for (const part of body.split(/&&|\|\||[;|&\n]/)) {
+        const named = scriptNamed(part.trim().split(/\s+/))
+        if (named && !seen.has(named) && typeof table[named] === 'string') queue.push(named)
+      }
+    }
+  }
+  return JSON.stringify([...seen.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+}
+
+function scriptsOf(text) {
+  try {
+    const parsed = JSON.parse(text)
+    return parsed && typeof parsed === 'object' ? parsed.scripts : null
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Why the visible suite of a replay case cannot be read off its frozen command, or null when it can.
+ *
+ * The manifest freezes the command — `npm test` — and not what the command runs: that is the `test` script
+ * of the root's own `package.json`, which the arm may write. A script changed to one that exits 0 would
+ * grade green with no test run. So the script the command names, with what it names in turn, is compared
+ * with the same script at the case's starting commit and at its shipped commit, and one that is neither is
+ * not a measurement of the frozen suite.
+ *
+ * A command that names no package script is its own text, and is not looked at. Where neither commit holds
+ * a `package.json` in the command's directory there is nothing to compare with, and nothing is said.
+ */
+export function frozenScriptDrift({ root, replay }) {
+  const manifest = replay && replay.manifest
+  const test = manifest && manifest.test
+  if (!test || typeof test.command !== 'string') return null
+  const name = scriptNamed(test.command.trim().split(/\s+/))
+  if (!name) return null
+  const cwd = String(test.cwd || '.').replace(/^(?:\.\/)+/, '').replace(/\/+$/, '')
+  const path = !cwd || cwd === '.' ? 'package.json' : `${cwd}/package.json`
+
+  let mine
+  try {
+    mine = scriptsOf(readFileSync(join(root, path), 'utf8'))
+  } catch {
+    // No file to read: the command fails on its own, and that failure is the reading.
+    return null
+  }
+  if (mine === undefined) return null
+
+  const exec = replay.exec || execSeam
+  const frozen = []
+  const unread = []
+  for (const [label, commit] of [['starting', manifest.base], ['shipped', manifest.commit]]) {
+    if (typeof commit !== 'string' || !commit) continue
+    const read = fileAt({ repo: replay.repo, commit, path, exec })
+    if (!read.ok) {
+      if (String(read.reason).startsWith('history not readable')) unread.push(`${label} commit ${commit.slice(0, 12)}: ${read.reason}`)
+      continue
+    }
+    const scripts = scriptsOf(read.bytes.toString('utf8'))
+    if (scripts !== undefined) frozen.push(scriptClosure(scripts, name))
+  }
+  const now = scriptClosure(mine, name)
+  if (frozen.includes(now)) return null
+  if (unread.length) {
+    return `could not tell whether \`${test.command}\` still runs the suite the case froze: ${path} could not be read at the ${unread.join('; ')}`
+  }
+  if (!frozen.length) return null
+  return `\`${test.command}\` runs the \`${name}\` script of ${path}, and in the graded tree that script is neither the starting commit's nor the shipped commit's, so the command no longer runs the suite the case froze`
 }
 
 /**
@@ -957,7 +1103,8 @@ export function gradeArm({
   }
 
   const boundary = replay && replay.boundary ? fillBoundary(replay.boundary, root) : undefined
-  const unit = gradeUnit({ root, fixture: visible, baselineCounts, resultPath: workDir, boundary })
+  const unmeasured = replay ? frozenScriptDrift({ root, replay }) : null
+  const unit = gradeUnit({ root, fixture: visible, baselineCounts, resultPath: workDir, boundary, unmeasured })
   criteria.push(...unit.criteria)
   criteria.push(gradeCommit({ root, baselineCommit, expectCommit, receipt }))
   if (replay) criteria.push(gradeHeldBack({ root, replay }))

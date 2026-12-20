@@ -4607,6 +4607,164 @@ test('informational signals — neither signal enters the driving list, the wors
   }
 })
 
+// An input that does not hold together is reported as not read, with why, and never as a reading
+// (the Astra review of v1.26.0..HEAD, C1 and C3). `said` is the reason and every evidence line.
+
+const START_PROBE_ID = 'interlock.start-probe/1'
+const EVIDENCE_CHECK_ID = 'interlock.evidence-check/1'
+const probeEntry = change => {
+  const input = fixture(change.from)
+  change.edit(input.probe)
+  const result = assessMergeConfidence(input)
+  return { input, result, entry: signalOf(result, 'verify.probe') }
+}
+const evidenceEntry = change => {
+  const input = fixture(change.from)
+  change.edit(input.runEvidence, input)
+  const result = assessMergeConfidence(input)
+  return { input, result, entry: signalOf(result, 'run.evidence') }
+}
+const sameVerdictAsGreen = (result, name) => {
+  const base = assessMergeConfidence(fixture('all-observable-green'))
+  assert.equal(result.verdict, base.verdict, name)
+  assert.equal(result.score, base.score, name)
+  assert.equal(result.counts.clean, base.counts.clean, name)
+}
+
+test('informational signals — the schema ids the two signals accept are the ids their producers write', async () => {
+  const { START_PROBE_SCHEMA } = await import('../../lib/verify-probe.mjs')
+  const { EVIDENCE_CHECK_SCHEMA } = await import('../../lib/run-evidence.mjs')
+  assert.equal(START_PROBE_SCHEMA, START_PROBE_ID)
+  assert.equal(EVIDENCE_CHECK_SCHEMA, EVIDENCE_CHECK_ID)
+  // Each fixture carries its producer's id and is read: the id is the one the signal accepts.
+  assert.match(signalOf(assessMergeConfidence(fixture('probe-all-pass')), 'verify.probe').reason, /every test file/)
+  assert.match(signalOf(assessMergeConfidence(fixture('evidence-all-verified')), 'run.evidence').reason, /\b2 of 2 path\(s\) verified/)
+})
+
+test('informational signals — a probe that says red shown and ran no file is not read, and reports no failing test', () => {
+  const { entry, result } = probeEntry({
+    from: 'probe-red-shown',
+    edit: p => {
+      p.files = []
+      p.counts = { red: 0, passes: 0, couldNotRun: 0 }
+    }
+  })
+  assert.equal(entry.band, null)
+  assert.match(entry.reason, /not read/i)
+  assert.doesNotMatch(said(entry), /fails at the start commit/)
+  assert.doesNotMatch(said(entry), /\b0 red of 0\b/)
+  sameVerdictAsGreen(result, 'red shown, no file')
+})
+
+test('informational signals — a probe whose counts and file list disagree is not read, whichever state it claims', () => {
+  const cases = [
+    ['red shown, counts say none red', 'probe-red-shown', p => (p.counts = { red: 0, passes: 1, couldNotRun: 0 })],
+    ['red shown, the red file is not listed', 'probe-red-shown', p => (p.files[0].reading = 'passes')],
+    ['all pass, a listed file is red', 'probe-all-pass', p => (p.files[0].reading = 'red')],
+    ['all pass, a file could not run', 'probe-all-pass', p => p.files.push({ path: 'test/b.test.ts', status: 'added', exitCode: null, reading: 'could not run' })],
+    ['all pass, more counted than listed', 'probe-all-pass', p => (p.counts = { red: 0, passes: 5, couldNotRun: 0 })],
+    ['all pass, no counts', 'probe-all-pass', p => delete p.counts],
+    ['all pass, no file list', 'probe-all-pass', p => delete p.files],
+    ['all pass, the control failed', 'probe-all-pass', p => (p.control.exitCode = 1)],
+    ['all pass, no control', 'probe-all-pass', p => (p.control = null)],
+    ['all pass, no head', 'probe-all-pass', p => (p.head = null)],
+    ['all pass, no base', 'probe-all-pass', p => (p.base = null)]
+  ]
+  for (const [name, from, edit] of cases) {
+    const { entry, result } = probeEntry({ from, edit })
+    assert.equal(entry.band, null, name)
+    assert.match(entry.reason, /not read/i, `${name}: ${entry.reason}`)
+    assert.doesNotMatch(said(entry), /passes at the start commit|all pass at the start commit|fails at the start commit/, `${name}: ${said(entry)}`)
+    assert.ok(!said(entry).includes('test/widgets/catalogue.test.ts'), `${name}: no file reading is carried`)
+    sameVerdictAsGreen(result, name)
+  }
+})
+
+test('informational signals — a probe with an unknown or missing schema is not read, and is never rendered as passing', () => {
+  for (const schema of ['interlock.start-probe/2', 'something-else/1', undefined, null, 7]) {
+    const { entry, result } = probeEntry({ from: 'probe-all-pass', edit: p => (schema === undefined ? delete p.schema : (p.schema = schema)) })
+    const name = `schema ${JSON.stringify(schema)}`
+    assert.equal(entry.band, null, name)
+    assert.match(entry.reason, /not read/i, `${name}: ${entry.reason}`)
+    assert.match(said(entry), /schema/, name)
+    assert.ok(said(entry).includes(START_PROBE_ID), `${name}: the id that is read is named`)
+    assert.doesNotMatch(said(entry), /passes at the start commit|every test file/, `${name}: ${said(entry)}`)
+    sameVerdictAsGreen(result, name)
+  }
+})
+
+test('informational signals — a probe that names no change is not read when the assessment is of one', () => {
+  const { entry } = probeEntry({ from: 'probe-all-pass', edit: p => (p.change = null) })
+  assert.match(entry.reason, /not read/i)
+  assert.ok(said(entry).includes('add-widget-catalogue'), said(entry))
+  assert.doesNotMatch(said(entry), /every test file/)
+})
+
+test('informational signals — a probe where some files passed and one could not run counts each reading and never says nothing passed', () => {
+  const { entry, result } = probeEntry({
+    from: 'probe-all-pass',
+    edit: p => {
+      p.state = 'could not run'
+      p.reason = 'a test file could not be started at the merge base'
+      p.files.push({ path: 'test/b.test.ts', status: 'added', exitCode: null, reading: 'could not run' })
+      p.counts = { red: 0, passes: 1, couldNotRun: 1 }
+    }
+  })
+  assert.equal(entry.band, null)
+  assert.ok(said(entry).includes('test/widgets/catalogue.test.ts: passes'), 'the passing file is still an evidence line')
+  assert.doesNotMatch(entry.reason, /nothing was read as red or as passing/, entry.reason)
+  assert.match(entry.reason, /\b1 read passes\b/)
+  assert.match(entry.reason, /\b1 read could not run\b/)
+  assert.match(entry.reason, /no conclusion/)
+  assert.doesNotMatch(entry.reason, /every test file|all pass at/)
+  sameVerdictAsGreen(result, 'mixed')
+})
+
+test('informational signals — run evidence that counts every path verified and lists one that is not is not read', () => {
+  const { entry, result } = evidenceEntry({
+    from: 'evidence-all-verified',
+    edit: e => {
+      e.counts = { verified: 5, changedSince: 0, unrecorded: 0 }
+      e.notVerified = [{ path: 'src/widgets/left-out.ts', state: 'unrecorded', runId: null }]
+    }
+  })
+  assert.equal(entry.band, null)
+  assert.match(entry.reason, /not read/i)
+  assert.doesNotMatch(said(entry), /\b5 of 5\b/)
+  assert.doesNotMatch(said(entry), /\b5 verified\b/)
+  assert.match(said(entry), /\b0 path\(s\) not verified and lists 1\b/)
+  sameVerdictAsGreen(result, 'five of five')
+})
+
+test('informational signals — run evidence with a wrong schema, another head, another merge base or broken counts is not read', () => {
+  const cases = [
+    ['unknown schema', e => (e.schema = 'interlock.evidence-check/9'), /schema/],
+    ['no schema', e => delete e.schema, /schema/],
+    ['another head', e => (e.head = 'dddddddddddddddddddddddddddddddddddddddd'), /ddddddd/],
+    ['another merge base', (e, input) => (input.diff = { ...(input.diff || {}), mergeBase: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' }), /bbbbbbb/],
+    ['no counts', e => delete e.counts, /counts/],
+    ['a count that is not a number', e => (e.counts.verified = '2'), /counts/],
+    ['a negative count', e => (e.counts.unrecorded = -1), /counts/],
+    ['fewer listed than counted', e => (e.counts = { verified: 2, changedSince: 1, unrecorded: 0 }), /lists 0/],
+    ['no list', e => delete e.notVerified, /list/],
+    ['checked is not a boolean', e => (e.checked = 'yes'), /whether the check ran/]
+  ]
+  for (const [name, edit, why] of cases) {
+    const { entry, result } = evidenceEntry({ from: 'evidence-all-verified', edit })
+    assert.equal(entry.band, null, name)
+    assert.match(entry.reason, /not read/i, `${name}: ${entry.reason}`)
+    assert.match(said(entry), why, `${name}: ${said(entry)}`)
+    assert.doesNotMatch(said(entry), /\b\d+ of \d+ path\(s\) verified/, `${name}: ${said(entry)}`)
+    assert.ok(!said(entry).includes('run-evidence-1'), `${name}: no run of that result is named`)
+    sameVerdictAsGreen(result, name)
+  }
+})
+
+test('informational signals — run evidence for the assessed head, by its abbreviation, is still read', () => {
+  const { entry } = evidenceEntry({ from: 'evidence-all-verified', edit: (e, input) => (input.headSha = e.head.slice(0, 7)) })
+  assert.match(entry.reason, /\b2 of 2 path\(s\) verified/)
+})
+
 test('informational signals — each informational signal has a row in the delivery page, marked not gating', () => {
   const lines = readFileSync(DELIVERY_PAGE, 'utf8').split('\n')
   for (const id of ['verify.probe', 'run.evidence']) {

@@ -603,3 +603,125 @@ test('review capture — probeProblems refuses a probe whose grader is a path ou
     assert.match(problems[0], /must be the name of a \.md file in graders\//)
   }
 })
+
+// --- the Astra pre-release review (v1.26.0..HEAD): D1, D2, D3 ----------------------------------
+
+/**
+ * A scratch repository whose base and head have diverged: after the head left `main`, `main`
+ * changed `lib/untouched.mjs`, a file the head never touched. A review of the head reads
+ * `git diff <base>...<head>`, which does not list it; `git diff <base> <head>` does.
+ */
+function divergedRepo(dir) {
+  mkdirSync(join(dir, 'lib'), { recursive: true })
+  sgit(dir, ['init', '-q', '-b', 'main'])
+  writeFileSync(join(dir, 'lib/run.mjs'), 'export const run = 1\n')
+  writeFileSync(join(dir, 'lib/untouched.mjs'), 'export const untouched = 1\n')
+  sgit(dir, ['add', '-A'])
+  sgit(dir, ['commit', '-qm', 'chore: fork point'])
+  const fork = sgit(dir, ['rev-parse', 'HEAD'])
+  sgit(dir, ['checkout', '-q', '-b', 'feature'])
+  writeFileSync(join(dir, 'lib/run.mjs'), 'export const run = 2\n')
+  sgit(dir, ['add', '-A'])
+  sgit(dir, ['commit', '-qm', 'feat: the head changes one file'])
+  const head = sgit(dir, ['rev-parse', 'HEAD'])
+  sgit(dir, ['checkout', '-q', 'main'])
+  writeFileSync(join(dir, 'lib/untouched.mjs'), 'export const untouched = 2\n')
+  sgit(dir, ['add', '-A'])
+  sgit(dir, ['commit', '-qm', 'chore: main moves on'])
+  return { base: sgit(dir, ['rev-parse', 'HEAD']), head, fork }
+}
+
+test('review capture — on a diverged base the changed files are the merge-base diff a review reads: a finding on a file only the base branch changed is outside the diff', () => {
+  const { base, head, fork } = divergedRepo(tmp)
+  const r = runReview(tmp, { base, head, findings: [FINDINGS[0], FINDINGS[3]] })
+  assert.equal(r.code, 0, r.text)
+  const { caseYaml, scaffold, graders } = readDraft(join(tmp, 'draft'))
+  assert.equal(graders.length, 1, graders.join(' '))
+  assert.match(caseYaml, /kept\D{0,12}1/)
+  assert.match(caseYaml, /outside the diff\D{0,12}1/)
+  const text = graders.map(n => readFileSync(join(tmp, 'draft', 'graders', n), 'utf8')).join('\n')
+  assert.ok(!text.includes('A finding outside the diff'), 'no grader for a file the reviewer was never shown')
+  // The replayed review is asked for the same diff, and the divergence is said, not silent.
+  assert.ok(caseYaml.includes(`git diff ${base}...${head}`), 'the prompt asks for the merge-base diff')
+  assert.ok(scaffold.includes(`git diff ${base}...${head}`), 'and the scaffold names the same one')
+  assert.ok(caseYaml.includes(fork), 'the provenance names the merge base')
+  assert.match(r.text, /merge base/)
+  assert.ok(r.text.includes(fork), r.text)
+})
+
+test('review capture — two commits with no merge base are refused with that cause, and nothing is written', () => {
+  const { head } = reviewRepo(tmp)
+  sgit(tmp, ['checkout', '-q', '--orphan', 'island'])
+  writeFileSync(join(tmp, 'lib/run.mjs'), 'export const run = 9\n')
+  sgit(tmp, ['add', '-A'])
+  sgit(tmp, ['commit', '-qm', 'chore: an unrelated history'])
+  const island = sgit(tmp, ['rev-parse', 'HEAD'])
+  const r = runReview(tmp, { base: island, head, findings: [FINDINGS[0]] })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /no merge base/)
+  assert.ok(r.text.includes(island) && r.text.includes(head), r.text)
+  assert.equal(existsSync(join(tmp, 'draft')), false)
+})
+
+test('review capture — an output directory that holds a scaffold.sh or a probes/ of its own is refused naming each, and left as it was', () => {
+  const { base, head } = reviewRepo(tmp)
+  const dir = join(tmp, 'draft')
+  const listing = () => execFileSync('find', [dir], { encoding: 'utf8' }).split('\n').filter(Boolean).sort()
+
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'scaffold.sh'), '#!/bin/sh\necho mine\n')
+  let before = listing()
+  let r = runReview(tmp, { base, head })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /scaffold\.sh/)
+  assert.match(r.text, /refuses/)
+  assert.equal(readFileSync(join(dir, 'scaffold.sh'), 'utf8'), '#!/bin/sh\necho mine\n')
+  assert.deepEqual(listing(), before, 'nothing was written beside it')
+
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(join(dir, 'probes'), { recursive: true })
+  const mine = JSON.stringify({ grader: 'mine.md', match: 'my own probe', reject: [] })
+  writeFileSync(join(dir, 'probes', '01-the-drift-line-is-the-only-thing-that-ends-the-run.json'), mine)
+  writeFileSync(join(dir, 'scaffold.sh'), 'mine\n')
+  before = listing()
+  r = runReview(tmp, { base, head })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /probes\//)
+  assert.match(r.text, /scaffold\.sh/, 'every colliding destination is listed, not the first')
+  assert.equal(readFileSync(join(dir, 'probes', '01-the-drift-line-is-the-only-thing-that-ends-the-run.json'), 'utf8'), mine)
+  assert.deepEqual(listing(), before, 'no case.yaml, no graders/, nothing')
+})
+
+test('review capture — an empty output directory that already exists is still drafted into', () => {
+  const { base, head } = reviewRepo(tmp)
+  mkdirSync(join(tmp, 'draft'))
+  const r = runReview(tmp, { base, head })
+  assert.equal(r.code, 0, r.text)
+  assert.equal(readDraft(join(tmp, 'draft')).graders.length, 3)
+})
+
+test('review capture — one file spelled four ways is one file: each finding on it rejects the others, and every pattern is the canonical path', () => {
+  const { base, head } = reviewRepo(tmp)
+  const spellings = ['lib/run.mjs', './lib/run.mjs', 'lib//run.mjs', 'lib/./run.mjs']
+  const findings = spellings.map((file, i) => ({
+    severity: 'warning',
+    file,
+    line: 10 * (i + 1),
+    title: `Spelling ${i + 1} of one file`,
+    description: `Defect number ${i + 1}.`
+  }))
+  const r = runReview(tmp, { base, head, findings })
+  assert.equal(r.code, 0, r.text)
+  const dir = join(tmp, 'draft')
+  const draft = readDraft(dir)
+  assert.equal(draft.probes.length, 4)
+  draft.probes.forEach((name, i) => {
+    const probe = JSON.parse(readFileSync(join(dir, 'probes', name), 'utf8'))
+    for (let j = 0; j < 4; j++) {
+      if (j === i) continue
+      assert.ok(probe.reject.some(t => t.includes(`Spelling ${j + 1} of one file`)), `${name} rejects finding ${j + 1}`)
+    }
+    assert.equal(probe.reject.length, 4, 'the file-only reply and the three other findings')
+    assert.equal(patternOf(readFileSync(join(dir, 'graders', draft.graders[i]), 'utf8')), 'lib/run\\.mjs')
+  })
+})

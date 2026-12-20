@@ -499,3 +499,17 @@ test('replay git — commitFacts of a commit at the edge of a shallow clone read
   assert.match(facts.reason, /^history not readable: .*shallow clone/)
   assert.equal(commitFacts({ repo, commit: B, exec: realExec }).parents.length, 1, 'the full repository still reads its parent')
 })
+
+test('replay git — runHeldBack returns the pass and skip counts beside the total, and none where the runner printed none', async () => {
+  const { runHeldBack } = await mod()
+  const tree = scratch('tree')
+  put(tree, 'test/skips.test.mjs', "import test from 'node:test'\ntest('a', () => {})\ntest('b', { skip: true }, () => {})\n")
+  put(tree, 'test/all-skipped.test.mjs', "import test from 'node:test'\ntest('a', { skip: true }, () => {})\n")
+  put(tree, 'test/plain.test.mjs', 'console.log("no summary")\n')
+  const files = ['test/skips.test.mjs', 'test/all-skipped.test.mjs'].map(path => ({ path, role: 'test' }))
+  const [some, all] = runHeldBack({ tree, test: TEST, files, timeoutMs: 60_000, exec: realExec })
+  assert.deepEqual([some.exit, some.tests, some.passed, some.skipped], [0, 2, 1, 1])
+  assert.deepEqual([all.exit, all.tests, all.passed, all.skipped], [0, 1, 0, 1], 'a file whose every test was skipped exits 0')
+  const [plain] = runHeldBack({ tree, test: { ...TEST, singleFile: 'node <path>' }, files: [{ path: 'test/plain.test.mjs', role: 'test' }], timeoutMs: 60_000, exec: realExec })
+  assert.deepEqual([plain.passed, plain.skipped], [null, null])
+})

@@ -191,7 +191,9 @@ checkout, and `interlock settle tree-check` answers `dirty`, so the next
 block, or that has no such block, adds it by hand. When
 `interlock intake record` or the ship close creates the file and git does not
 ignore it, the command prints `intake record not ignored by git` on standard
-error, one time, with the entry to add. `tree-check` prints it too when the file
+error, one time, with the entry to add. The ship close also adds it as one row
+of its summary, since a workflow host relays the summary and not standard
+error. `tree-check` prints it too when the file
 is one of the dirty paths, whichever point wrote it. No exit code changes.
 
 `.claude/handoff/` is on **both** sides, which is the one line that does not
@@ -371,6 +373,10 @@ The direction is fixed and stated on the figure: **touched paths are the
 denominator.** The converse — predicted paths that were touched — answers a
 different question (a plan that predicted work the run never did) and is not
 published here.
+
+A run's evidence record is in its commit and no plan predicts it, so it is left
+out of both sides and counted on the figure (`paths.generated`). The receipt
+still lists it.
 
 A run contributes only when both sets were observed, the prediction was complete
 and neither set was truncated. Every other run is **excluded and counted under
@@ -575,7 +581,10 @@ fix of a run when it is committed after the landing, inside the window of the
 `report later-fix window (days)` row of `interlock limits`, and touches a file
 the run's commit added. Files the commit only modified are not counted, because
 that would measure how busy a few shared files are. A renamed file reads as a
-removal and an addition, so its later fixes are lost.
+removal and an addition, so its later fixes are lost. The run's own evidence
+record (`openspec/changes/<change>/evidence/<runId>.json`) is not an added file
+here or for a later revert: the harness wrote it, and counting it would give
+every run an added file.
 
 A landing whose window the mainline tip has not passed is not observed, and a
 fix already seen inside an open window does not move the run into the rate. A run

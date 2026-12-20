@@ -23,8 +23,29 @@ export const WITHHELD_ENV = Object.freeze(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_
 /** Those names set to undefined. Spread last into a child's environment, they are removed from it. */
 export const withheldEnv = () => Object.fromEntries(WITHHELD_ENV.map(name => [name, undefined]))
 
-/** The git variables that would point a child at another repository, set to undefined. */
-export const noGitPointers = () => ({ GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_COMMON_DIR: undefined })
+/**
+ * The git variables that would point a child at another repository, its index or its object store. A shell
+ * that exported one (a git hook, an alias, a worktree wrapper) would otherwise aim every `git` an arm or a
+ * grader runs in a scratch root at the checkout the operator is standing in.
+ */
+export const GIT_POINTER_ENV = Object.freeze([
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES'
+])
+
+/** Those names set to undefined. Spread last into a child's environment, they are removed from it. */
+export const noGitPointers = () => Object.fromEntries(GIT_POINTER_ENV.map(name => [name, undefined]))
+
+/** A copy of `env` that holds none of them, for an environment handed on as an object. */
+export function withoutGitPointers(env) {
+  const copy = { ...(env || {}) }
+  for (const name of GIT_POINTER_ENV) delete copy[name]
+  return copy
+}
 
 /** The boundary's words for one directory: `{root}` replaced by it. */
 export const fillBoundary = (words, root) => (Array.isArray(words) ? words.map(word => word.split('{root}').join(root)) : [])

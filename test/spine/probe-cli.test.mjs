@@ -178,6 +178,53 @@ test('probe verb — a change or a base that does not resolve exits non-zero', (
   })
 })
 
+// The change a pull request archives is still the change its tests belong to: the verb reads it
+// from the archive as `merge-confidence` and settle do (the Astra review of v1.26.0..HEAD, C2).
+test('probe verb — a change archived on the branch still resolves by name, is said to be read from the archive, and probes the same', () => {
+  withRepo({}, fx => {
+    const archived = 'openspec/changes/archive/2026-12-20-' + CHANGE
+    mkdirSync(join(fx.root, 'openspec/changes/archive'), { recursive: true })
+    git(fx.root, 'mv', `openspec/changes/${CHANGE}`, archived)
+    git(fx.root, 'commit', '-q', '-m', 'archive the change')
+    const head = git(fx.root, 'rev-parse', 'HEAD')
+
+    const r = cli(fx.root, ['verify', 'probe', CHANGE, '--base', 'main', '--json'])
+    assert.equal(r.code, 0, `exit ${r.code}: ${r.stderr}`)
+    const result = JSON.parse(r.stdout)
+    assert.equal(result.change, CHANGE, 'the bare name, never the dated directory')
+    assert.equal(result.state, 'red shown')
+    assert.equal(result.head, head)
+    assert.deepEqual(result.files.map(f => [f.path, f.reading]), [['test/feature.test.mjs', 'red']])
+    assert.ok(r.stderr.includes('CHANGE READ FROM ARCHIVE:') && r.stderr.includes(archived), `the archive read is said: ${r.stderr}`)
+
+    const byFlag = cli(fx.root, ['verify', 'probe', '--change', CHANGE, '--base', 'main', '--json'])
+    assert.equal(byFlag.code, 0, byFlag.stderr)
+    assert.equal(JSON.parse(byFlag.stdout).change, CHANGE)
+
+    // The assessment reads that result for the archived change: one name on both sides.
+    const out = join(fx.top, 'probe.json')
+    assert.equal(cli(fx.root, ['verify', 'probe', CHANGE, '--base', 'main', '--out', out]).code, 0)
+    const assessed = cli(fx.root, ['merge-confidence', CHANGE, '--base', 'main', '--probe', out, '--json'])
+    const entry = JSON.parse(assessed.stdout).signals.find(s => s.id === 'verify.probe')
+    assert.match(entry.reason, /fails at the start commit/, entry.reason)
+
+    // An archive is never the default: with no name and no active change the verb still refuses.
+    const bare = cli(fx.root, ['verify', 'probe', '--base', 'main'])
+    assert.notEqual(bare.code, 0)
+    const missing = cli(fx.root, ['verify', 'probe', 'no-such-change', '--base', 'main'])
+    assert.notEqual(missing.code, 0)
+    assert.ok(missing.stderr.includes('no-such-change'), missing.stderr)
+  })
+})
+
+test('probe verb — an active change is not said to be read from the archive', () => {
+  withRepo({}, fx => {
+    const r = cli(fx.root, ['verify', 'probe', CHANGE, '--base', 'main', '--json'])
+    assert.equal(r.code, 0, r.stderr)
+    assert.ok(!r.stderr.includes('CHANGE READ FROM ARCHIVE'), r.stderr)
+  })
+})
+
 test('probe verb — it leaves the repository as it found it', () => {
   withRepo({}, fx => {
     write(fx.root, 'untracked.txt', 'x\n')

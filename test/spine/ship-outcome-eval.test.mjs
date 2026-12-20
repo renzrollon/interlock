@@ -1329,3 +1329,87 @@ test('replay run — a --case value that is not a case id is refused before any 
   }
   assert.deepEqual(readdirSync(world.tmpBase), [])
 })
+
+// --- an inherited git variable never aims an arm at another repository -------
+//
+// A shell that exported GIT_DIR and GIT_WORK_TREE (a git hook, a worktree wrapper) points every `git`
+// below it at that repository, whatever directory the command runs in. The decoy stands for the
+// engineer's own checkout: nothing the eval runs may move its HEAD or touch its index.
+
+const GIT_POINTERS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE']
+
+/** A repository with one commit and one file nobody has staged, and what it looks like untouched. */
+function decoyRepo() {
+  const repo = scratchDir('decoy')
+  sgit(repo, ['init', '-q', '-b', 'main'])
+  put(repo, 'kept.txt', 'kept\n')
+  sgit(repo, ['add', '-A'])
+  sgit(repo, ['commit', '-qm', 'chore: the engineer\'s own work'])
+  put(repo, 'personal-notes.txt', 'never staged\n')
+  const look = () => ({
+    head: sgit(repo, ['rev-parse', 'HEAD']),
+    index: sgit(repo, ['ls-files', '-s']),
+    status: sgit(repo, ['status', '--porcelain']),
+    commits: sgit(repo, ['rev-list', '--count', '--all'])
+  })
+  return { repo, look, before: look(), pointers: { GIT_DIR: join(repo, '.git'), GIT_WORK_TREE: repo } }
+}
+
+/** Run `body` with variables set in this process's environment, and put them back. */
+async function withProcessEnv(over, body) {
+  const before = Object.fromEntries(Object.keys(over).map(k => [k, process.env[k]]))
+  Object.assign(process.env, over)
+  try {
+    return await body()
+  } finally {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+}
+
+test('git isolation — the control arm commits in its scratch root, and an inherited GIT_DIR and GIT_WORK_TREE leave the other repository as it was', async () => {
+  const decoy = decoyRepo()
+  const prepared = prepareScratchRoot(REPLAY_FIXTURE, { tmpBase: scratchDir('isolated-root') })
+  try {
+    const arm = await withProcessEnv(decoy.pointers, () =>
+      runControlArm({
+        fixture: REPLAY_FIXTURE,
+        root: prepared.root,
+        agent: { ...selectAgent({}), command: 'false' },
+        usageFile: join(scratchDir('isolated-usage'), 'usage.jsonl'),
+        env: { ...SCRATCH_GIT, ...decoy.pointers },
+        timeoutMs: 20_000
+      })
+    )
+    assert.deepEqual(decoy.look(), decoy.before, 'the other repository\'s HEAD, index and working tree are untouched')
+    assert.equal(arm.exitCode, 0, `the control arm's commit: ${arm.stderr}`)
+    assert.equal(sgit(prepared.root, ['log', '-1', '--format=%s']), `control arm: ${REPLAY_FIXTURE.change}`, 'the commit landed in the scratch root')
+    assert.notEqual(sgit(prepared.root, ['rev-parse', 'HEAD']), prepared.commit)
+  } finally {
+    removeScratchRoot(prepared.root)
+  }
+})
+
+test('git isolation — a scratch root is prepared as its own repository under an inherited GIT_DIR and GIT_WORK_TREE', async () => {
+  const decoy = decoyRepo()
+  let prepared = null
+  try {
+    prepared = await withProcessEnv(decoy.pointers, () => prepareScratchRoot(REPLAY_FIXTURE, { tmpBase: scratchDir('isolated-prepare') }))
+    assert.deepEqual(decoy.look(), decoy.before, 'the other repository is untouched')
+    assert.ok(existsSync(join(prepared.root, '.git')), 'the scratch root holds its own repository')
+    assert.equal(sgit(prepared.root, ['rev-parse', 'HEAD']), prepared.commit)
+    assert.equal(sgit(prepared.root, ['log', '-1', '--format=%s']), `fixture ${REPLAY_FIXTURE.id}: starting state`)
+  } finally {
+    if (prepared) removeScratchRoot(prepared.root)
+  }
+})
+
+test('git isolation — armEnv hands no arm an inherited git pointer, and keeps the rest', () => {
+  const inherited = { KEEP: '1', GIT_AUTHOR_NAME: 'Kept', ...Object.fromEntries(GIT_POINTERS.map(k => [k, '/somewhere/else'])) }
+  const env = armEnv({ agent: selectAgent({}), usageFile: null, env: inherited })
+  for (const key of GIT_POINTERS) assert.equal(key in env, false, `${key} is not passed on`)
+  assert.equal(env.KEEP, '1')
+  assert.equal(env.GIT_AUTHOR_NAME, 'Kept', 'a git variable that points nowhere is left alone')
+})

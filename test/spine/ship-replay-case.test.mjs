@@ -674,3 +674,56 @@ test('replay case — a name a case id cannot hold is left out by excludeReason,
   assert.equal(excludeReason(facts({ id: 'add-plain_1' })), null)
   for (const id of ['../x', 'a/b', 'a.b', '', null]) assert.equal(isCaseId(id), false, String(id))
 })
+
+// --- a skipped held-back test is not a passed one ---------------------------------------
+
+const counted = (path, exit, tests, passed, skipped, expectedSkipped) => ({ path, exit, tests, passed, skipped, expectedSkipped, hashOk: true })
+
+test('replay case — judgeHeldBack is unobserved for a file that exits 0 with no test run to a pass, whatever is recorded', async () => {
+  const { judgeHeldBack } = await mod()
+  const one = [{ path: 'test/a.test.mjs', tests: 1 }]
+  const skippedWhole = judgeHeldBack({ recorded: one, results: [counted('test/a.test.mjs', 0, 1, 0, 1)] })
+  assert.equal(skippedWhole.status, 'unobserved', '1 test, 0 pass, 1 skipped is not a pass')
+  assert.equal(skippedWhole.exitCode, null)
+  assert.match(skippedWhole.detail, /test\/a\.test\.mjs: no test ran to a pass \(1 tests, 1 skipped\)/)
+
+  const unrecorded = judgeHeldBack({ recorded: [{ path: 'test/a.test.mjs', tests: null }], results: [counted('test/a.test.mjs', 0, 2, 0, 2)] })
+  assert.equal(unrecorded.status, 'unobserved', 'a file with no recorded count is still read by what it printed')
+
+  // Skipped in the reference too: still nothing ran, so still no reading.
+  const expected = judgeHeldBack({ recorded: one, results: [counted('test/a.test.mjs', 0, 1, 0, 1, 1)] })
+  assert.equal(expected.status, 'unobserved')
+})
+
+test('replay case — judgeHeldBack is unobserved for more skips than the reference shows, and met for the skips it shows', async () => {
+  const { judgeHeldBack } = await mod()
+  const three = [{ path: 'test/a.test.mjs', tests: 3 }]
+  const extra = judgeHeldBack({ recorded: three, results: [counted('test/a.test.mjs', 0, 3, 2, 1)] })
+  assert.equal(extra.status, 'unobserved')
+  assert.match(extra.detail, /test\/a\.test\.mjs: skipped 1 test where the reference skips 0/)
+
+  const more = judgeHeldBack({ recorded: three, results: [counted('test/a.test.mjs', 0, 3, 1, 2, 1)] })
+  assert.equal(more.status, 'unobserved')
+  assert.match(more.detail, /skipped 2 tests where the reference skips 1/)
+
+  assert.equal(judgeHeldBack({ recorded: three, results: [counted('test/a.test.mjs', 0, 3, 2, 1, 1)] }).status, 'pass', 'the reference skips it too')
+  assert.equal(judgeHeldBack({ recorded: three, results: [counted('test/a.test.mjs', 0, 3, 3, 0)] }).status, 'pass')
+
+  // Red still wins: a failing file is a failing file, skips or not.
+  assert.equal(judgeHeldBack({ recorded: three, results: [counted('test/a.test.mjs', 1, 3, 1, 1)] }).status, 'fail')
+})
+
+// --- a source file with no extension ------------------------------------------------------
+
+test('replay case — contractOf lists a reference file with no extension that the brief names, and not a directory or a phrase', async () => {
+  const { contractOf, sourcePathsNamed } = await mod()
+  const oracle = ['cli/interlock', 'lib/run.mjs'].map(path => ({ path }))
+  const brief = 'Add the flag to `cli/interlock` and/or the helpers under lib/host, as cli/interlock-run. reads it.'
+  const text = contractOf({ hidden: [], oracle, brief, declaration: DECLARATION })
+  assert.match(text, /^- `cli\/interlock`$/m, text)
+  assert.ok(!text.includes('lib/host'), 'a directory the brief names is not a file')
+  assert.ok(!text.includes('cli/interlock-run'), 'a file the reference does not hold is not guessed at')
+
+  assert.deepEqual(sourcePathsNamed(brief, DECLARATION), [], 'with no file list, a token with no extension is not taken')
+  assert.deepEqual(sourcePathsNamed(brief, DECLARATION, ['cli/interlock']), ['cli/interlock'])
+})

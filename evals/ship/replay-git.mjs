@@ -245,7 +245,7 @@ export function runHeldBack({ tree, test, files, timeoutMs, exec, boundary = [] 
   const results = []
   for (const file of files || []) {
     if (!file || file.role !== 'test') continue
-    const row = { path: file.path, exit: null, outcome: 'couldNotRun', tests: null }
+    const row = { path: file.path, exit: null, outcome: 'couldNotRun', tests: null, passed: null, skipped: null }
     const rel = base ? (file.path.startsWith(`${base}/`) ? file.path.slice(base.length + 1) : null) : file.path
     if (form.skipped || rel === null) {
       results.push({ ...row, reason: form.skipped || `${file.path} lies outside ${base}` })
@@ -264,7 +264,16 @@ export function runHeldBack({ tree, test, files, timeoutMs, exec, boundary = [] 
     }
     const outcome = outcomeOf(r.status)
     const counts = parseNodeTestCounts(`${text(r.stdout)}\n${text(r.stderr)}`)
-    const out = { path: file.path, exit: r.status, outcome, tests: outcome === 'couldNotRun' ? null : counts.total }
+    const ran = outcome !== 'couldNotRun'
+    // The pass and skip counts beside the total: a file whose every test was skipped exits 0 too.
+    const out = {
+      path: file.path,
+      exit: r.status,
+      outcome,
+      tests: ran ? counts.total : null,
+      passed: ran ? counts.passed : null,
+      skipped: ran ? counts.skipped : null
+    }
     if (outcome === 'couldNotRun') out.reason = `exit ${r.status}: ${oneLine(r.stderr)}`
     results.push(out)
   }

@@ -34,6 +34,7 @@ import {
   SHARED_CRITERIA,
   STATUS,
   execSeam,
+  frozenScriptDrift,
   gradeArm,
   gradeCommit,
   gradeProcess,
@@ -41,6 +42,7 @@ import {
   gradeUnit,
   parseNodeTestCounts,
   runUnitCommand,
+  shell,
   tallyCriteria
 } from '../../evals/ship/graders.mjs'
 
@@ -866,5 +868,196 @@ test('held-back grader — the process seam is not pointed at another repository
   } finally {
     rc.cleanup()
     other.cleanup()
+  }
+})
+
+// --- an inherited git variable never aims a grader at another repository ------
+
+test('git isolation — the graders\' shell and the commit grader read the root they are given, not the repository an inherited git variable names', () => {
+  const rc = replayCase()
+  const other = replayCase()
+  try {
+    const pointers = { GIT_DIR: join(other.repo, '.git'), GIT_WORK_TREE: other.repo, GIT_COMMON_DIR: join(other.repo, '.git') }
+    const seen = withEnv(pointers, () => shell('git rev-parse --show-toplevel', { cwd: rc.repo }))
+    assert.equal(seen.exitCode, 0, seen.stderr)
+    assert.equal(seen.stdout.trim(), realpathSync(rc.repo))
+
+    const graded = withEnv(pointers, () => gradeCommit({ root: rc.repo, baselineCommit: rc.manifest.base }))
+    assert.equal(graded.status, STATUS.PASS, graded.detail)
+  } finally {
+    rc.cleanup()
+    other.cleanup()
+  }
+})
+
+// --- the frozen command's own script ------------------------------------------
+//
+// A manifest freezes `npm test`, and what that runs is the `test` script of the root's package.json, which
+// the arm may write. A script that is neither the starting commit's nor the shipped commit's is not the
+// suite the case froze.
+
+/** A replay case whose shipped commit holds the fixture's own package.json, as a built case's does. */
+function replayCaseWithPackage() {
+  const rc = replayCase()
+  const pkg = readFileSync(join(fixture.startDir, 'package.json'), 'utf8')
+  writeFileSync(join(rc.repo, 'package.json'), pkg)
+  spawnSync('git', ['add', '-A'], { cwd: rc.repo, env: gitEnv })
+  spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'the package'], { cwd: rc.repo, env: gitEnv })
+  rc.manifest.commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: rc.repo, encoding: 'utf8', env: gitEnv }).stdout.trim()
+  return rc
+}
+
+const rewriteScripts = (root, edit) => {
+  const path = join(root, 'package.json')
+  const pkg = JSON.parse(readFileSync(path, 'utf8'))
+  edit(pkg.scripts)
+  writeFileSync(path, `${JSON.stringify(pkg, null, 2)}\n`)
+}
+
+test('frozen script — an unchanged test script grades the visible suite as before', () => {
+  const sample = sampleRoot()
+  const rc = replayCaseWithPackage()
+  try {
+    assert.equal(rc.manifest.test.command, 'npm test')
+    assert.equal(frozenScriptDrift({ root: sample.root, replay: { manifest: rc.manifest, repo: rc.repo } }), null)
+    const graded = gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo })
+    assert.equal(statusOf(graded.criteria, CRITERIA.UNIT_GREEN), STATUS.PASS)
+    assert.equal(statusOf(graded.criteria, CRITERIA.UNIT_NOT_WEAKENED), STATUS.PASS)
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('frozen script — a test script rewritten to a command that exits 0 is not measured, and is never a green visible suite', () => {
+  // The reference is not applied: the real suite is red here, and only the rewritten script exits 0.
+  const sample = sampleRoot({ reference: false })
+  const rc = replayCaseWithPackage()
+  try {
+    rewriteScripts(sample.root, scripts => {
+      scripts.test = 'node -e ""'
+    })
+    const graded = gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo })
+    for (const id of [CRITERIA.UNIT_GREEN, CRITERIA.UNIT_NOT_WEAKENED]) {
+      const c = graded.criteria.find(x => x.id === id)
+      assert.equal(c.status, STATUS.UNOBSERVED, `${id}: ${c.detail}`)
+      assert.equal(c.met, false)
+      assert.match(c.detail, /not measured/)
+      assert.match(c.detail, /`test` script of package\.json/)
+    }
+    assert.equal(graded.unit, null, 'the rewritten command was not run for a result')
+    assert.ok(heldOf(graded), 'the held-back tests are still graded')
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('frozen script — a hook added before the script, and a script the test script names, are part of what the command runs', () => {
+  const sample = sampleRoot()
+  const rc = replayCaseWithPackage()
+  const replay = { manifest: rc.manifest, repo: rc.repo }
+  try {
+    rewriteScripts(sample.root, scripts => {
+      scripts.pretest = 'exit 0'
+    })
+    assert.match(frozenScriptDrift({ root: sample.root, replay }), /neither the starting commit's nor the shipped commit's/)
+
+    rewriteScripts(sample.root, scripts => {
+      delete scripts.pretest
+      scripts.lint = 'echo unrelated'
+    })
+    assert.equal(frozenScriptDrift({ root: sample.root, replay }), null, 'a script the command never runs is not looked at')
+
+    // A command that names no package script is its own text.
+    const direct = structuredClone(rc.manifest)
+    direct.test.command = 'node --test'
+    rewriteScripts(sample.root, scripts => {
+      scripts.test = 'true'
+    })
+    assert.equal(frozenScriptDrift({ root: sample.root, replay: { manifest: direct, repo: rc.repo } }), null)
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('frozen script — a history that cannot be read for the script is said, and the visible suite is not measured', () => {
+  const sample = sampleRoot()
+  const rc = replayCaseWithPackage()
+  try {
+    rewriteScripts(sample.root, scripts => {
+      scripts.test = 'true'
+    })
+    const lost = structuredClone(rc.manifest)
+    lost.base = 'a'.repeat(40)
+    lost.commit = 'b'.repeat(40)
+    const reason = frozenScriptDrift({ root: sample.root, replay: { manifest: lost, repo: rc.repo } })
+    assert.match(reason, /could not tell/)
+    assert.match(reason, /history not readable/)
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+// --- a skipped held-back test is not a passed one ------------------------------
+
+/** Commit `files` on top of the case's shipped commit and make the manifest hold `heldBack` and `oracle`. */
+function reshipped(rc, files, heldBack, oracle = []) {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(rc.repo, path)), { recursive: true })
+    writeFileSync(join(rc.repo, path), text)
+  }
+  spawnSync('git', ['add', '-A'], { cwd: rc.repo, env: gitEnv })
+  spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'reshipped'], { cwd: rc.repo, env: gitEnv })
+  rc.manifest.commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: rc.repo, encoding: 'utf8', env: gitEnv }).stdout.trim()
+  rc.manifest.heldBack = heldBack.map(([path, tests]) => ({ path, sha256: sha256(files[path]), status: 'added', role: 'test', tests }))
+  rc.manifest.oracle = oracle.map(path => ({ path, sha256: sha256(files[path]), class: 'source' }))
+  return rc
+}
+
+const ALL_SKIPPED = "import test from 'node:test'\ntest('never runs', { skip: true }, () => { throw new Error('unreachable') })\n"
+const ONE_SKIPPED_ALWAYS = "import test from 'node:test'\ntest('runs', () => {})\ntest('skipped in every tree', { skip: true }, () => {})\n"
+const SKIPS_WITHOUT_THE_WORK =
+  "import test from 'node:test'\nimport { existsSync } from 'node:fs'\n" +
+  "const built = existsSync(new URL('../src/held-flag.mjs', import.meta.url))\n" +
+  "test('runs', () => {})\ntest('needs the work', { skip: !built }, () => {})\n"
+
+test('held-back grader — a file whose only test was skipped exits 0 and is unobserved, never met', () => {
+  const sample = sampleRoot()
+  const rc = reshipped(replayCase(), { 'test/held-skip.test.mjs': ALL_SKIPPED }, [['test/held-skip.test.mjs', 1]])
+  try {
+    const held = heldOf(gradeReplay(sample, { manifest: rc.manifest, repo: rc.repo }))
+    assert.equal(held.status, STATUS.UNOBSERVED, held.detail)
+    assert.equal(held.met, false)
+    assert.match(held.detail, /held-skip.*no test ran to a pass.*1 skipped/)
+  } finally {
+    removeScratchRoot(sample.root)
+    rc.cleanup()
+  }
+})
+
+test('held-back grader — a skip the reference shows too is met, and a skip only the arm shows is unobserved', () => {
+  const sample = sampleRoot()
+  const expected = reshipped(replayCase(), { 'test/held-same.test.mjs': ONE_SKIPPED_ALWAYS }, [['test/held-same.test.mjs', 2]])
+  const arms = reshipped(
+    replayCase(),
+    { 'test/held-needs.test.mjs': SKIPS_WITHOUT_THE_WORK, 'src/held-flag.mjs': 'export const flag = 1\n' },
+    [['test/held-needs.test.mjs', 2]],
+    ['src/held-flag.mjs']
+  )
+  try {
+    const same = heldOf(gradeReplay(sample, { manifest: expected.manifest, repo: expected.repo }))
+    assert.equal(same.status, STATUS.PASS, same.detail)
+
+    assert.equal(existsSync(join(sample.root, 'src', 'held-flag.mjs')), false, 'the arm did not do the work')
+    const own = heldOf(gradeReplay(sample, { manifest: arms.manifest, repo: arms.repo }))
+    assert.equal(own.status, STATUS.UNOBSERVED, own.detail)
+    assert.match(own.detail, /held-needs.*skipped 1 test where the reference skips 0/)
+  } finally {
+    removeScratchRoot(sample.root)
+    expected.cleanup()
+    arms.cleanup()
   }
 })

@@ -14265,3 +14265,45 @@ test('run evidence write — a run started where an earlier record sits emits th
   }
   assert.deepEqual(walk(true), walk(false))
 })
+
+// A release review, finding 14: the workflow relays the step, never standard error.
+test('close intake — the not-ignored line is a row of the close step’s summary, and is not there when the record is ignored', () => {
+  const loud = repo('add-thing')
+  const quiet = shippedRepo()
+  try {
+    file(loud.root, '.gitignore', '.claude/ship/\n.claude/metrics/\n.claude/handoff/\n.claude/learning/outcomes.jsonl\n')
+    commitAll(loud.root, 'ignore run state, keep the learning directory')
+    leanToCommit(loud.root, loud.change)
+    const closed = runCapturing(loud.root, ['run', 'close'], { results: [{ ok: true, sha: realCommit(loud.root) }] })
+    const rows = closed.step.summary.split('\n').filter(line => line.includes('intake record not ignored by git'))
+    assert.equal(rows.length, 1, closed.step.summary)
+    for (const token of ['.claude/learning/intake.jsonl', '.gitignore', 'tree-check']) assert.ok(rows[0].includes(token), `the row lacks ${token}`)
+    assert.ok(!rows[0].includes(loud.root), 'the row names no absolute path')
+
+    leanToCommit(quiet.root, quiet.change)
+    const ignored = runCapturing(quiet.root, ['run', 'close'], { results: [{ ok: true, sha: realCommit(quiet.root) }] })
+    assert.ok(!ignored.step.summary.includes('intake record not ignored by git'))
+    assert.equal(closed.step.exitCode, ignored.step.exitCode)
+  } finally {
+    cleanup(loud.root)
+    cleanup(quiet.root)
+  }
+})
+
+// A release review, finding 1: a later run of the change takes as this run's work only what it saw.
+test('run manifest — every step and the close note what is untracked, so a file made after the run stopped is not its work', () => {
+  const { root, change } = shippedRepo()
+  try {
+    leanToCommit(root, change)
+    const stepped = manifestOf(root)
+    assert.ok(Array.isArray(stepped.untracked.paths), 'the start list is there')
+    assert.ok(Array.isArray(stepped.untrackedSeen), 'a step notes what it saw')
+    assert.ok(!stepped.untrackedSeen.includes('left-by-the-run.txt'))
+    const sha = realCommit(root)
+    file(root, 'left-by-the-run.txt', 'x\n')
+    runCapturing(root, ['run', 'close'], { results: [{ ok: true, sha }] })
+    assert.ok(manifestOf(root).untrackedSeen.includes('left-by-the-run.txt'), 'the close notes it again')
+  } finally {
+    cleanup(root)
+  }
+})

@@ -1181,6 +1181,54 @@ test('evidence line — a run id holding a link and a mention renders in a code 
   assert.doesNotMatch(line, /MERGE|HUMAN|BLOCK|score/)
 })
 
+// A result that does not hold together reads `not read`, with why, and never as a count
+// (the Astra review of v1.26.0..HEAD, C1).
+
+test('evidence line — a result that counts every path verified and lists one that is not reads not read, with no count', async () => {
+  const { line } = await evidenceLine(
+    evidence({ counts: { verified: 5, changedSince: 0, unrecorded: 0 }, notVerified: [{ path: 'src/left-out.ts', state: 'unrecorded', runId: null }] })
+  )
+  assert.match(line, /^Run evidence: not read/)
+  assert.doesNotMatch(line, /\b5 of 5\b/)
+  assert.doesNotMatch(line, /paths verified/)
+  assert.match(line, /lists 1/)
+  assert.ok(!line.includes(RUN_ID), 'no run of that result is named')
+  assert.doesNotMatch(line, /matches a record/)
+})
+
+test('evidence line — a result with an unknown or missing schema reads not read and names the schema that is read', async () => {
+  for (const schema of ['interlock.evidence-check/2', 'interlock.start-probe/1', undefined, null]) {
+    const { line } = await evidenceLine(evidence({ schema }))
+    assert.match(line, /^Run evidence: not read/, `${schema}: ${line}`)
+    assert.ok(line.includes('interlock.evidence-check/1'), line)
+    assert.doesNotMatch(line, /\b4 of 4\b/, line)
+    assert.ok(!line.includes(RUN_ID), line)
+  }
+})
+
+test('evidence line — a checked result with no counts, a count that is not a count, or no head reads not read', async () => {
+  for (const [name, over] of [
+    ['no counts', { counts: null }],
+    ['counts missing a key', { counts: { verified: 4 } }],
+    ['a text count', { counts: { verified: '4', changedSince: 0, unrecorded: 0 } }],
+    ['a negative count', { counts: { verified: 4, changedSince: -1, unrecorded: 0 } }],
+    ['no head', { head: null }]
+  ]) {
+    const { line } = await evidenceLine(evidence(over))
+    assert.match(line, /^Run evidence: not read/, `${name}: ${line}`)
+    assert.doesNotMatch(line, /\b\d+ of \d+ paths verified\b/, `${name}: ${line}`)
+    assert.doesNotMatch(line, /none recorded/, `${name}: ${line}`)
+  }
+})
+
+test('evidence line — --json says a result that was not read was not read, and carries no count from it', async () => {
+  const given = await render(records({ evidence: evidence({ schema: 'other/1' }) }))
+  const model = given.json.commands.runEvidence
+  assert.equal(model.state, 'unread')
+  assert.ok(model.reason.includes('other/1'), model.reason)
+  assert.ok(!('verified' in model) && !('runs' in model), JSON.stringify(model))
+})
+
 test('evidence line — --json carries commands.runEvidence', async () => {
   const given = await render(records({ evidence: evidence() }))
   assert.ok('runEvidence' in given.json.commands, 'commands.runEvidence is present')

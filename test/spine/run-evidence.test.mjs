@@ -904,3 +904,78 @@ test('run evidence — checkEvidence: reads git objects at the head, not the tre
     assert.deepEqual(after, before)
   })
 })
+
+// =============================================================================
+// a release review's findings: what a restart keeps, and what a record must say
+// =============================================================================
+
+test('run evidence — a file the person makes after a halt is not listed by the run that resumes, and the halted run’s work still is', async () => {
+  await withRepo(async root => {
+    const { untrackedSeen } = await evidenceModule()
+    write(root, 'mine.txt', 'mine\n')
+    const first = await startRun(root)
+    write(root, 'lib/from-the-halted-run.mjs', 'export {}\n')
+    // The close notes what is untracked when the run stops.
+    const halted = { ...first, halted: 'the suite is red', commit: null, untrackedSeen: untrackedSeen(root, first) }
+    assert.deepEqual(halted.untrackedSeen, ['lib/from-the-halted-run.mjs', 'mine.txt'])
+
+    write(root, 'personal-notes.txt', 'after the halt\n')
+    const again = await startRun(root, { prior: halted })
+    assert.deepEqual(again.untracked.paths, ['mine.txt', 'personal-notes.txt'])
+    const result = await run(root, { manifest: again })
+    assert.equal(result.written, true, result.reason)
+    assert.deepEqual(listedIn(root), ['lib/from-the-halted-run.mjs'])
+    const text = readFileSync(join(root, recordPath()), 'utf8')
+    assert.ok(!text.includes('personal-notes'), 'the name is nowhere in the committed file')
+    assert.ok(!text.includes(blobOf(root, 'personal-notes.txt')), 'nor is its digest')
+    assert.match(result.note, /\b2 file\(s\) untracked before the run/)
+
+    // What the earlier run saw is not known: nothing untracked now is taken as its work.
+    const unknown = await startRun(root, { prior: { ...halted, untrackedSeen: null } })
+    assert.deepEqual(unknown.untracked.paths.filter(p => !p.startsWith('openspec/')), ['lib/from-the-halted-run.mjs', 'mine.txt', 'personal-notes.txt'])
+  })
+})
+
+test('run evidence — untrackedSeen: the list now, without the run’s work files and the change’s directory; null when git fails', async () => {
+  await withRepo(async root => {
+    const { untrackedSeen } = await evidenceModule()
+    write(root, 'b.txt', 'b\n')
+    write(root, 'a.txt', 'a\n')
+    write(root, `openspec/changes/${CHANGE}/tasks.md`, '- [ ] 1.1\n')
+    write(root, '.claude/ship/run.json', '{}\n')
+    assert.deepEqual(untrackedSeen(root, manifestOf(root)), ['a.txt', 'b.txt'])
+    const failing = { gitText: () => { throw new Error('git is gone') } }
+    assert.equal(untrackedSeen(root, manifestOf(root), failing), null)
+  })
+})
+
+test('run evidence — placePaths: an entry with no blob, or one that is not an object id, is never verified', async () => {
+  const { placePaths } = await evidenceModule()
+  const record = rec('run-1', '2026-12-01T00:00:00.000Z', [{ path: 'lib/gone.mjs' }, { path: 'lib/odd.mjs', blob: 'yes' }, { path: 'lib/undef.mjs', blob: undefined }])
+  const placed = placePaths([record], ['lib/gone.mjs', 'lib/odd.mjs', 'lib/undef.mjs'], { 'lib/odd.mjs': 'yes' })
+  assert.deepEqual(placed.counts, { verified: 0, changedSince: 3, unrecorded: 0 })
+})
+
+test('run evidence — checkEvidence: a record with an entry that has no blob, a blob that is no object id, no path or a path twice is unreadable and covers nothing', async () => {
+  await withRepo(async root => {
+    git(root, 'checkout', '-q', '-b', 'feature')
+    const blob = () => blobOf(root, 'lib/a.mjs')
+    const bad = {
+      'run-noblob': r => ({ ...r, paths: [{ path: 'lib/old.mjs' }] }),
+      'run-badblob': r => ({ ...r, paths: [{ path: 'lib/a.mjs', blob: 'deleted' }] }),
+      'run-nopath': r => ({ ...r, paths: [{ blob: null }] }),
+      'run-notobject': r => ({ ...r, paths: ['lib/a.mjs'] }),
+      'run-twice': r => ({ ...r, paths: [{ path: 'lib/a.mjs', blob: blob() }, { path: 'lib/a.mjs', blob: null }] })
+    }
+    let at = 1
+    for (const [runId, mutate] of Object.entries(bad)) {
+      shipCommit(root, { runId, writtenAt: `2026-12-0${at++}T00:00:00.000Z`, files: { 'lib/a.mjs': 'export const a = 2\n', 'lib/old.mjs': null }, mutate })
+    }
+    const result = await check(root)
+    assert.equal(result.checked, true)
+    assert.deepEqual(result.counts, { verified: 0, changedSince: 0, unrecorded: 2 })
+    assert.deepEqual(result.runs, [])
+    assert.deepEqual(result.unreadable.map(u => u.file).sort(), Object.keys(bad).map(id => recordPath(CHANGE, id)).sort())
+    for (const u of result.unreadable) assert.match(u.reason, /^paths\[\d\] /)
+  })
+})

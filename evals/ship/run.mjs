@@ -42,7 +42,7 @@ import {
   tallyCriteria
 } from './graders.mjs'
 import { isCaseId, rowIdentity, validateManifest } from './replay-case.mjs'
-import { fillBoundary, packageHolds, proveBoundary as proveBoundaryReal, readBoundary } from './replay-boundary.mjs'
+import { fillBoundary, noGitPointers, packageHolds, proveBoundary as proveBoundaryReal, readBoundary } from './replay-boundary.mjs'
 import { agentRoot, fileAt } from './replay-git.mjs'
 import {
   HOST_ID,
@@ -146,9 +146,12 @@ export function selectAgent(env = process.env) {
   }
 }
 
-/** Run a command, returning its result. Never throws for a non-zero exit. */
+/**
+ * Run a command, returning its result. Never throws for a non-zero exit. An inherited git variable that
+ * points at another repository is dropped, so `git init` and the commit land in `cwd` and nowhere else.
+ */
 function run(command, args, opts = {}) {
-  return spawnSync(command, args, { encoding: 'utf8', ...opts })
+  return spawnSync(command, args, { encoding: 'utf8', ...opts, env: { ...(opts.env || process.env), ...noGitPointers() } })
 }
 
 /**

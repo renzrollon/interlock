@@ -426,3 +426,28 @@ test('evidence check — the command creates and changes no file', () => {
     assert.deepEqual({ files: tree(root), status: git(root, 'status', '--porcelain=v1', '--untracked-files=all') }, before)
   })
 })
+
+// A release review, finding 9: an exit before stdout drained cut the JSON a failing gate printed.
+test('evidence check — --require --json prints the whole JSON to a pipe that is read late, and still exits 1', async () => {
+  const { spawn } = await import('node:child_process')
+  const fx = scratchRepo()
+  try {
+    branch(fx.root)
+    for (let i = 0; i < 1500; i += 1) write(fx.root, `docs/${'by-hand-'.repeat(12)}${i}.md`, `${i}\n`)
+    commitAll(fx.root, 'by hand')
+    const child = spawn(process.execPath, [CLI, 'evidence', 'check', '--base', 'main', '--require', '--json'], { cwd: fx.root, env: GIT_ENV, stdio: ['ignore', 'pipe', 'ignore'] })
+    const exited = new Promise(resolve => child.on('close', resolve))
+    // Read nothing until the pipe is full and the process is waiting on it.
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    let out = ''
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', chunk => (out += chunk))
+    const code = await exited
+    assert.ok(out.length > 200_000, `the fixture printed ${out.length} bytes, too few to fill a pipe`)
+    const json = JSON.parse(out)
+    assert.equal(json.notVerified.length, 1500)
+    assert.equal(code, 1)
+  } finally {
+    fx.cleanup()
+  }
+})

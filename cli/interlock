@@ -4372,7 +4372,13 @@ async function main() {
         emit(json, action, formatVerification(action))
         if (action.action === 'halt') process.exit(1)
       } else if (sub === 'probe') {
-        const name = requireChange(root, typeof flags.change === 'string' ? flags.change : positional[2], json)
+        // Read path: a change archived in the pull request resolves by name, read-only, as
+        // `merge-confidence` resolves it. With no name the archive is never read, and a name
+        // that resolves nowhere fails as every other verb's does.
+        const asked = typeof flags.change === 'string' ? flags.change : positional[2]
+        const found = resolveChange(root, asked, { archived: true })
+        const name = found.error ? requireChange(root, asked, json) : found.name
+        if (found.archived) warn(`CHANGE READ FROM ARCHIVE: ${found.dir.split('\\').join('/')}`)
         const base = baseRefOf(root, flags)
         if (!base) die('verify probe needs --base <ref>')
         if (flags.out === true || flags.out === '') die('--out needs a file')

@@ -25,7 +25,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createAcpHost } from '../../lib/host/acp.mjs'
 import { EFFORT_ENV } from './agent/model.mjs'
-import { BOUNDARY_ENV } from './replay-boundary.mjs'
+import { BOUNDARY_ENV, noGitPointers, withoutGitPointers } from './replay-boundary.mjs'
 import { interlock, runUnitCommand, shell } from './graders.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -64,11 +64,15 @@ function messageOf(err) {
  * variable is set only from `boundary`, a list of words, and never inherited, so a
  * shell that exported one cannot wrap an arm the runner did not prove. With none
  * given the variable is absent and the agent's commands run as they always did.
+ *
+ * The git variables that point at another repository are never inherited either:
+ * the driver, the agent and every command the agent runs work in the scratch
+ * root, and an inherited `GIT_DIR` would aim their `git` at the operator's checkout.
  */
 export function armEnv({ agent, usageFile, effort, boundary, env = process.env }) {
   const { [EFFORT_ENV]: _inherited, [BOUNDARY_ENV]: _boundary, ...inherited } = env
   return {
-    ...inherited,
+    ...withoutGitPointers(inherited),
     INTERLOCK_ACP_COMMAND: agent.command,
     ...(usageFile ? { INTERLOCK_EVAL_USAGE_FILE: usageFile } : {}),
     ...(effort ? { [EFFORT_ENV]: effort } : {}),
@@ -241,7 +245,8 @@ export async function runControlArm({
   const committed = spawnSync(
     'git',
     [...GIT_IDENTITY, 'commit', '-q', '--allow-empty', '-m', `control arm: ${fixture.change}`],
-    { cwd: root, encoding: 'utf8' }
+    // The scratch root's repository and no other: see `noGitPointers`.
+    { cwd: root, encoding: 'utf8', env: { ...process.env, ...noGitPointers() } }
   )
   const wallClockMs = Date.now() - started
 

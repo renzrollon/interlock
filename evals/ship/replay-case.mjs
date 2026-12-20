@@ -315,10 +315,15 @@ export function judgeAdmission({ start = [], reference = [] } = {}) {
 
 /**
  * Read the held-back files' results as one criterion. Red wins over unobserved; a file with no recorded
- * count is read by its exit code alone.
+ * count and no printed counts is read by its exit code alone.
+ *
+ * An exit of 0 is not a pass by itself: the runner exits 0 for a file whose every test was skipped. So
+ * where the counts were printed, a file that ran no test to a pass is unobserved, and so is one that
+ * skipped more tests than the reference skips (`expectedSkipped`, none where it is not given).
  *
  * @param {{ recorded: Array<{ path: string, tests: number|null }>,
- *   results: Array<{ path: string, exit: number|null, tests: number|null, hashOk: boolean, unobserved?: string }> }} input
+ *   results: Array<{ path: string, exit: number|null, tests: number|null, passed?: number|null, skipped?: number|null,
+ *     expectedSkipped?: number|null, hashOk: boolean, unobserved?: string }> }} input
  * @returns {{ status: 'pass'|'fail'|'unobserved', detail: string, exitCode: number|null }}
  */
 export function judgeHeldBack({ recorded = [], results = [] } = {}) {
@@ -341,6 +346,13 @@ export function judgeHeldBack({ recorded = [], results = [] } = {}) {
       if (isCount(want)) {
         if (!isCount(r.tests)) why.push(`${path}: printed no test count where ${want} is recorded`)
         else if (r.tests < want) why.push(`${path}: printed fewer tests than recorded (${r.tests} of ${want})`)
+      }
+      const skipped = isCount(r.skipped) ? r.skipped : 0
+      const expected = isCount(r.expectedSkipped) ? r.expectedSkipped : 0
+      if (isCount(r.passed) && r.passed === 0) {
+        why.push(`${path}: no test ran to a pass (${isCount(r.tests) ? r.tests : 'an unknown number of'} tests, ${skipped} skipped)`)
+      } else if (skipped > expected) {
+        why.push(`${path}: skipped ${skipped} test${skipped === 1 ? '' : 's'} where the reference skips ${expected}`)
       }
     }
   }
@@ -547,12 +559,20 @@ export function briefOf({ kind, proposal, subject, body, line } = {}) {
   return `${text ? `${text}\n\n` : ''}${line ?? ''}\n`
 }
 
-/** The source paths a text names that the declaration lists, each once, in order. */
-export function sourcePathsNamed(text, declaration) {
+/**
+ * The source paths a text names that the declaration lists, each once, in order.
+ *
+ * A token with an extension is read as a file. One without — `cli/interlock` — reads the same as a
+ * directory or a turn of phrase (`lib/host`, `and/or`), so it is taken only when `files` holds it: the
+ * paths known to be files, which for a contract are the reference's own.
+ */
+export function sourcePathsNamed(text, declaration, files = null) {
+  const known = files instanceof Set ? files : new Set(Array.isArray(files) ? files : [])
   const found = []
   for (const token of String(text ?? '').match(PATH_TOKEN) ?? []) {
     const path = token.replace(/\.+$/, '')
-    if (/\.[A-Za-z0-9]+$/.test(path) && matchesAny(declaration?.sourcePaths, path) && !found.includes(path)) found.push(path)
+    const isFile = /\.[A-Za-z0-9]+$/.test(path) || known.has(path)
+    if (isFile && matchesAny(declaration?.sourcePaths, path) && !found.includes(path)) found.push(path)
   }
   return found
 }
@@ -619,7 +639,7 @@ export function contractOf({ hidden = [], oracle = [], brief = '', declaration =
       modules.set(path, have)
     }
   }
-  for (const path of sourcePathsNamed(brief, declaration)) if (!modules.has(path)) modules.set(path, new Set())
+  for (const path of sourcePathsNamed(brief, declaration, reference)) if (!modules.has(path)) modules.set(path, new Set())
 
   const lines = ['# Contract', '']
   if (modules.size === 0) lines.push('The held-back tests import no module of the reference.')

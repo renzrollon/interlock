@@ -69,7 +69,7 @@ import {
   validateManifest
 } from './replay-case.mjs'
 import { execSeam } from './graders.mjs'
-import { packageHolds } from './replay-boundary.mjs'
+import { noGitPointers, packageHolds } from './replay-boundary.mjs'
 import { commitFacts, exportTree, fileAt, runHeldBack, taskListHistory } from './replay-git.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -96,6 +96,8 @@ class Usage extends Error {}
 function throwingExec(file, args, { cwd, maxBuffer } = {}) {
   return execFileSync(file, args, {
     cwd,
+    // As `execSeam` does: this read is of `cwd`'s repository, whatever git variable the shell exported.
+    env: { ...process.env, ...noGitPointers() },
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
     timeout: 60_000,
@@ -548,6 +550,17 @@ function resolveCommit(ctx, raw) {
   return r.status === 0 && /^[0-9a-f]{40}$/.test(text) ? text : null
 }
 
+/**
+ * Is this clone a shallow one. Asked once. A git that cannot answer is read as a whole clone, as before.
+ */
+function isShallow(ctx) {
+  if (ctx.shallow === undefined) {
+    const r = ctx.exec('git', ['-C', ctx.root, 'rev-parse', '--is-shallow-repository'])
+    ctx.shallow = r.status === 0 && !r.error && String(r.stdout).trim() === 'true'
+  }
+  return ctx.shallow
+}
+
 function specForChange(ctx, name, runs) {
   const receipts = [
     ...new Set(
@@ -560,6 +573,16 @@ function specForChange(ctx, name, runs) {
   let choice = chooseCommit({ receipts, commits: history.ok ? history.commits : [] })
   // A history nobody could read is not a history with no commit in it.
   if (!history.ok && !receipts.length) choice = { reason: 'history not readable', commits: [], detail: history.reason }
+  // Nor is a history cut short. A shallow clone lists only the commits on this side of its cut, so a task
+  // list with no shipped commit in it — or with several — may be one whose commit lies on the other side.
+  // No receipt named the commit either, so nothing here shows the change did not ship.
+  else if (history.ok && !receipts.length && !isString(choice.commit) && isShallow(ctx)) {
+    choice = {
+      reason: 'history not readable',
+      commits: [],
+      detail: `this clone is shallow, so the commit that shipped ${name} may lie before its cut (read: ${choice.reason}); fetch the whole history (git fetch --unshallow) and build again`
+    }
+  }
   return { id: name, kind: 'shipped-change', change: name, fixes: null, choice }
 }
 
@@ -672,6 +695,10 @@ function cmdBuild(flags) {
   }
 
   const history = loadHistory(ctx)
+  // Said before anything is measured, and on stderr so --json stays one document.
+  if (isShallow(ctx)) {
+    err('this clone is shallow: a change whose shipped commit cannot be found in it is read as history not readable, never as not shipped, and a manifest already built for it is kept')
+  }
   const specs = []
   if (flags.all || flags.change) {
     const names = flags.all ? changesInRepository(ctx) : flags.change
@@ -739,6 +766,9 @@ function cmdBuild(flags) {
     out(`${outcome}: ${tally.outcomes[outcome]}`)
     for (const [reason, n] of Object.entries(tally.reasons[outcome] || {})) out(`  ${reason}: ${n}`)
   }
+  // A manifest the rebuild could not measure again is kept, and counted here so it is not read as measured.
+  const keptUnmeasured = results.filter(r => typeof r.kept === 'string' && r.kept.startsWith('kept:'))
+  if (keptUnmeasured.length) out(`kept, not measured again: ${keptUnmeasured.length} (${keptUnmeasured.map(r => r.id).join(', ')})`)
   out(mixLine('considered', mix.considered))
   out(mixLine('admitted', mix.admitted))
   out(`held out: ${mix.heldOut} of ${mix.admitted.count} admitted`)

@@ -4074,3 +4074,23 @@ test('report intake — the three figures read the same on the JSON and the text
     rmSync(fx.tmp, { recursive: true, force: true })
   }
 })
+
+// A release review, finding 8: the record the harness writes is not work a plan could predict.
+test('diffMatchesPlan leaves a run’s evidence record out of both sides, counts it, and says so', () => {
+  const dir = root()
+  try {
+    const record = 'openspec/changes/add-widget/evidence/run-a.json'
+    trajectory(dir, 'run-a', [
+      { type: 'run-start' },
+      { ...PATHS_RECEIPT, touchedPaths: ['lib/a.mjs', 'lib/b.mjs', record], predictedPaths: ['lib/a.mjs', 'lib/b.mjs'] }
+    ])
+    const report = buildReport(dir)
+    const dmp = report.indicators.planFidelity.diffMatchesPlan
+    assert.equal(dmp.value, 1, 'every file a task changed was predicted')
+    assert.deepEqual(dmp.paths, { matched: 2, touched: 2, generated: 1 })
+    assert.equal(dmp.observedOf, 2)
+    assert.match(formatReport(report), /1 run evidence record\(s\) left out/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

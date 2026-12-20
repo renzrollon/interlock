@@ -1236,3 +1236,60 @@ test('replay script — an export counts what the package ships, and says when p
     assert.match(out, /packageHolds was not computed/)
   }
 })
+
+// --- a shallow clone is not a history with nothing in it --------------------------------------
+//
+// A depth-one clone holds the tip and nothing before it. The task list of an archived change is not at the
+// tip, so its history reads as empty there. That is absence of evidence: the cases already built stay.
+
+test('replay script — --rebuild over a shallow clone keeps every manifest already built, retires none, and says why', () => {
+  const fx = copyOf('base')
+  const names = ['add-greeter', 'add-config']
+  assert.equal(build(fx.dir, changes(...names)).status, 0)
+  assert.deepEqual(casesOf(fx.dir), names.map(n => `${n}.json`).sort())
+
+  const clone = join(fresh('shallow-rebuild'), 'clone')
+  git(fx.dir, ['clone', '-q', '--depth', '1', '--branch', 'main', `file://${fx.dir}`, clone])
+  assert.equal(git(clone, ['rev-parse', '--is-shallow-repository']), 'true')
+  // The shipped cases, as a checkout of the repository carries them.
+  cpSync(replayDir(fx.dir), replayDir(clone), { recursive: true })
+  const before = Object.fromEntries(names.map(n => [n, readFileSync(casePath(clone, n))]))
+
+  const r = build(clone, [...changes(...names), '--rebuild'])
+  assert.equal(r.status, 0, r.out)
+  for (const n of names) {
+    assert.ok(hasManifest(clone, n), `${n} is still a case: ${r.out}`)
+    assert.ok(readFileSync(casePath(clone, n)).equals(before[n]), `${n} is unchanged`)
+    assert.equal(entryOf(buildSummary(clone), n).outcome, 'built', 'the entry stays built')
+  }
+  assert.deepEqual(retiredOf(clone), [], 'nothing is retired on absence of evidence')
+  assert.match(r.stderr, /this clone is shallow/)
+  assert.match(r.stdout, /add-greeter: already built.*kept: the rebuild could not measure it \(history not readable.*shallow/)
+  assert.equal(countOf(r.stdout, 'kept, not measured again'), 2, r.out)
+  assert.equal(countOf(r.stdout, 'no commit found'), null, r.out)
+
+  const json = build(clone, [...changes(...names), '--rebuild', '--json'])
+  assert.equal(json.status, 0, json.out)
+  const parsed = JSON.parse(json.stdout)
+  for (const e of parsed.entries) assert.match(e.detail, /history not readable.*shallow/, JSON.stringify(e))
+})
+
+test('replay script — over a shallow clone a change with no shipped commit in it is left out as history not readable, never as no commit found', () => {
+  const fx = copyOf('base')
+  const clone = join(fresh('shallow-fresh'), 'clone')
+  git(fx.dir, ['clone', '-q', '--depth', '1', '--branch', 'main', `file://${fx.dir}`, clone])
+  const r = build(clone, changes('add-greeter'))
+  assert.equal(r.status, 0, r.out)
+  assert.equal(countOf(r.stdout, 'history not readable'), 1, r.out)
+  assert.equal(countOf(r.stdout, 'no commit found'), null, r.out)
+  assert.match(r.stdout, /git fetch --unshallow/)
+  assert.equal(hasManifest(clone, 'add-greeter'), false)
+})
+
+test('replay script — a whole clone still reads a change nobody ticked as no commit found', () => {
+  const fx = copyOf('base')
+  const r = build(fx.dir, changes('add-ghost'))
+  assert.equal(r.status, 0, r.out)
+  assert.equal(countOf(r.stdout, 'no commit found'), 1, r.out)
+  assert.doesNotMatch(r.stderr, /shallow/)
+})

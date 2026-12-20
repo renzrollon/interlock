@@ -308,3 +308,60 @@ test('intake facts — a merge input that names no change at all reads without t
   assert.doesNotThrow(() => factsFromMergeInput(root, null, mergeInput([row('lib/a.mjs', 3)])))
   assert.doesNotThrow(() => factsFromMergeInput(root, NAME, undefined))
 })
+
+// --- root-level and extensionless infrastructure files (the Astra pre-release review, D4) -------
+
+test('intake facts — a tasks.md naming src/app.js, package.json and Dockerfile counts the two infrastructure files, and the tier rule reads devops', async () => {
+  const { factsFromChange } = await load()
+  const { readChangeTier } = await import('../../lib/change-tier.mjs')
+  const root = scratch({ tasksText: '# Tasks\n\n- [ ] 1.1 Edit `src/app.js`, bump `package.json` and update the Dockerfile.\n' })
+  const facts = factsFromChange(root, NAME, { readAtRef })
+  assert.deepEqual([...facts.paths].sort(), ['Dockerfile', 'package.json', 'src/app.js'])
+  assert.equal(facts.devopsPaths, 2)
+  const read = readChangeTier(facts)
+  assert.equal(read.signals.devops, true)
+  assert.equal(read.tier, 2)
+})
+
+test('intake facts — a tasks.md naming only a root-level manifest or a Dockerfile names a path, where it used to name none', async () => {
+  const { factsFromChange } = await load()
+  for (const [text, path] of [
+    ['Bump the version in package.json.', 'package.json'],
+    ['Rebuild from ./Dockerfile', 'Dockerfile'],
+    ['Pin the base image in services/api/Dockerfile', 'services/api/Dockerfile'],
+    ['Add the key to `.env.example`', '.env.example']
+  ]) {
+    const root = scratch({ tasksText: `# Tasks\n\n- [ ] 1.1 ${text}\n` })
+    const facts = factsFromChange(root, NAME, { readAtRef })
+    assert.deepEqual(facts.paths, [path], text)
+    assert.equal(facts.devopsPaths, 1, text)
+    assert.equal(facts.reasons.devopsPaths, null, text)
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('intake facts — infraNamesIn reads no ordinary prose word, command, identifier or URL as a path', async () => {
+  const { infraNamesIn } = await load()
+  for (const text of [
+    'Think about it, e.g. the lock on the table, then package the app and make it work.',
+    'Run docker-compose up and compare the dockerfiles; dockerize the service.',
+    'Read `process.env`, call `facts.paths` and `console.log`, and upgrade Node.js to v20.11.',
+    'See https://example.com/package.json and https://example.com/docs/Dockerfile for the idea.',
+    'Edit README.md, index.js and tasks.md.',
+    'Change ../package.json outside the repository.',
+    'The environment and the requirements are in the manifest; go mod tidy.'
+  ]) {
+    assert.deepEqual(infraNamesIn(text), [], text)
+  }
+  assert.deepEqual(infraNamesIn(null), [])
+})
+
+test('intake facts — infraNamesIn leaves dir/name.ext to the shared rule, and a name the two rules both read is counted one time', async () => {
+  const { infraNamesIn, factsFromChange } = await load()
+  assert.deepEqual(infraNamesIn('Edit `apps/web/package.json` and `.github/workflows/ci.yml`'), [])
+  assert.deepEqual(infraNamesIn('Edit package.json, then go.mod, then (Cargo.toml) and "yarn.lock".'), ['package.json', 'go.mod', 'Cargo.toml', 'yarn.lock'])
+  const root = scratch({ tasksText: '# Tasks\n\n- [ ] 1.1 Edit `lib/a.mjs` and package.json\n- [ ] 1.2 Edit ./package.json again\n' })
+  const facts = factsFromChange(root, NAME, { readAtRef })
+  assert.deepEqual([...facts.paths].sort(), ['lib/a.mjs', 'package.json'])
+  assert.equal(facts.devopsPaths, 1)
+})
