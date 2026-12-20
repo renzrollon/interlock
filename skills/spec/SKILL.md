@@ -265,6 +265,14 @@ interlock depends check "<name>" --json
 
 **Journeys.** Read `journeys` from the validate JSON and print each entry of `journeys.lines` verbatim. `journeys` absent (an older CLI): print `JOURNEYS: not reported by this CLI` and continue. An entry of `problems` that begins `journey cite` is fixed in the journey: write or correct that journey's block in this change's delta specs, then run both lines of the validate fence one more time, and read `ready`, `problems`, `journeys`, `width` and `wording` from that second output. If an entry beginning `journey cite` remains after that one run, write a `needs_human` ledger row naming the journey, print the problems, run no `/interlock:review-artifacts`, write no `interlock autonomy` line, and stop at the checkpoint.
 
+**Intake.** When `ready` reads true and neither the dependency check nor a journey problem has stopped the run, record the label before the width is acted on:
+
+```bash
+interlock intake record --point spec --change "<name>"
+```
+
+It is a shadow record: nothing routes on it. Read its output, not only its exit code: print a line that begins `INTAKE NOT RECORDED:` or names `state home not resolved` or `intake record not ignored by git` verbatim, on exit 0 too, and print nothing for `intake: recorded (...)`. An `Unknown command` answer prints `INTAKE: not recorded by this CLI`; any other non-zero exit prints `INTAKE NOT RECORDED: <first line of its output>`. Neither stops the run, and no autonomy level reads what it wrote. A batch reaches this line once per item.
+
 **Width.** Read `width.wide` from the validate JSON.
 
 - `width.wide` true: print the `CHANGE WIDE:` line(s) from the validate output verbatim, run no `/interlock:review-artifacts`, write no `interlock autonomy` line, and stop at the checkpoint (section 6) with an epic of briefs: group the delta spec capabilities from the printed list into briefs, each brief one change with its own gate, naming only capabilities from that list. A `journeys` capability on that list goes in the brief of the capability whose removed or renamed requirement its block answers: a brief that separates the two fails validate on a `journey cite` problem.
