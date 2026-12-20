@@ -4,7 +4,7 @@
 
 A ship run verifies a change, and the proof stays on the machine that ran it. The evidence file is one overwritten path in a gitignored directory, bound to one commit id (`lib/run.mjs:4547, 5231-5243`, `.gitignore:29`). The 8 December revisit found that twelve of 14 settled pull requests had no usable run record (`docs/notes/2026-12-08-five-epics-revisit.md:83`). No job in CI can say whether the content of a pull request was verified by a run, so a team's "the checks ran" is asked in prose only. Separately, a change that is not written test-first has tests nobody saw fail (brief 11 of `briefs/harness-layers-gap-briefs.md`).
 
-On 2026-12-19 the owner asked for the per-run evidence file, the CI check that needs no model, and brief 11's probe in one change (D15), and marked it "not yet": it waits on revisit owner decision 3 (D1) and on a strict run that shows briefs 1 and 6 in a real trajectory (D2). This change is written now and is not to ship until both rows are answered.
+On 2026-12-19 the owner asked for the per-run evidence file, the CI check that needs no model, and brief 11's probe in one change (D15), and marked it "not yet": it waited on revisit owner decision 3 (D1) and on a strict run that shows briefs 1 and 6 in a real trajectory (D2). The owner launched its ship the same day, which settles both rows: the committed file, and no wait for that run.
 
 ## What Changes
 

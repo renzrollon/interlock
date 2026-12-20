@@ -31,6 +31,12 @@
 - **WHEN** the probe runs
 - **THEN** the tree is built, and the lock is neither waited for nor removed
 
+#### Scenario: Edge case — a test file whose name begins with a dash
+
+- **GIVEN** a change that adds `-dash.test.mjs`, which the planner names by its absolute path
+- **WHEN** the probe runs
+- **THEN** the command names the file in the temporary tree, and never the one in the repository
+
 #### Scenario: Edge case — more test files than the bound
 
 - **GIVEN** a change with more changed test files than the red proof's published file bound
@@ -118,7 +124,7 @@ Before it places any file, the probe SHALL run one control: the first test file 
 
 ### Requirement: Each file SHALL be read by its measured exit code, and the probe's state SHALL be one of a published list
 
-The probe SHALL read each changed file's exit code as the red proof does: 0 passes, 1 to 125 red, 126 and above could not run. Its state SHALL be `red shown` when one file or more is red; `all pass` when every file passes; `could not run` when no file is red and one or more could not run; or one of `no test file`, `no command`, `no control` and `not built`.
+The probe SHALL read each changed file's exit code as the red proof does: 0 passes, 1 to 125 red, 126 and above could not run. Its state SHALL be `red shown` when one file or more is red; `all pass` when every file that was run passes; `could not run` when no file is red and one or more could not run; or one of `no test file`, `no command`, `no control` and `not built`.
 
 #### Scenario: Happy path — red shown
 
@@ -146,7 +152,7 @@ The probe SHALL read each changed file's exit code as the red proof does: 0 pass
 
 ### Requirement: The probe's result SHALL name what it ran and what it left out
 
-The result SHALL hold the schema `interlock.start-probe/1`, the change, the merge base, the head, the state and its reason, the control, each file run with its exit code and reading, and each file left out with its cause. With `--out <file>` the probe SHALL write it there through a temporary file and a rename; with `--json` it SHALL print it.
+The result SHALL hold the schema `interlock.start-probe/1`, the change, the merge base, the head, the state and its reason, the control, each file run with its exit code and reading, and each file left out with its cause. With `--out <file>` the probe SHALL write it there through a temporary file and a rename; with `--json` it SHALL print it. The text form SHALL name each file left out. An `--out` with no file SHALL be refused before anything is run.
 
 #### Scenario: Happy path — a result written to a file
 
@@ -154,6 +160,11 @@ The result SHALL hold the schema `interlock.start-probe/1`, the change, the merg
 - **WHEN** the probe runs with `--out`
 - **THEN** the file holds the schema, the merge base, the head, the control and the one file with its exit code
 - **AND** no temporary file is left beside it
+
+#### Scenario: Failure — `--out` with no file
+
+- **WHEN** the probe is called with `--out` as its last word
+- **THEN** it exits 1, standard error says `--out` needs a file, and no test is run
 
 #### Scenario: Edge case — a changed test outside the unit working directory
 
@@ -163,7 +174,7 @@ The result SHALL hold the schema `interlock.start-probe/1`, the change, the merg
 
 ### Requirement: The probe SHALL always remove its tree and SHALL exit 0 whatever it found
 
-The probe SHALL remove its temporary directory when it finishes and when it fails. When the tree cannot be built, or the change's files cannot be placed in it, its state SHALL be `not built`, with git's reason. It SHALL exit 0 for every state, and non-zero only when the change or the base does not resolve.
+The probe SHALL remove its temporary directory when it finishes and when it fails. When the tree cannot be built, or the change's files cannot be placed in it, its state SHALL be `not built`, with git's reason. It SHALL exit 0 for every state, and non-zero only when the change, the base or a flag cannot be used.
 
 #### Scenario: Happy path — cleanup after a normal run
 

@@ -243,3 +243,24 @@ test('the receipt is built from what the run recorded, not from what a step repo
     'and both terminal paths write a terminal event'
   )
 })
+
+// ── carry-run-evidence-to-the-merge, task 1.6: the commit step stages the record
+
+test('commit evidence — the prompt names the evidence path as a file to stage', async () => {
+  const { assembleCommitPrompt } = await import('../../lib/prompts/commit.mjs')
+  const path = 'openspec/changes/demo/evidence/run-1.json'
+  const text = assembleCommitPrompt({ change: 'demo', stageIndex: 3, evidencePath: path })
+  assert.ok(text.includes(path), 'the evidence path is in the prompt')
+  assert.match(text, /stage/)
+})
+
+test('commit evidence — with no evidence path the prompt is byte-identical to today\'s', async () => {
+  const { assembleCommitPrompt } = await import('../../lib/prompts/commit.mjs')
+  const base = { change: 'demo', stageIndex: 3 }
+  const without = assembleCommitPrompt(base)
+  assert.equal(assembleCommitPrompt({ ...base, evidencePath: null }), without)
+  assert.equal(assembleCommitPrompt({ ...base, evidencePath: undefined }), without)
+  assert.ok(!/evidence/.test(without), 'no evidence file is named')
+  const withNotes = assembleCommitPrompt({ ...base, notesPath: 'n.md' })
+  assert.equal(assembleCommitPrompt({ ...base, notesPath: 'n.md', evidencePath: null }), withNotes)
+})

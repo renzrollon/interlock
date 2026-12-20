@@ -18,6 +18,12 @@
 - **WHEN** the validation comment is rendered with `--evidence`
 - **THEN** the line's verified count is the result's, and its not-verified count is the sum of the other two
 
+#### Scenario: Edge case — an abbreviated head
+
+- **GIVEN** `--head` naming the first seven digits of the commit the check result names in full
+- **WHEN** the validation comment is rendered
+- **THEN** the line shows the result's counts, and does not call it another commit
+
 #### Scenario: Edge case — paths changed after the run
 
 - **GIVEN** a fix round that edited and committed two recorded files after the run, and the check result for the new head
@@ -35,6 +41,22 @@
 - **GIVEN** a check result that counted no record
 - **WHEN** the validation comment is rendered
 - **THEN** the line reads `Run evidence: none recorded for this head`
+
+### Requirement: The run-evidence line SHALL say what its counts mean
+
+A run-evidence line that holds counts SHALL say that verified means the content matches a record, and not that a suite passed. The other forms of the line SHALL NOT.
+
+#### Scenario: Happy path — a line with counts
+
+- **GIVEN** a check result for the head that counted one record
+- **WHEN** the validation comment is rendered
+- **THEN** the line says that verified is a match of content and not a passing suite
+
+#### Scenario: Edge case — a line with no counts
+
+- **GIVEN** a check result that counted no record
+- **WHEN** the validation comment is rendered
+- **THEN** the line does not define a word it does not use
 
 ### Requirement: A check result that does not describe the head SHALL be said on the line
 

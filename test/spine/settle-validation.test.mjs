@@ -1059,3 +1059,223 @@ test('validation bound: gap items that alone pass the bound are cut last and cou
   assert.ok(commands.some(l => l.startsWith('RESULT DISAGREES:')), 'the line after the table was cut')
   assert.deepEqual(headingsOf(text), HEADINGS)
 })
+
+// --- evidence line (carry-run-evidence-to-the-merge, task 1.14) ----------------------------------------
+//
+// One line under the commands table, from `records.evidence`: the object
+// `interlock evidence check --json` printed, parsed. The renderer starts no process
+// and imports no `node:` module, so the check's counts reach it already placed.
+// Red until 3.5.
+
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+
+const RUN_ID = 'run-7f3a9c'
+
+function evidence(over = {}) {
+  return {
+    schema: 'interlock.evidence-check/1',
+    base: 'origin/main',
+    mergeBase: OTHER,
+    head: H,
+    checked: true,
+    reason: null,
+    counts: { verified: 4, changedSince: 0, unrecorded: 0 },
+    notVerified: [],
+    runs: [{ runId: RUN_ID, change: 'add-widget', unit: 'green', e2e: null }],
+    unreadable: [],
+    ...over
+  }
+}
+
+/** The one line that opens `Run evidence:`, or null. */
+async function evidenceLine(over, recs = {}) {
+  const text = await comment(records({ evidence: over === undefined ? undefined : over, ...recs }))
+  const lines = linesOf(text).filter(l => l.startsWith('Run evidence:'))
+  assert.ok(lines.length <= 1, `at most one line: ${lines.join(' | ')}`)
+  return { text, line: lines[0] ?? null }
+}
+
+test('evidence line — every path verified names the run id in a code span and reads all paths verified', async () => {
+  const { text, line } = await evidenceLine(evidence())
+  assert.ok(line, 'a line beginning `Run evidence:`')
+  assert.ok(line.includes('`' + RUN_ID + '`'), line)
+  assert.match(line, /\b4 of 4\b/)
+  assert.match(line, /\b0 not verified\b/)
+  assert.doesNotMatch(line, /unit /, 'a green run names no unit status')
+  const commands = section(text, 'Commands run')
+  assert.ok(commands.includes(line), 'the line is in the Commands run section')
+  assert.ok(commands.indexOf(line) > commands.map(isTableRow).lastIndexOf(true), 'under the table')
+})
+
+test('evidence line — two paths not verified are counted as the sum of the other two counts', async () => {
+  const { line } = await evidenceLine(evidence({ counts: { verified: 3, changedSince: 1, unrecorded: 1 } }))
+  assert.match(line, /\b3 of 5\b/)
+  assert.match(line, /\b2 not verified\b/)
+})
+
+test('evidence line — a run whose unit status is red-pre-existing holds that status beside the run id', async () => {
+  const { line } = await evidenceLine(evidence({ runs: [{ runId: RUN_ID, change: 'add-widget', unit: 'red-pre-existing', e2e: null }] }))
+  assert.ok(line.includes('`' + RUN_ID + '`'))
+  assert.ok(line.includes('`red-pre-existing`'), line)
+  assert.ok(line.indexOf(RUN_ID) < line.indexOf('red-pre-existing'), 'the status follows the id')
+})
+
+test('evidence line — a result that counted no record reads none recorded for this head', async () => {
+  const { line } = await evidenceLine(evidence({ runs: [], counts: { verified: 0, changedSince: 0, unrecorded: 2 } }))
+  assert.equal(line, 'Run evidence: none recorded for this head')
+})
+
+test('evidence line — an unreadable record is counted on the line', async () => {
+  const { line } = await evidenceLine(
+    evidence({ runs: [], counts: { verified: 0, changedSince: 0, unrecorded: 3 }, unreadable: [{ file: 'openspec/changes/x/evidence/a.json', reason: 'not JSON' }] })
+  )
+  assert.match(line, /\b1 record/)
+  assert.match(line, /could not be read/)
+})
+
+test('evidence line — a check that did not run reads not checked with its reason in a code span', async () => {
+  const { line } = await evidenceLine(evidence({ checked: false, reason: 'no merge base: shallow clone', counts: null, runs: [] }))
+  assert.match(line, /^Run evidence: not checked/)
+  assert.ok(line.includes('`no merge base: shallow clone`'), line)
+})
+
+test('evidence line — a result for another head says another commit and shows no count', async () => {
+  const { line } = await evidenceLine(evidence({ head: OTHER, counts: { verified: 71, changedSince: 82, unrecorded: 93 } }))
+  assert.match(line, /another commit/)
+  assert.ok(line.includes('`' + OTHER + '`'), line)
+  assert.doesNotMatch(line, /71|82|93/)
+  assert.ok(!line.includes(RUN_ID), 'no run of that result is named')
+})
+
+test('evidence line — an abbreviated --head and the full id the check records are one commit, either way round', async () => {
+  for (const [head, checked] of [[H.slice(0, 7), H], [H, H.slice(0, 7)], [H.slice(0, 7).toUpperCase(), H]]) {
+    const { line } = await evidenceLine(evidence({ head: checked }), { head })
+    assert.match(line, /\b4 of 4 paths verified\b/, `${head} and ${checked}`)
+  }
+  const { line: other } = await evidenceLine(evidence({ head: OTHER }), { head: H.slice(0, 7) })
+  assert.match(other, /another commit/)
+})
+
+test('evidence line — the line that counts verified paths says what verified means, and the others do not', async () => {
+  const { line } = await evidenceLine(evidence())
+  assert.match(line, /verified: the content matches a record, not that a suite passed/)
+  const { line: none } = await evidenceLine(evidence({ runs: [], counts: { verified: 0, changedSince: 0, unrecorded: 2 } }))
+  assert.doesNotMatch(none, /matches a record/)
+})
+
+test('evidence line — no result given reads not checked', async () => {
+  const { line } = await evidenceLine(undefined)
+  assert.equal(line, 'Run evidence: not checked')
+  const { line: none } = await evidenceLine(null)
+  assert.equal(none, 'Run evidence: not checked')
+})
+
+test('evidence line — a run id holding a link and a mention renders in a code span, and the line holds no verdict word', async () => {
+  const hostile = '[click](http://example.invalid/x) @octocat'
+  const { text, line } = await evidenceLine(evidence({ runs: [{ runId: hostile, change: 'c', unit: 'green', e2e: null }] }))
+  assert.ok(inSpan(line, '@octocat'), line)
+  assert.ok(inSpan(line, '[click](http://example.invalid/x)'), line)
+  assert.ok(!bare(text).some(l => l.includes('@octocat') || l.includes('](http')), 'nothing live outside a span')
+  assert.doesNotMatch(line, /MERGE|HUMAN|BLOCK|score/)
+})
+
+test('evidence line — --json carries commands.runEvidence', async () => {
+  const given = await render(records({ evidence: evidence() }))
+  assert.ok('runEvidence' in given.json.commands, 'commands.runEvidence is present')
+  assert.ok(JSON.stringify(given.json.commands.runEvidence).includes(RUN_ID))
+  const none = await render(records())
+  assert.ok('runEvidence' in none.json.commands, 'present, and saying not checked, with no --evidence')
+  assert.deepEqual(Object.keys(none.json).sort(), ['adherence', 'checks', 'commands', 'cut', 'gaps', 'head', 'visual'])
+})
+
+test('evidence line — a comment cut at its bound still holds the line', async () => {
+  const { text } = await render(records({ handoff: bigHandoff(600), evidence: evidence() }))
+  assert.ok(text.length <= BOUND())
+  assert.ok(linesOf(text).some(l => l.startsWith('Run evidence:') && l.includes(RUN_ID)), 'the line survived the cut')
+  assert.ok(linesOf(text).at(-1).startsWith('CUT:'))
+})
+
+test('evidence line — (guard) lib/settle-validation.mjs imports no node: module', () => {
+  const source = readFileSync(MODULE, 'utf8')
+  assert.doesNotMatch(source, /from\s+['"]node:/)
+  assert.doesNotMatch(source, /import\s*\(\s*['"]node:/)
+  assert.doesNotMatch(source, /require\(\s*['"]node:/)
+})
+
+// Through the binary: `--evidence <file>` is read as the other optional records are.
+
+const BIN = join(ROOT, 'cli', 'interlock')
+
+function cliRecords() {
+  const d = mkdtempSync(join(tmpdir(), 'interlock-evidence-line-'))
+  const files = {
+    plan: join(d, 'plan.json'),
+    results: join(d, 'results.json'),
+    verify: join(d, 'verify.json')
+  }
+  writeFileSync(files.plan, JSON.stringify({ steps: [{ kind: 'unit', command: 'npm test', cwd: '.' }], skipped: [], hasProfile: true, banners: [] }))
+  writeFileSync(files.results, JSON.stringify([{ kind: 'unit', command: 'npm test', exitCode: 0, total: 12, passed: 12, failed: 0, skipped: 0 }]))
+  writeFileSync(
+    files.verify,
+    JSON.stringify({ head: H, halt: false, reason: null, context: 'final', unit: { counts: { total: 12, passed: 12, failed: 0, skipped: 0 } }, skipped: [], signals: [], banners: [] })
+  )
+  return { d, files }
+}
+
+function validationCli(rec, extra = []) {
+  const r = spawnSync(
+    process.execPath,
+    [BIN, 'settle', 'validation', '--head', H, '--plan', rec.files.plan, '--results', rec.files.results, '--verify', rec.files.verify, ...extra],
+    { cwd: rec.d, encoding: 'utf8' }
+  )
+  assert.equal(r.error, undefined)
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr }
+}
+
+test('evidence line — settle validation --evidence reads the file and exits 0 in every form of the line', () => {
+  const rec = cliRecords()
+  try {
+    const forms = {
+      verified: [evidence(), /^Run evidence: .*`run-7f3a9c`.*4 of 4/m],
+      'not verified': [evidence({ counts: { verified: 1, changedSince: 1, unrecorded: 1 } }), /^Run evidence: .*1 of 3.*2 not verified/m],
+      'red-pre-existing': [evidence({ runs: [{ runId: RUN_ID, change: 'c', unit: 'red-pre-existing', e2e: null }] }), /^Run evidence: .*red-pre-existing/m],
+      none: [evidence({ runs: [], counts: { verified: 0, changedSince: 0, unrecorded: 0 } }), /^Run evidence: none recorded for this head$/m],
+      unreadable: [evidence({ runs: [], unreadable: [{ file: 'a.json', reason: 'not JSON' }] }), /^Run evidence: .*could not be read/m],
+      'not checked': [evidence({ checked: false, reason: 'no merge base', counts: null, runs: [] }), /^Run evidence: not checked/m],
+      'another head': [evidence({ head: OTHER }), /^Run evidence: .*another commit/m]
+    }
+    for (const [name, [value, expected]] of Object.entries(forms)) {
+      const file = join(rec.d, `evidence-${name.replace(/\W/g, '-')}.json`)
+      writeFileSync(file, JSON.stringify(value))
+      const r = validationCli(rec, ['--evidence', file])
+      assert.equal(r.code, 0, `${name}: ${r.stderr}`)
+      assert.match(r.stdout, expected, name)
+    }
+    const without = validationCli(rec)
+    assert.equal(without.code, 0, without.stderr)
+    assert.match(without.stdout, /^Run evidence: not checked$/m)
+  } finally {
+    rmSync(rec.d, { recursive: true, force: true })
+  }
+})
+
+test('evidence line — an --evidence file that is absent or is not JSON exits 1 naming the flag, with nothing on stdout', () => {
+  const rec = cliRecords()
+  try {
+    const gone = join(rec.d, 'absent.json')
+    const absent = validationCli(rec, ['--evidence', gone])
+    assert.equal(absent.code, 1)
+    assert.equal(absent.stdout, '')
+    assert.ok(absent.stderr.includes('--evidence') && absent.stderr.includes(gone), absent.stderr)
+    const bad = join(rec.d, 'bad.json')
+    writeFileSync(bad, 'this is not json {')
+    const notJson = validationCli(rec, ['--evidence', bad])
+    assert.equal(notJson.code, 1)
+    assert.equal(notJson.stdout, '')
+    assert.ok(notJson.stderr.includes('--evidence') && notJson.stderr.includes(bad), notJson.stderr)
+  } finally {
+    rmSync(rec.d, { recursive: true, force: true })
+  }
+})

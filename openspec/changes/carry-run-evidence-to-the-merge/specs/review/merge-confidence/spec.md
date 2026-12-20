@@ -133,6 +133,12 @@ The merge-confidence command SHALL read only the repository, the files the calle
 - **THEN** `verify.probe`'s reason says the change's tests all pass without the change, and names the files
 - **AND** the verdict and the score are what they are without `--probe`
 
+#### Scenario: Edge case — all pass, with changed tests left out
+
+- **GIVEN** a probe result with the state `all pass` that left two changed test files out
+- **WHEN** the merge confidence is assessed
+- **THEN** `verify.probe`'s reason says the files that were run pass and that two were left out, and does not say every changed test passes
+
 #### Scenario: Edge case — a probe that had no command
 
 - **GIVEN** a probe result for this head with the state `no command`
@@ -189,6 +195,12 @@ When a base is given, the gather SHALL call the function `interlock evidence che
 - **GIVEN** a working tree with an uncommitted edit of a recorded file and an uncommitted record
 - **WHEN** the merge confidence is assessed with a base
 - **THEN** the three counts are those of the head, as the check gives them
+
+#### Scenario: Edge case — more unverified paths than the text form shows
+
+- **GIVEN** a diff with sixty paths that are not verified
+- **WHEN** the assessment is printed as text and as the description block
+- **THEN** both say what `verified` does not claim, whatever part of the list they cut
 
 #### Scenario: Edge case — a path named by the caller and not in the diff
 

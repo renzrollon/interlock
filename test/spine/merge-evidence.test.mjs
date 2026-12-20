@@ -201,6 +201,9 @@ function makeDeps(over = {}) {
       if (path === 'openspec/specs/untouched/spec.md') return { text: UNTOUCHED }
       return { absent: true }
     },
+    // The run evidence check reads git objects through this one function. The answer is an empty
+    // diff and no tree: a check that ran, found no record, and so says nothing to the gather's notes.
+    gitText: (_root, argv) => (argv[0] === 'rev-parse' || argv[0] === 'merge-base' ? `${'a'.repeat(40)}\n` : ''),
     ...over
   }
   return { deps, calls }
@@ -1302,7 +1305,11 @@ function gatherTestDiff(root, { paths, renamed = [], text = ONE_FILE_DIFF, gitTe
     renamedTo: renamed.map(r => r[1]),
     ...shape
   })
-  if (!noGitText) {
+  // The run evidence check reads git through the same function: makeDeps' quiet answer serves it, so
+  // only the test diff's own read (it begins `-c core.quotePath=false`) reaches what this helper records.
+  const evidenceRead = deps.gitText
+  if (noGitText) delete deps.gitText
+  else {
     deps.gitText = gitText || ((_root, argv) => {
       if (!argv.includes('diff')) return ''
       argvs.push(argv)
@@ -1315,6 +1322,8 @@ function gatherTestDiff(root, { paths, renamed = [], text = ONE_FILE_DIFF, gitTe
         return inner(r, argv, ...rest)
       }
     }
+    const testDiffRead = deps.gitText
+    deps.gitText = (r, argv, ...rest) => (argv[0] === '-c' ? testDiffRead(r, argv, ...rest) : evidenceRead(r, argv))
   }
   const out = gatherMergeEvidence(root, {
     change: CHANGE, changedPaths: [], base: BASE, headSha: HEAD, supplied: {}, deps
@@ -1469,4 +1478,177 @@ test('test diff: the gathered input carries the key', () => {
   assert.ok('testDiff' in input, 'input.testDiff is missing')
   assert.ok(Object.keys(input).includes('dependencies'), 'it sits beside dependencies')
   rmSync(root, { recursive: true, force: true })
+})
+
+// ── carry-run-evidence-to-the-merge, task 1.11: the two facts the gather adds ────
+//
+// `input.probe` is what the caller handed in with --probe, null when not given.
+// `input.runEvidence` is what `checkEvidence` returns for the assessed head and
+// the base, read from git objects alone. Red until 3.3.
+
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+
+const EVIDENCE_GIT_ENV = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_SYSTEM: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 'Test',
+  GIT_AUTHOR_EMAIL: 'test@example.invalid',
+  GIT_COMMITTER_NAME: 'Test',
+  GIT_COMMITTER_EMAIL: 'test@example.invalid'
+}
+
+function evGit(root, ...args) {
+  const r = spawnSync('git', args, { cwd: root, encoding: 'utf8', env: EVIDENCE_GIT_ENV })
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`)
+  return r.stdout
+}
+
+/** The one git function the gather is handed: root first, then the argv, as every dep takes them. */
+const realGitText = (root, argv, opts = {}) => {
+  const r = spawnSync('git', argv, { cwd: root, encoding: 'utf8', env: EVIDENCE_GIT_ENV, input: opts.input, maxBuffer: 64 * 1024 * 1024 })
+  if (r.status !== 0) throw new Error(`git ${argv[0]} failed: ${(r.stderr || '').trim()}`)
+  return r.stdout
+}
+
+const blobOf = text => createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0`).update(text).digest('hex')
+const RECORD_REL = `openspec/changes/${CHANGE}/evidence/run-0001.json`
+const A_BODY = 'export const a = 1\n'
+
+function recordText(paths) {
+  return JSON.stringify({
+    schema: 'interlock.run-evidence/1',
+    runId: 'run-0001',
+    change: CHANGE,
+    base: '0'.repeat(40),
+    writtenAt: '2026-12-19T10:00:00.000Z',
+    cliVersion: '0.0.0',
+    review: false,
+    strict: false,
+    verify: { unit: { status: 'green', exitCode: 0, counts: null }, typecheck: null, lint: null, build: null, e2e: null },
+    redProof: null,
+    paths
+  })
+}
+
+/** A repository whose one branch commit holds lib/a.mjs and a record that lists it. */
+function evidenceRepo() {
+  const root = repo()
+  evGit(root, 'init', '-q', '-b', 'main')
+  evGit(root, 'add', '-A')
+  evGit(root, 'commit', '-q', '-m', 'base')
+  const base = evGit(root, 'rev-parse', 'HEAD').trim()
+  put(root, 'lib/a.mjs', A_BODY)
+  put(root, RECORD_REL, recordText([{ path: 'lib/a.mjs', blob: blobOf(A_BODY) }]))
+  evGit(root, 'add', '-A')
+  evGit(root, 'commit', '-q', '-m', 'work')
+  const head = evGit(root, 'rev-parse', 'HEAD').trim()
+  return { root, base, head }
+}
+
+const gatherEvidence = (fixture, over = {}, depsOver = {}) => {
+  const { deps } = makeDeps({ gitText: realGitText, ...depsOver })
+  return gatherMergeEvidence(fixture.root, {
+    change: CHANGE,
+    changedPaths: ['lib/a.mjs'],
+    base: fixture.base,
+    headSha: fixture.head,
+    supplied: {},
+    deps,
+    ...over
+  })
+}
+
+const evidenceModule = () => import('../../lib/run-evidence.mjs').catch(() => ({}))
+
+test('evidence gather — with a base, runEvidence is what checkEvidence returns for the same head and base', async () => {
+  const fixture = evidenceRepo()
+  const { input } = gatherEvidence(fixture)
+  assert.ok('runEvidence' in input, 'input.runEvidence is missing')
+  const { checkEvidence } = await evidenceModule()
+  assert.equal(typeof checkEvidence, 'function')
+  const expected = checkEvidence({ root: fixture.root, base: fixture.base, head: fixture.head, gitText: realGitText })
+  assert.equal(expected.checked, true)
+  assert.deepEqual(input.runEvidence, expected)
+  rmSync(fixture.root, { recursive: true, force: true })
+})
+
+test('evidence gather — with --probe, the gathered input holds the probe as given; without it, null', () => {
+  const fixture = evidenceRepo()
+  const probe = { schema: 'interlock.start-probe/1', change: CHANGE, state: 'red shown', marker: 'probe' }
+  const given = gatherEvidence(fixture, { supplied: { probe } }).input
+  assert.ok('probe' in given, 'input.probe is missing')
+  assert.deepEqual(given.probe, probe)
+  const none = gatherEvidence(fixture).input
+  assert.ok('probe' in none, 'input.probe is present, and null, when none was given')
+  assert.equal(none.probe, null)
+  rmSync(fixture.root, { recursive: true, force: true })
+})
+
+test('evidence gather — an uncommitted edit, an uncommitted record and a --changed path outside the diff move nothing', () => {
+  const fixture = evidenceRepo()
+  const before = gatherEvidence(fixture).input.runEvidence
+  assert.equal(before.checked, true)
+  assert.equal(before.counts.verified, 1)
+  assert.equal(before.counts.changedSince, 0)
+  // The working tree moves; the head does not.
+  put(fixture.root, 'lib/a.mjs', 'export const a = 2\n')
+  put(fixture.root, `openspec/changes/${CHANGE}/evidence/run-0002.json`, recordText([{ path: 'lib/a.mjs', blob: blobOf('export const a = 2\n') }]))
+  const after = gatherEvidence(fixture, { changedPaths: ['lib/a.mjs', 'lib/elsewhere.mjs'] }).input.runEvidence
+  assert.deepEqual(after.counts, before.counts)
+  assert.deepEqual(after.runs, before.runs)
+  assert.deepEqual(after.notVerified, before.notVerified)
+  rmSync(fixture.root, { recursive: true, force: true })
+})
+
+test('evidence gather — a git read that fails leaves checked false and adds a note with the reason', () => {
+  const fixture = evidenceRepo()
+  const failing = () => {
+    throw new Error('simulated git failure 7f3a')
+  }
+  const { input, notes } = gatherEvidence(fixture, {}, { gitText: failing })
+  assert.ok('runEvidence' in input)
+  assert.ok(input.runEvidence && input.runEvidence.checked === false, 'the result says it could not check')
+  assert.equal(input.runEvidence.counts, null)
+  const note = notes.find(n => /run evidence/i.test(n.what))
+  assert.ok(note, `a note speaks of the run evidence: ${JSON.stringify(notes)}`)
+  assert.match(note.reason, /simulated git failure 7f3a/)
+  rmSync(fixture.root, { recursive: true, force: true })
+})
+
+test('evidence gather — a caller with no gitText leaves runEvidence absent and adds a note', () => {
+  const fixture = evidenceRepo()
+  const { deps } = makeDeps()
+  delete deps.gitText
+  const { input, notes } = gatherMergeEvidence(fixture.root, {
+    change: CHANGE,
+    changedPaths: ['lib/a.mjs'],
+    base: fixture.base,
+    headSha: fixture.head,
+    supplied: {},
+    deps
+  })
+  assert.ok(absent(input.runEvidence), 'no result is invented')
+  assert.ok(notes.some(n => /run evidence/i.test(n.what)), JSON.stringify(notes))
+  rmSync(fixture.root, { recursive: true, force: true })
+})
+
+test('evidence gather — with no base the check is not made and runEvidence is absent', () => {
+  const fixture = evidenceRepo()
+  const { input } = gatherEvidence(fixture, { base: null })
+  assert.ok(absent(input.runEvidence))
+  rmSync(fixture.root, { recursive: true, force: true })
+})
+
+test('evidence gather — the gathered input keys are exactly today\'s plus probe and runEvidence', () => {
+  const fixture = evidenceRepo()
+  const { input } = gatherEvidence(fixture)
+  assert.deepEqual(Object.keys(input).sort(), [
+    'artifacts', 'change', 'changedPaths', 'checklist', 'coverage', 'dependencies', 'diff', 'drift',
+    'handoff', 'headSha', 'ledger', 'living', 'pipeline', 'probe', 'review', 'reviewPolicy', 'run',
+    'runEvidence', 'specCoverage', 'testDiff', 'verify'
+  ])
+  rmSync(fixture.root, { recursive: true, force: true })
 })
