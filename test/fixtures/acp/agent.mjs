@@ -13,6 +13,9 @@
 //   --refuse    end the turn with stopReason "refusal" and no text at all
 //   --permission ask for tool permission first and report which option won
 //   --die       exit before answering anything
+//   --close-input  answer `initialize` after closing stdin, then stay alive, so
+//                  the client's next write is a broken pipe every time
+//   --die-on=<method>  exit on receiving that method, without answering it
 //   --ship      answer whatever step of a ship run this prompt is, so the whole
 //               driver can be run end to end without a model
 //
@@ -45,6 +48,7 @@
 // (`test/fixtures/hosts/`): four fixtures drive the same run program, and four
 // copies of "what does an implementer lane return" is four chances for one host
 // to stay green against a shape the others stopped producing.
+import { closeSync, readSync } from 'node:fs'
 import { shipAnswer } from '../hosts/ship-answers.mjs'
 
 const mode = {
@@ -74,6 +78,19 @@ const effortMode = {
 }
 
 if (mode.die) process.exit(3)
+
+// Read and closed by descriptor, before anything touches `process.stdin`: the
+// close has to happen before the reply, or the client's next write could win.
+if (process.argv.includes('--close-input')) {
+  const chunk = Buffer.alloc(65536)
+  const { id } = JSON.parse(chunk.toString('utf8', 0, readSync(0, chunk)))
+  closeSync(0)
+  process.stderr.write('fixture agent: input closed\n')
+  process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, result: { protocolVersion: 1 } })}\n`)
+  await new Promise(() => setInterval(() => {}, 1000))
+}
+
+const dieOn = flagValue('die-on')
 
 /**
  * The advertised model select. `x-large` is advertised by a display name only,
@@ -213,6 +230,7 @@ async function handle(message) {
     return
   }
   const { id, method, params = {} } = message
+  if (dieOn && method === dieOn) process.exit(3)
   if (method === 'initialize') {
     send({
       jsonrpc: '2.0',

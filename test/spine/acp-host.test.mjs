@@ -130,6 +130,39 @@ test('a refusal and a dead agent both resolve to null, never a throw', async () 
   assert.equal(await missing.spawn({ label: '1.3', prompt: 'do it' }), null)
 })
 
+/** One spawn against a fixture mode, with the reason the adapter gave for failing it. */
+const failedSpawn = async (flags, req = {}) => {
+  const events = []
+  const host = fixtureHost(flags, { onEvent: e => events.push(e) })
+  const result = await host.spawn({ label: '1.1', prompt: 'do it', ...req })
+  const failed = events.filter(e => e.type === 'spawn-failed')
+  assert.equal(result, null)
+  assert.equal(failed.length, 1, 'the failure must be reported once, as an event')
+  return failed[0].error
+}
+
+test('an agent that stops reading its input fails the spawn, never the process', async () => {
+  // A write to a broken pipe is an `error` event on the child's stdin. With no
+  // listener it is an uncaught exception that takes the whole run down. The
+  // fixture stays alive, so the adapter must also end it, not wait it out.
+  const error = await failedSpawn('--close-input')
+  assert.match(error, /EPIPE|ECONNRESET/, 'the reason names the broken pipe')
+  assert.match(error, /input closed/, 'and carries what the agent said on stderr')
+})
+
+test('an agent that dies while its model or effort is set fails the spawn at once', async () => {
+  // Negotiation swallows a refused call and moves on to the next request. Once
+  // the agent is gone that request has nobody to answer it, and it used to wait
+  // out the whole timeout.
+  for (const [flags, req] of [
+    ['--die-on=session/set_model', { model: 'sonnet' }],
+    ['--config-options --die-on=session/set_config_option', { model: 'sonnet' }],
+    ['--effort-options --die-on=session/set_config_option', { effort: 'low' }]
+  ]) {
+    assert.match(await failedSpawn(flags, req), /ACP agent exited \(code 3\)/, flags)
+  }
+})
+
 test('the ACP host still asks the CLI for policy', async () => {
   // The whole point of the adapter: swapping the spawn does not swap the rules.
   const dir = mkdtempSync(join(tmpdir(), 'interlock-acp-'))

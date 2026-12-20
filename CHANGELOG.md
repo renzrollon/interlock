@@ -19,7 +19,9 @@ this project adheres to Semantic Versioning 2.0.0.
 
 ### Fixed
 
-These answer a review of everything since 1.26.0, before any of it was released.
+- An ACP agent that exits or closes its input early is one failed spawn. The write to its broken pipe was an uncaught `write EPIPE` that ended the whole `interlock-run`. The `spawn-failed` event carries the exit code and the agent's standard error. An agent that dies while its model or effort is being set now fails its spawn at once; it waited out `INTERLOCK_ACP_TIMEOUT_MS`, 30 minutes by default. A host's call to the `interlock` CLI has the same guard, so a subcommand that exits without reading its input is an exit code and not a crash.
+
+The rest answer a review of everything since 1.26.0, before any of it was released.
 
 - A ship run that resumes a halted run of the same change no longer lists a file the person made after the halt in its committed evidence record. The run manifest gains `untrackedSeen`, the untracked files at the run's last step and at its close; a file untracked now and not in it is the person's. When what the earlier run saw was not noted, nothing untracked is taken as its work.
 - `interlock evidence check` reads a record as unreadable, covering nothing, when an entry names no path, lists a path twice, or carries neither a blob id nor an explicit `null`. An entry with no blob was read as a deletion, so a deleted path read `verified` and `--require` passed.
