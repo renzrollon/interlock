@@ -32,7 +32,7 @@ What stays as it is, checked on 2026-12-21:
 
 ## 1. Failing tests first
 
-- [ ] 1.1 Write `test/spine/mcp-reach.test.mjs` for `lib/host/mcp-reach.mjs`, which does not exist yet. Every test name holds `mcp reach`; 2.1 turns them green. Cover design §2:
+- [x] 1.1 Write `test/spine/mcp-reach.test.mjs` for `lib/host/mcp-reach.mjs`, which does not exist yet. Every test name holds `mcp reach`; 2.1 turns them green. Cover design §2:
   - `mcp: 'host-config'` gives one line that begins `MCP IN REACH (codex):` and holds `configuration`;
   - with a note, that line ends with `; ` and the note, and no second line is returned;
   - a note that is empty, or not a string, adds nothing;
@@ -45,7 +45,7 @@ What stays as it is, checked on 2026-12-21:
   - `MCP_REACH_BANNER_PREFIXES` is frozen and holds exactly `inReach: 'MCP IN REACH'` and `notDeclared: 'MCP REACH NOT DECLARED'`, and each returned line begins with one of the two;
   - the module's source holds no `import` statement.
   - Verify: `node --test test/spine/mcp-reach.test.mjs` fails because `lib/host/mcp-reach.mjs` is missing.
-- [ ] 1.2 In `test/spine/host-registry.test.mjs`, add tests whose names hold `mcp fact`; 2.2 turns them green. Create hosts against the fixtures in `test/fixtures/hosts/`, never a vendor binary. Read `namesPluginAgent`, `ACP_APPROVAL_NOTE` and `QWEN_APPROVAL_NOTE` through namespace imports. Cover design §1, §3 and the ACP half of §4:
+- [x] 1.2 In `test/spine/host-registry.test.mjs`, add tests whose names hold `mcp fact`; 2.2 turns them green. Create hosts against the fixtures in `test/fixtures/hosts/`, never a vendor binary. Read `namesPluginAgent`, `ACP_APPROVAL_NOTE` and `QWEN_APPROVAL_NOTE` through namespace imports. Cover design §1, §3 and the ACP half of §4:
   - `mcp` is the last entry of `CAPABILITY_KEYS`, and `CAPABILITY_VALUES.mcp` equals `['none', 'host-config']`;
   - `HOSTS.claude` declares `none`; `acp`, `codex` and `qwen` declare `host-config`;
   - a Claude host created through `createHost` in this repository reads `capabilities.mcp === 'none'`;
@@ -54,7 +54,7 @@ What stays as it is, checked on 2026-12-21:
   - a created Qwen host's `approvalNote` holds `--yolo`; a created ACP host's holds `answers allow`; a created Codex host has none. (The Claude host's words are 1.3's.)
   - the header comment of `lib/host/registry.mjs` no longer says `eight` and names `mcp`.
   - Verify: `node --test --test-name-pattern "mcp fact" test/spine/host-registry.test.mjs` fails.
-- [ ] 1.3 Teach `test/fixtures/hosts/fake-claude.mjs` the flag, and in `test/spine/host-adapters.test.mjs` add tests whose names hold `strict-mcp-config`; 2.3 turns them green. Read `claudeObserved`, `STRICT_MCP_BANNER` and `CLAUDE_BYPASS_APPROVAL_NOTE` through a namespace import.
+- [x] 1.3 Teach `test/fixtures/hosts/fake-claude.mjs` the flag, and in `test/spine/host-adapters.test.mjs` add tests whose names hold `strict-mcp-config`; 2.3 turns them green. Read `claudeObserved`, `STRICT_MCP_BANNER` and `CLAUDE_BYPASS_APPROVAL_NOTE` through a namespace import.
   - **The fixture.** Its default help gains an option line for `--strict-mcp-config`, indented two columns like the others. `KNOWN_OPTIONS` gains the flag, and it does not gain `--mcp-config`. Two new fixture flags, each documented in the file's header list:
     - `--fixture-no-strict-mcp-config-flag`: the help omits the option, and an argv that carries it is refused with `error: unknown option '--strict-mcp-config'` and exit 1;
     - `--fixture-strict-mcp-in-prose`: the help omits the option and holds a line indented forty columns that begins `--strict-mcp-config to skip MCP servers`; an argv that carries the flag is refused the same way.
@@ -76,7 +76,7 @@ What stays as it is, checked on 2026-12-21:
   - **The approval words** (design §3, D21). `CLAUDE_BYPASS_APPROVAL_NOTE` holds `bypassPermissions` and `without a prompt`. A host created on the default fixture with no permission-mode variable carries it as `approvalNote`; one created with `INTERLOCK_CLAUDE_PERMISSION_MODE=acceptEdits` has no `approvalNote`.
   - **The runner.** With `observedRun` (`:1550`) on the no-flag fixture: the run completes, standard output holds the banner one time, and `host-banners.json` holds it one time.
   - Verify: `node --test --test-name-pattern "strict-mcp-config" test/spine/host-adapters.test.mjs` fails, and `node --test test/spine/host-adapters.test.mjs` reports no failing test whose name lacks that token.
-- [ ] 1.4 In `test/workflows.test.mjs`, add tests whose names hold `mcp banner` (2.4 turns them green) and `mcp docs` (2.5 turns them green). Read `mcpReachBanners`, `MCP_REACH_BANNER_PREFIXES` and `STRICT_MCP_BANNER` through `await import`.
+- [x] 1.4 In `test/workflows.test.mjs`, add tests whose names hold `mcp banner` (2.4 turns them green) and `mcp docs` (2.5 turns them green). Read `mcpReachBanners`, `MCP_REACH_BANNER_PREFIXES` and `STRICT_MCP_BANNER` through `await import`.
   - **`mcp banner`**, with the helpers the per-host banner tests use (`runnerRepo`, `runRunnerCaptured`, `runAcpCaptured`, `:789-980`):
     - a Qwen run's output holds one line beginning `MCP IN REACH (qwen):`, and that line holds `--yolo`;
     - a Codex run's output holds one line beginning `MCP IN REACH (codex):`, and that line holds none of `--yolo`, `answers allow` and `bypassPermissions`;
@@ -98,26 +98,26 @@ What stays as it is, checked on 2026-12-21:
 
 ## 2. Implementation (make §1 green)
 
-- [ ] 2.1 Add `lib/host/mcp-reach.mjs` as design §2 gives it: the frozen prefixes and `mcpReachBanners`, with the two sentences word for word, no import, and no throw on any argument.
+- [x] 2.1 Add `lib/host/mcp-reach.mjs` as design §2 gives it: the frozen prefixes and `mcpReachBanners`, with the two sentences word for word, no import, and no throw on any argument.
   - Verify: `node --test test/spine/mcp-reach.test.mjs` passes.
-- [ ] 2.2 Declare the fact, in `lib/host/registry.mjs`, `lib/host/acp.mjs` and `lib/host/qwen.mjs`.
+- [x] 2.2 Declare the fact, in `lib/host/registry.mjs`, `lib/host/acp.mjs` and `lib/host/qwen.mjs`.
   - Registry (design §1): `mcp` appended to `CAPABILITY_KEYS`; its two values in `CAPABILITY_VALUES` with a comment giving each meaning; the four declarations, each with a comment that says why; the header comment's count and list.
   - ACP (design §3, §4): export `namesPluginAgent(parsed)` and call it from `spawnArgsForAgent`, whose result for every input stays what it is today; add `mcp: 'none'` to the host's observed capabilities when it is true; export `ACP_APPROVAL_NOTE` and carry it on the host object as `approvalNote`.
   - Qwen (design §3): export `QWEN_APPROVAL_NOTE` and carry it on the host object as `approvalNote`. `qwenArgs` is not edited.
   - Verify: `node --test --test-name-pattern "mcp fact" test/spine/host-registry.test.mjs` passes, and `node --test test/spine/host-registry.test.mjs test/spine/host.test.mjs test/spine/acp-host.test.mjs` passes.
-- [ ] 2.3 Pass the flag, in `lib/host/claude-cli.mjs` (design §3, §4 and §5).
+- [x] 2.3 Pass the flag, in `lib/host/claude-cli.mjs` (design §3, §4 and §5).
   - `probeHelpFlags` returns `strictMcpConfig`, `'unsupported'` when the probe fails. Its option-line pattern admits at most seven leading spaces or tabs, for all three flags.
   - `claudeArgs` takes `strictMcpConfig` and pushes `--strict-mcp-config` where design §5 places it. It never pushes `--mcp-config`.
   - Export `claudeObserved({ plugin, effort, strictMcpConfig, fixedArgs })` with the four rows of the design §4 table, `STRICT_MCP_BANNER` and `CLAUDE_BYPASS_APPROVAL_NOTE`.
   - `createClaudeHost` takes an optional `plugin` option (omitted: `pluginRoot()`; `null`: not the plugin) and uses it everywhere it used `pluginRoot()`'s answer. It builds `capabilities` with `claudeObserved`, passing the probe's verdict and its own `fixedArgs`; adds `STRICT_MCP_BANNER` to `banners` after the permission-prompts line; carries `CLAUDE_BYPASS_APPROVAL_NOTE` as `approvalNote` when its permission mode is `bypassPermissions`, and no `approvalNote` otherwise; and passes the probe's verdict to `claudeArgs` on every spawn.
   - Update the doc comments of `probeHelpFlags`, `claudeArgs` and `createClaudeHost`, and the comment above `capabilities`, which says effort is the only capability the adapter observes.
   - Verify: `node --test --test-name-pattern "strict-mcp-config" test/spine/host-adapters.test.mjs` passes, and `node --test test/spine/host-adapters.test.mjs test/spine/host-effort.test.mjs` passes.
-- [ ] 2.4 Raise the banner from the runner, in `cli/interlock-run` (design §2). Depends on 2.1 and 2.2: the statement calls the module of 2.1 and reads the fact 2.2 declares.
+- [x] 2.4 Raise the banner from the runner, in `cli/interlock-run` (design §2). Depends on 2.1 and 2.2: the statement calls the module of 2.1 and reads the fact 2.2 declares.
   - One import beside the `advisor-banners` import, one `banners.push(...)` statement after the `hooks === false` block, and the header comment's list of what the banners say.
   - No wording, no comparison of the fact's value, and no branch on a host id.
   - The import stays inside what the runner may import: `test/workflows.test.mjs:2321-2337` admits any `../lib/host/` module, and `test/spine/settings-sources.test.mjs:116-135` walks the whole closure, which the new module does not widen because it imports nothing.
   - Verify: `node --test --test-name-pattern "mcp banner" test/workflows.test.mjs` passes; `node --test --test-name-pattern "neither driver states any policy|holds no second copy of the halt rules" test/workflows.test.mjs` passes; and `node --test --test-name-pattern "import closure" test/spine/settings-sources.test.mjs` passes.
-- [ ] 2.5 Correct the prose, in the five docs files, the site's brief and Run page, and `CHANGELOG.md`, as the table in design §8 lists. Depends on 2.1 and 2.3: the Verify reads the banner strings those two tasks export, and the docs quote them.
+- [x] 2.5 Correct the prose, in the five docs files, the site's brief and Run page, and `CHANGELOG.md`, as the table in design §8 lists. Depends on 2.1 and 2.3: the Verify reads the banner strings those two tasks export, and the docs quote them.
   - Copy each banner from the module that holds it. Do not retype one.
   - `docs/04-when-it-stops.md:801` and `docs/07-cli-and-configuration.md:663`: the sentences that said the default-mode argv is unchanged now say it carries no `--permission-prompts`.
   - `docs/08-harness-landscape.md:82`: the sentence that lists what an adapter declares names the ninth fact.
@@ -128,7 +128,7 @@ What stays as it is, checked on 2026-12-21:
 
 ## 3. Integration check
 
-- [ ] 3.1 Run the whole suite and the change's own checks.
+- [x] 3.1 Run the whole suite and the change's own checks.
   - `npm test` passes, with its output written outside the repository.
   - `npm run validate` passes.
   - `git diff --stat HEAD -- lib/run.mjs cli/interlock lib/host/codex.mjs` prints nothing.

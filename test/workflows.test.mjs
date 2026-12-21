@@ -5406,3 +5406,191 @@ test('run evidence banner — a fake-host ship run ends with one record in its c
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+// --- MCP reach: the banner per host and the docs that explain it ------------
+//
+// spec: run-host-adapters — a run whose lanes can reach MCP servers says so.
+// The banner is decided from the declared `mcp` capability by
+// `lib/host/mcp-reach.mjs`; the runner holds no wording of its own. The module
+// and the adapters' strings are read through `await import` so a file that does
+// not exist yet fails these tests by name instead of failing to link.
+
+/** The lines of `text` that hold `needle`. */
+const linesHolding = (text, needle) => text.split('\n').filter(line => line.includes(needle))
+
+/** Run the runner's ACP host, keeping the temp repo's manifest and banner file. */
+function readRunState(root) {
+  const read = rel => {
+    const file = join(root, rel)
+    return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null
+  }
+  return { manifest: read('.claude/ship/run.json'), banners: read('.claude/ship/host-banners.json') }
+}
+
+test('mcp banner: a Qwen run names what its lanes can reach and that --yolo approves every call', () => {
+  const { root, change } = runnerRepo()
+  try {
+    const stdout = runRunner('qwen', {
+      fixture: join(HOST_FIXTURES, 'fake-qwen.mjs'),
+      fixtureFlags: ['--fixture-ship'],
+      root,
+      change
+    })
+    const lines = linesHolding(stdout, 'MCP IN REACH (qwen):')
+    assert.equal(lines.length, 1, stdout)
+    assert.ok(lines[0].includes('--yolo'), lines[0])
+    const { banners } = readRunState(root)
+    const carried = (Array.isArray(banners) ? banners : (banners && banners.value) || []).filter(line =>
+      String(line).startsWith('MCP IN REACH (qwen):')
+    )
+    assert.equal(carried.length, 1, `the banner file handed to the close must hold the line one time: ${JSON.stringify(banners)}`)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('mcp banner: a Codex run names the reach and no approval words, and records host-config', () => {
+  const { root, change } = runnerRepo()
+  try {
+    const stdout = runRunner('codex', {
+      fixture: join(HOST_FIXTURES, 'fake-codex.mjs'),
+      fixtureFlags: ['--fixture-ship'],
+      root,
+      change
+    })
+    const lines = linesHolding(stdout, 'MCP IN REACH (codex):')
+    assert.equal(lines.length, 1, stdout)
+    for (const words of ['--yolo', 'answers allow', 'bypassPermissions']) {
+      assert.ok(!lines[0].includes(words), `${words} must not appear on the codex line: ${lines[0]}`)
+    }
+    assert.equal(readRunState(root).manifest.host.mcp, 'host-config')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('mcp banner: an ACP run over the fixture agent says the adapter answers allow', () => {
+  const stdout = runAcpShip('')
+  const lines = linesHolding(stdout, 'MCP IN REACH (acp):')
+  assert.equal(lines.length, 1, stdout)
+  assert.ok(lines[0].includes('answers allow'), lines[0])
+})
+
+test('mcp banner: a Claude run from the plugin prints none of the three MCP lines', () => {
+  // Guard: passes today and must keep passing once the flag joins every argv.
+  const { root, change } = runnerRepo()
+  try {
+    const stdout = runRunner('claude', {
+      fixture: join(HOST_FIXTURES, 'fake-claude.mjs'),
+      fixtureFlags: ['--fixture-ship'],
+      root,
+      change
+    })
+    for (const prefix of ['MCP IN REACH', 'MCP REACH NOT DECLARED', 'MCP SERVERS NOT ISOLATED']) {
+      assert.ok(!stdout.includes(prefix), `${prefix} must not print on a claude run from the plugin:\n${stdout}`)
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('mcp banner: a Claude run records the none fact on its manifest', () => {
+  const { root, change } = runnerRepo()
+  try {
+    runRunner('claude', {
+      fixture: join(HOST_FIXTURES, 'fake-claude.mjs'),
+      fixtureFlags: ['--fixture-ship'],
+      root,
+      change
+    })
+    assert.equal(readRunState(root).manifest.host.mcp, 'none')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('mcp banner: the Workflow host assumes and records no mcp value', async () => {
+  // Guard: the run program is not edited, so a Workflow manifest has no field.
+  const { ASSUMED_CAPABILITIES, newManifest } = await import('../lib/run.mjs')
+  assert.ok(!Object.prototype.hasOwnProperty.call(ASSUMED_CAPABILITIES, 'mcp'))
+  const manifest = newManifest({ change: 'x', flags: {}, host: 'workflow' })
+  assert.ok(manifest.host && !Object.prototype.hasOwnProperty.call(manifest.host, 'mcp'))
+})
+
+test('mcp banner: every declared mcp value is a value the wording knows', async () => {
+  const { CAPABILITY_VALUES } = await import('../lib/host/registry.mjs')
+  const { mcpReachBanners } = await import('../lib/host/mcp-reach.mjs')
+  assert.ok(Array.isArray(CAPABILITY_VALUES.mcp), 'the registry declares no mcp values yet')
+  for (const value of CAPABILITY_VALUES.mcp) {
+    const lines = mcpReachBanners('x', { mcp: value })
+    assert.ok(
+      !lines.some(line => line.startsWith('MCP REACH NOT DECLARED')),
+      `the wording does not know the declared value ${value}`
+    )
+  }
+})
+
+test('mcp banner: the runner reads the wording from the module and states none of its own', () => {
+  const source = readFileSync(RUNNER_BIN, 'utf8')
+  const code = source
+    .split('\n')
+    .filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line))
+    .join('\n')
+  assert.ok(code.includes('mcpReachBanners('), 'the runner never calls mcpReachBanners')
+  for (const token of ['MCP IN REACH', 'MCP REACH NOT DECLARED', 'host-config']) {
+    assert.ok(!code.includes(token), `the runner states ${token} itself instead of reading it from the module`)
+  }
+})
+
+test('mcp docs: docs/04 explains both reach banners, the isolation banner and the operator route', async () => {
+  const { MCP_REACH_BANNER_PREFIXES } = await import('../lib/host/mcp-reach.mjs')
+  const { STRICT_MCP_BANNER } = await import('../lib/host/claude-cli.mjs')
+  const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  for (const prefix of Object.values(MCP_REACH_BANNER_PREFIXES)) {
+    assert.ok(docs.includes(prefix), `docs/04 does not explain ${prefix}`)
+  }
+  assert.equal(typeof STRICT_MCP_BANNER, 'string', 'claude-cli.mjs exports no STRICT_MCP_BANNER')
+  assert.ok(docs.includes(STRICT_MCP_BANNER), 'docs/04 does not quote STRICT_MCP_BANNER whole')
+  assert.match(docs, /^###[^\n]*MCP SERVERS NOT ISOLATED \(claude\)/m)
+  assert.ok(docs.includes('--mcp-config'), 'docs/04 does not name the operator route')
+  assert.ok(!docs.includes('carries nothing new'), 'docs/04 still says the default argv carries nothing new')
+})
+
+test('mcp docs: docs/07 gains the MCP column, both flags, and the corrected default-mode sentence', () => {
+  const docs = readFileSync(join(ROOT, 'docs', '07-cli-and-configuration.md'), 'utf8')
+  const header = docs.split('\n').find(line => line.startsWith('| `--host` |'))
+  assert.ok(header, 'the host table header row is missing')
+  assert.ok(header.includes('MCP in a lane'), header)
+  assert.ok(docs.includes('--strict-mcp-config'))
+  assert.ok(docs.includes('--mcp-config'))
+  assert.ok(!docs.includes('argv is unchanged'), 'docs/07 still says the default-mode argv is unchanged')
+})
+
+test('mcp docs: docs/08 and docs/09 name the ninth fact and the banner', () => {
+  const landscape = readFileSync(join(ROOT, 'docs', '08-harness-landscape.md'), 'utf8')
+  const declares = landscape.split('\n').filter(line => line.includes('It also declares what its host cannot do'))
+  assert.ok(declares.length > 0, 'the sentence listing what an adapter declares is missing')
+  assert.ok(declares.some(line => line.includes('MCP')), 'it does not name the MCP fact')
+  assert.ok(landscape.includes('MCP IN REACH'), 'docs/08 does not name MCP IN REACH')
+  const journey = readFileSync(join(ROOT, 'docs', '09-from-prompt-to-workflow.md'), 'utf8')
+  assert.ok(journey.includes('MCP IN REACH'), 'docs/09 does not name MCP IN REACH')
+})
+
+test('mcp docs: docs/06 carries the measured figures with digit boundaries and its caveats', () => {
+  const docs = readFileSync(join(ROOT, 'docs', '06-why-it-works.md'), 'utf8')
+  for (const figure of ['13,900', '51,000']) {
+    const escaped = figure.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    assert.match(docs, new RegExp(`(?<![\\d,])${escaped}(?![\\d,])`), `docs/06 does not hold ${figure}`)
+  }
+  assert.ok(docs.includes('2.1.353'))
+  assert.ok(docs.includes('one sample'))
+  assert.ok(!docs.includes('system/MCP schemas'), 'docs/06 still names system/MCP schemas')
+})
+
+test('mcp docs: the site says a declaration of nine capabilities, in the brief and in the page', () => {
+  for (const rel of ['site/DESIGN-PROMPT.md', 'site/Run.dc.html']) {
+    const text = readFileSync(join(ROOT, rel), 'utf8')
+    assert.ok(text.includes('declaration of nine capabilities'), `${rel} does not say nine`)
+    assert.ok(!text.includes('declaration of eight capabilities'), `${rel} still says eight`)
+  }
+})

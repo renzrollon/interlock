@@ -1,0 +1,115 @@
+{
+  "schema": "interlock.run-evidence/1",
+  "runId": "b84c1544-901d-47bb-8818-5d5d09a94b6a",
+  "change": "declare-what-mcp-a-lane-can-reach",
+  "base": "0e7006b300bcc45a5d8f8d6cca34651fb832f7db",
+  "writtenAt": "2026-12-21T10:14:48.337Z",
+  "cliVersion": "1.27.0",
+  "review": false,
+  "strict": false,
+  "verify": {
+    "unit": {
+      "status": "green",
+      "exitCode": 0,
+      "counts": {
+        "total": 7998,
+        "passed": 7993,
+        "failed": 0,
+        "skipped": null
+      }
+    },
+    "typecheck": null,
+    "lint": null,
+    "build": null,
+    "e2e": null
+  },
+  "redProof": {
+    "red": 4,
+    "passes": 0,
+    "notShown": 0,
+    "couldNotRun": 0,
+    "unproven": 0
+  },
+  "paths": [
+    {
+      "path": "CHANGELOG.md",
+      "blob": "22c07d13dfec25ae0e298b861a658f4f3ed3cd63"
+    },
+    {
+      "path": "cli/interlock-run",
+      "blob": "7d32856d02a07681fbcc78177e13d66211f8af22"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "blob": "97c6d8e574539557aaec1730ef4142ee144f0337"
+    },
+    {
+      "path": "docs/06-why-it-works.md",
+      "blob": "00730b10b7e2000afb1e04b11a7fdc0bfcc80f4e"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "blob": "0d7d885a359b207e2d82f4356cbc198a11982a35"
+    },
+    {
+      "path": "docs/08-harness-landscape.md",
+      "blob": "5be1bdb17d74a0b9f7f57f18b7bc947fce83e900"
+    },
+    {
+      "path": "docs/09-from-prompt-to-workflow.md",
+      "blob": "6ebce5c9ebab7dcdb2d4050b309ac4dd7c1e4125"
+    },
+    {
+      "path": "lib/host/acp.mjs",
+      "blob": "d5d4e2e0da58c979e3236c66a4df1e2b1bb934b2"
+    },
+    {
+      "path": "lib/host/claude-cli.mjs",
+      "blob": "312e8b14a53bbc268ddd31d3c03049d0cbd268a6"
+    },
+    {
+      "path": "lib/host/mcp-reach.mjs",
+      "blob": "a85610db2cdcc7eb01663e6ccdd01ae5618b6548"
+    },
+    {
+      "path": "lib/host/qwen.mjs",
+      "blob": "742383f98166c6163804f944e65275869d6d4e5f"
+    },
+    {
+      "path": "lib/host/registry.mjs",
+      "blob": "2526e4a8aebb130f64d0e79a14a470f7dfb0c837"
+    },
+    {
+      "path": "openspec/changes/declare-what-mcp-a-lane-can-reach/tasks.md",
+      "blob": "bc01f6117d57318212d883746929d260b880f67b"
+    },
+    {
+      "path": "site/DESIGN-PROMPT.md",
+      "blob": "1afbfbfa8e4815d7e578373b9cead1376c5ac348"
+    },
+    {
+      "path": "site/Run.dc.html",
+      "blob": "60eedbd92f4bb63f8c2f73f1883735d8d0a22cfb"
+    },
+    {
+      "path": "test/fixtures/hosts/fake-claude.mjs",
+      "blob": "2ad37a71a51303f62c0581263d05e1ef91540203"
+    },
+    {
+      "path": "test/spine/host-adapters.test.mjs",
+      "blob": "6868816e4b2787869d6794b815fbb0caa7a30705"
+    },
+    {
+      "path": "test/spine/host-registry.test.mjs",
+      "blob": "56fb1b8c6c82278bfd6264006a836cd17bd29842"
+    },
+    {
+      "path": "test/spine/mcp-reach.test.mjs",
+      "blob": "37a961834b88f2f1666c1205dfa94f025c8b6b71"
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "blob": "09c1766ce99f926c8e7b35015634a948df37813b"
+    }
+  ]
+}

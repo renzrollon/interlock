@@ -65,6 +65,12 @@
 //   --fixture-no-permission-prompts-flag  a CLI that predates `--permission-prompts`:
 //                         its help omits the flag and an invocation passing it is
 //                         rejected. The default help lists `--permission-prompts <target>`
+//   --fixture-no-strict-mcp-config-flag  a CLI that predates `--strict-mcp-config`:
+//                         its help omits the option and an invocation passing it is
+//                         rejected. The default help lists `--strict-mcp-config`
+//   --fixture-strict-mcp-in-prose  a CLI whose help omits the option and names it only
+//                         at the start of a wrapped description line indented forty
+//                         columns, as 2.1.353's help does; it rejects the flag the same way
 //
 // `--version` and `--help` are answered before every other check, as the real
 // CLI does, so the run program's version probe and the adapter's one-time
@@ -118,6 +124,12 @@ if (has('--help')) {
     if (!has('--fixture-no-permission-prompts-flag')) {
       lines.push('  --permission-prompts <target>  Where permission prompts go (none to never ask)')
     }
+    if (has('--fixture-strict-mcp-in-prose')) {
+      lines.push('  --mcp-config <configs...>   Load MCP servers from JSON files or strings')
+      lines.push(`${' '.repeat(40)}--strict-mcp-config to skip MCP servers`)
+    } else if (!has('--fixture-no-strict-mcp-config-flag')) {
+      lines.push('  --strict-mcp-config         Only use MCP servers from --mcp-config')
+    }
     if (has('--fixture-effort-in-prose')) {
       lines.push('  --thinking <mode>           Thinking mode (replaces the removed --effort flag)')
     } else if (!has('--fixture-no-effort-flag')) {
@@ -131,6 +143,12 @@ if (has('--help')) {
   process.exit(1)
 } else if (has('--fixture-no-permission-prompts-flag') && has('--permission-prompts')) {
   process.stderr.write("error: unknown option '--permission-prompts'\n")
+  process.exit(1)
+} else if (
+  (has('--fixture-no-strict-mcp-config-flag') || has('--fixture-strict-mcp-in-prose')) &&
+  has('--strict-mcp-config')
+) {
+  process.stderr.write("error: unknown option '--strict-mcp-config'\n")
   process.exit(1)
 }
 
@@ -211,6 +229,7 @@ const KNOWN_OPTIONS = new Set([
   '--effort',
   '--permission-mode',
   '--permission-prompts',
+  '--strict-mcp-config',
   '--allowedTools'
 ])
 for (const arg of argv) {

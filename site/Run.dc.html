@@ -136,7 +136,7 @@
     </div>
     <div class="stack-16" style="margin-bottom: 24px;">
       <p class="body"><code>lib/host.mjs</code> states the whole host contract as three operations: spawn one labelled agent, spawn a batch in parallel, and run <code>interlock</code> and hand back its exit code and stdout. A host may not decide wave order, judge a verify result, apply a cap or a gate; those live behind the CLI on purpose, so a second host cannot quietly grow a second copy of the rules. A non-zero exit is an answer, not an error: a host that threw on it would turn a halt into a crash.</p>
-      <p class="body">An adapter under <code>lib/host/</code> is a transport plus a declaration of eight capabilities. Every one describes a way a run on that host is weaker than the default, and the run program branches on the declaration, never on the host's name. <code>/interlock:ship</code> on the Workflow runtime is the supported path. The runner is experimental, no slash command starts it, and it refuses <code>--host workflow</code> from the other side.</p>
+      <p class="body">An adapter under <code>lib/host/</code> is a transport plus a declaration of nine capabilities. Every one describes a way a run on that host is weaker than the default, and the run program branches on the declaration, never on the host's name. <code>/interlock:ship</code> on the Workflow runtime is the supported path. The runner is experimental, no slash command starts it, and it refuses <code>--host workflow</code> from the other side.</p>
     </div>
     <!-- impeccable-disable-next-line cramped-padding -- rendered scan shows no finding at 1440 or 390 px; cells carry 10-12 px padding -->
     <div class="tbox">

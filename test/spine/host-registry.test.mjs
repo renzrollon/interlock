@@ -23,7 +23,10 @@ import {
   drivesClaudeBinary
 } from '../../lib/host/registry.mjs'
 import { HOST_PORTS } from '../../lib/host.mjs'
-import { ACP_COMMAND_ENV } from '../../lib/host/acp.mjs'
+import { ACP_COMMAND_ENV, parseAcpCommand, spawnArgsForAgent } from '../../lib/host/acp.mjs'
+import * as acpModule from '../../lib/host/acp.mjs'
+import * as qwenModule from '../../lib/host/qwen.mjs'
+import { readFileSync } from 'node:fs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -166,4 +169,78 @@ test('hook is a legal cache accounting that only run close observes and no adapt
       `${id} declares cacheAccounting ${JSON.stringify(entry.capabilities.cacheAccounting)} — hook is observed, never declared`
     )
   }
+})
+
+// The ninth fact: whether a lane can reach the MCP servers the host's own
+// configuration loads (spec: run-host-adapters — MCP reach is a separately
+// declared host capability). Hosts are created against this repository with an
+// empty environment, never a vendor binary: creation spawns nothing.
+
+const acpHost = command =>
+  createHost('acp', { cwd: ROOT, env: { [ACP_COMMAND_ENV]: command } })
+
+test('mcp fact: mcp is the last capability key and admits exactly none and host-config', () => {
+  assert.equal(CAPABILITY_KEYS[CAPABILITY_KEYS.length - 1], 'mcp')
+  assert.deepEqual([...CAPABILITY_VALUES.mcp], ['none', 'host-config'])
+})
+
+test('mcp fact: claude declares none and acp, codex and qwen declare host-config', () => {
+  assert.equal(HOSTS.claude.capabilities.mcp, 'none')
+  assert.equal(HOSTS.acp.capabilities.mcp, 'host-config')
+  assert.equal(HOSTS.codex.capabilities.mcp, 'host-config')
+  assert.equal(HOSTS.qwen.capabilities.mcp, 'host-config')
+})
+
+test('mcp fact: a claude host created in this repository reads none', () => {
+  const host = createHost('claude', { cwd: ROOT, env: {} })
+  assert.equal(host.capabilities.mcp, 'none')
+})
+
+test('mcp fact: the acp adapter reads none only over the claude binary naming no agent of its own', () => {
+  assert.equal(acpHost('claude --acp').capabilities.mcp, 'none')
+  for (const command of ['claude --agent mine --acp', 'claude --agent=mine --acp', 'claude-agent-acp', 'some-acp-agent']) {
+    assert.equal(acpHost(command).capabilities.mcp, 'host-config', command)
+  }
+})
+
+test('mcp fact: namesPluginAgent and spawnArgsForAgent are decided together', () => {
+  assert.equal(typeof acpModule.namesPluginAgent, 'function', 'acp.mjs must export namesPluginAgent')
+  for (const command of [
+    'claude --acp',
+    'claude --agent mine --acp',
+    'claude --agent=mine --acp',
+    'claude-agent-acp',
+    'some-acp-agent'
+  ]) {
+    const parsed = parseAcpCommand(command)
+    const named = acpModule.namesPluginAgent(parsed)
+    const args = spawnArgsForAgent(parsed, 'interlock:worker')
+    const prepended = args[0] === '--agent' && args[1] === 'interlock:worker'
+    assert.equal(prepended, named, `${command}: the argv and the fact must be decided by one predicate`)
+    assert.equal(named, command === 'claude --acp', command)
+  }
+  // The existing hooks refinement is unchanged.
+  assert.equal(acpHost('claude --acp').capabilities.hooks, true)
+  assert.equal(acpHost('claude-agent-acp').capabilities.hooks, false)
+  assert.equal(acpHost('some-acp-agent').capabilities.hooks, false)
+})
+
+test('mcp fact: qwen and acp carry approval words and codex carries none', () => {
+  assert.equal(typeof qwenModule.QWEN_APPROVAL_NOTE, 'string', 'qwen.mjs must export QWEN_APPROVAL_NOTE')
+  assert.equal(typeof acpModule.ACP_APPROVAL_NOTE, 'string', 'acp.mjs must export ACP_APPROVAL_NOTE')
+  const qwen = createHost('qwen', { cwd: ROOT, env: {} })
+  assert.ok(String(qwen.approvalNote).includes('--yolo'), String(qwen.approvalNote))
+  assert.equal(qwen.approvalNote, qwenModule.QWEN_APPROVAL_NOTE)
+  const acp = acpHost('some-acp-agent')
+  assert.ok(String(acp.approvalNote).includes('answers allow'), String(acp.approvalNote))
+  assert.equal(acp.approvalNote, acpModule.ACP_APPROVAL_NOTE)
+  const codex = createHost('codex', { cwd: ROOT, env: {} })
+  assert.equal(codex.approvalNote, undefined)
+})
+
+test('mcp fact: the registry header names mcp and no longer counts eight facts', () => {
+  const source = readFileSync(join(ROOT, 'lib', 'host', 'registry.mjs'), 'utf8')
+  const header = source.slice(0, source.indexOf('\nimport '))
+  assert.ok(!/\beight\b/i.test(header), 'the header comment still says eight')
+  assert.ok(/\bmcp\b/.test(header), 'the header comment does not name mcp')
 })

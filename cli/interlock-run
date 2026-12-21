@@ -25,7 +25,8 @@
 //   the banners    which host, which billing path, which guards are absent,
 //                  which spawns could not have their model or their effort
 //                  applied, and whether an exported effort override outranks
-//                  the plan (design D8; dispatch-published-effort D2, D9, D16).
+//                  the plan, and which MCP servers a lane can reach (design D8;
+//                  dispatch-published-effort D2, D9, D16).
 //
 // Everything else — wave order, caps, verdicts, the review, the receipt — is
 // behind `runCli` on purpose, so a second host cannot quietly grow a second copy
@@ -44,6 +45,7 @@ import { MODEL_MAP_ENV } from '../lib/host/model-map.mjs'
 import { EFFORT_LEVEL_ENV, effortLevelOverride } from '../lib/host/effort.mjs'
 import { cliVersion } from '../lib/version.mjs'
 import { advisorBanners } from '../lib/host/advisor-banners.mjs'
+import { mcpReachBanners } from '../lib/host/mcp-reach.mjs'
 
 const WORK = '.claude/ship'
 
@@ -394,6 +396,10 @@ if (capabilities.hooks === false) {
       `shrink check`
   )
 }
+// What MCP servers a lane can reach is a declared fact, never a host id. The
+// wording lives in lib/host/mcp-reach.mjs; the adapter's own words about tool
+// approval ride on the same line.
+banners.push(...mcpReachBanners(hostId, capabilities, host.approvalNote))
 
 /**
  * What the run has to say about model routing, read off the adapter's events.

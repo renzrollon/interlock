@@ -682,8 +682,10 @@ The rest are conditional, and each names one way this run is weaker than a run o
 | `CODEX LOGIN NOT INSPECTED (codex)` | `--host codex` when `codex login status` could not be run or its answer was not recognised | Which billing path the run spends is not known; the run goes on and this line is the disclosure. Run `codex login status` yourself. A custom `INTERLOCK_CODEX_COMMAND` that does not forward `login status` to codex lands here too, and is harmless: run `<your command> login status` to see what it answers. |
 | `HOOKS NOT IN FORCE (<host>)` | any host that declares `hooks: false` — `codex`, `qwen`, `acp` over anything but the `claude` binary, including a Claude ACP wrapper | This repository's `PreToolUse` guards are Claude Code's. Nothing stops a repair step from weakening a test on this host except the CLI's own unit-suite shrink check. A wrapper spends the subscription and still does not load these hooks. |
 | `TOKEN USAGE NOT REPORTED` | a host whose CLI returns no token accounting — `qwen`, `acp` | Every wave and the run total are recorded as `unknown`. Never as zero: a wave that ran agents did not spend nothing, so a zero there would be a silent, systematic error. |
+| `MCP IN REACH (<host>)` | any host whose `mcp` fact is `host-config`: `codex`, `qwen`, `acp` unless the adapter itself names the plugin's agent type, and `claude` where the plugin does not resolve or its servers were not kept from starting | A lane can call whatever MCP servers the host's own configuration loads, and Interlock passes it nothing that limits them. The line ends with the adapter's approval words on Qwen, ACP and Claude under `bypassPermissions`; a line without them does not mean a person is asked, and on Codex what happens to an MCP call that needs approval was not probed. |
+| `MCP REACH NOT DECLARED (<host>)` | a host object with no `mcp` fact the wording knows | What a lane can reach is not known. |
 
-The receipt records the host id, its billing path and its hook availability, so a run's terms can be read back later rather than reconstructed from which banners someone remembered to look at.
+The receipt records the host id, its billing path and its hook availability, so a run's terms can be read back later rather than reconstructed from which banners someone remembered to look at. The MCP fact is on the run manifest and in the summary, not in the receipt's host block.
 
 ### `MODEL ROUTING UNAVAILABLE (<host>)`
 
@@ -798,7 +800,16 @@ A lane of two or more tasks whose agent returned no result at all: it crashed, t
 PERMISSION PROMPTS NOT SUPPRESSED (claude): the installed CLI does not list --permission-prompts, so a lane that needs a person waits
 ```
 
-`interlock-run --host claude` with `INTERLOCK_CLAUDE_PERMISSION_MODE` set to anything other than the default, `bypassPermissions`. In such a mode a lane can ask for permission, and an unattended run has nobody to answer. So the adapter passes `--permission-prompts none` — but only when the CLI's own `--help`, read once when the host is created, lists the flag, because a CLI that does not know a flag rejects the whole invocation. This banner says it did not, so a lane that asks will wait. It is raised once, when the host is created, and the runner folds it into the close. Upgrade Claude Code, or leave the mode at its default; under the default the argv carries nothing new.
+`interlock-run --host claude` with `INTERLOCK_CLAUDE_PERMISSION_MODE` set to anything other than the default, `bypassPermissions`. In such a mode a lane can ask for permission, and an unattended run has nobody to answer. So the adapter passes `--permission-prompts none` — but only when the CLI's own `--help`, read once when the host is created, lists the flag, because a CLI that does not know a flag rejects the whole invocation. This banner says it did not, so a lane that asks will wait. It is raised once, when the host is created, and the runner folds it into the close. Upgrade Claude Code, or leave the mode at its default; under the default the argv carries no `--permission-prompts`.
+
+### `MCP SERVERS NOT ISOLATED (claude)`
+
+```
+MCP SERVERS NOT ISOLATED (claude): --strict-mcp-config could not be confirmed from the installed CLI's help, so it is not passed and every lane starts the MCP servers your configuration names
+```
+
+`interlock-run --host claude` passes `--strict-mcp-config` so a lane starts no MCP server your configuration names, but only when the installed CLI's own `--help`, read once when the host is created, lists the flag. This banner says it did not, so every lane starts those servers. Upgrade Claude Code. To keep a server on purpose, name `--mcp-config <file>` in `INTERLOCK_CLAUDE_COMMAND`.
+
 
 ### `INTER-WAVE CHECKS UNRESOLVED`
 
