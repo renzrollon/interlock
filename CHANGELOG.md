@@ -5,6 +5,16 @@ All notable changes to this project are documented here.
 The format follows Keep a Changelog 1.1.0, and
 this project adheres to Semantic Versioning 2.0.0.
 
+## [Unreleased]
+
+### Added
+
+- Host adapters declare a ninth fact, `mcp`: whether a lane can reach the MCP servers the host's own configuration loads (`none` or `host-config`). The runner prints `MCP IN REACH (<host>)` when it can and `MCP REACH NOT DECLARED (<host>)` for an adapter that declared nothing known, and the adapter's own words about tool approval ride on the `MCP IN REACH` line only. `MCP SERVERS NOT ISOLATED (claude)` says `--strict-mcp-config` could not be confirmed from the installed CLI's help: the help did not list it, or could not be read.
+
+### Changed
+
+- Claude lanes now pass `--strict-mcp-config`, only when the CLI's help lists it. The help probe has a third field for it, and the Workflow host's effort verdict reads the same probe. Keep a server on purpose with `--mcp-config <file>` in `INTERLOCK_CLAUDE_COMMAND`.
+
 ## [1.27.0] - 2026-12-20
 
 ### Added

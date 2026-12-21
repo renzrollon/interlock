@@ -31,6 +31,7 @@ import {
   readClaudeEnvelope,
   readLaneTranscript
 } from '../../lib/host/claude-cli.mjs'
+import * as claudeCli from '../../lib/host/claude-cli.mjs'
 import {
   CHATGPT_PLAN_BANNER,
   LOGIN_NOT_INSPECTED_BANNER,
@@ -754,21 +755,28 @@ const fixtureCommand = flags => [ADAPTERS[0].fixture, ...flags]
 const PROMPTS_BANNER =
   'PERMISSION PROMPTS NOT SUPPRESSED (claude): the installed CLI does not list --permission-prompts, so a lane that needs a person waits'
 
-test('probeHelpFlags answers effort and permission prompts from one --help run', () => {
+test('probeHelpFlags answers effort, permission prompts and strict-mcp-config from one --help run', () => {
   const probe = flags => probeHelpFlags(process.execPath, fixtureCommand(flags), { cwd: ROOT, env: {}, timeoutMs: 10000 })
-  assert.deepEqual(probe([]), { effort: { capability: 'flag', reason: null }, permissionPrompts: 'flag' })
+  assert.deepEqual(probe([]), {
+    effort: { capability: 'flag', reason: null },
+    permissionPrompts: 'flag',
+    strictMcpConfig: 'flag'
+  })
   assert.deepEqual(probe(['--fixture-no-permission-prompts-flag']), {
     effort: { capability: 'flag', reason: null },
-    permissionPrompts: 'unsupported'
+    permissionPrompts: 'unsupported',
+    strictMcpConfig: 'flag'
   })
   assert.deepEqual(probe(['--fixture-no-effort-flag']), {
     effort: { capability: 'unsupported', reason: NO_FLAG_REASON },
-    permissionPrompts: 'flag'
+    permissionPrompts: 'flag',
+    strictMcpConfig: 'flag'
   })
-  // A probe that cannot answer establishes neither flag.
+  // A probe that cannot answer establishes none of the three flags.
   assert.deepEqual(probe(['--fixture-help-fails']), {
     effort: { capability: 'unsupported', reason: PROBE_FAILED_REASON },
-    permissionPrompts: 'unsupported'
+    permissionPrompts: 'unsupported',
+    strictMcpConfig: 'unsupported'
   })
   // probeClaudeEffort keeps its exported answer: the effort half alone.
   const command = flags => [process.execPath, ...fixtureCommand(flags)].join(' ')
@@ -878,6 +886,254 @@ test('claude: a CLI that lists the flag gets it outside bypass mode, and the def
   const plain = await unattended.spawn(request())
   assert.ok(!plain.argv.includes('--permission-prompts'))
   assert.ok(!plain.argv.includes('--no-session-persistence'))
+})
+
+// --- --strict-mcp-config behind the help probe (design D7, D15-D17, D20-D23) ------
+
+/** A command whose help the test writes, so the probe's bound can be read at exact columns. */
+function stubHelp(lines) {
+  const dir = mkdtempSync(join(tmpdir(), 'interlock-stub-help-'))
+  const stub = join(dir, 'stub-claude.mjs')
+  writeFileSync(
+    stub,
+    [
+      "if (process.argv.includes('--help')) {",
+      `  process.stdout.write(${JSON.stringify(lines.join('\n') + '\n')})`,
+      '  process.exit(0)',
+      '}',
+      'process.exit(2)',
+      ''
+    ].join('\n')
+  )
+  return { dir, stub }
+}
+
+const claudeProbe = flags => probeHelpFlags(process.execPath, fixtureCommand(flags), { cwd: ROOT, env: {}, timeoutMs: 10000 })
+
+test('strict-mcp-config: a help that omits the option, or names it only in wrapped prose, reads unsupported', () => {
+  for (const flag of ['--fixture-no-strict-mcp-config-flag', '--fixture-strict-mcp-in-prose']) {
+    assert.deepEqual(claudeProbe([flag]), {
+      effort: { capability: 'flag', reason: null },
+      permissionPrompts: 'flag',
+      strictMcpConfig: 'unsupported'
+    }, flag)
+  }
+  assert.equal(claudeProbe(['--fixture-help-fails']).strictMcpConfig, 'unsupported')
+  assert.equal(claudeProbe([]).strictMcpConfig, 'flag')
+  // The fixtures refuse the flag by name, so an adapter that sent it would not get a result.
+  for (const flag of ['--fixture-no-strict-mcp-config-flag', '--fixture-strict-mcp-in-prose']) {
+    const refused = spawnSync(
+      process.execPath,
+      [ADAPTERS[0].fixture, flag, '-p', '--output-format', 'json', '--json-schema', '{}', '--strict-mcp-config'],
+      { input: 'hi', encoding: 'utf8' }
+    )
+    assert.equal(refused.status, 1, flag)
+    assert.match(refused.stderr, /unknown option '--strict-mcp-config'/)
+  }
+})
+
+test('strict-mcp-config: the probe admits an option line indented seven columns and no more', () => {
+  const { dir, stub } = stubHelp([
+    'Options:',
+    `${' '.repeat(7)}--effort <level>   Effort level`,
+    `${' '.repeat(8)}--permission-prompts <target>   Where prompts go`,
+    `${' '.repeat(2)}--strict-mcp-config   Only use MCP servers from --mcp-config`
+  ])
+  try {
+    const read = probeHelpFlags(process.execPath, [stub], { cwd: ROOT, env: {}, timeoutMs: 10000 })
+    assert.equal(read.effort.capability, 'flag')
+    assert.equal(read.permissionPrompts, 'unsupported')
+    assert.equal(read.strictMcpConfig, 'flag')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('strict-mcp-config: the whole argv carries the flag between the permission mode and --allowedTools', () => {
+  assert.deepEqual(
+    claudeArgs(request({ model: 'haiku' }), {
+      model: 'haiku',
+      permissionMode: 'bypassPermissions',
+      plugin: '/plugin',
+      strictMcpConfig: 'flag'
+    }),
+    [
+      '-p',
+      '--output-format',
+      'json',
+      '--json-schema',
+      JSON.stringify(SCHEMA),
+      '--plugin-dir',
+      '/plugin',
+      '--agent',
+      'interlock:worker',
+      '--model',
+      'haiku',
+      '--permission-mode',
+      'bypassPermissions',
+      '--strict-mcp-config',
+      '--allowedTools',
+      'Read,Write,StructuredOutput'
+    ]
+  )
+})
+
+test('strict-mcp-config: the flag is passed one time when and only when the probe said flag, after the permission arguments', () => {
+  let built = 0
+  for (const req of [request(), request({ model: 'opus', effort: 'high' }), request({ type: '', tools: [] }), {}]) {
+    for (const permissionMode of [undefined, 'bypassPermissions', 'acceptEdits', 'default', 'plan', 'dontAsk']) {
+      for (const permissionPrompts of [undefined, 'flag', 'unsupported']) {
+        for (const strictMcpConfig of [undefined, 'flag', 'unsupported']) {
+          for (const plugin of [null, '/plugin']) {
+            const args = claudeArgs(req, { model: 'sonnet', effort: 'low', permissionMode, plugin, permissionPrompts, strictMcpConfig })
+            built++
+            const where = JSON.stringify({ permissionMode, permissionPrompts, strictMcpConfig, plugin, args })
+            assert.equal(args.filter(a => a === '--strict-mcp-config').length, strictMcpConfig === 'flag' ? 1 : 0, where)
+            assert.ok(!args.some(a => a === '--mcp-config' || a.startsWith('--mcp-config=')), where)
+            if (strictMcpConfig !== 'flag') continue
+            const at = args.indexOf('--strict-mcp-config')
+            const mode = args.indexOf('--permission-mode')
+            const qualified = args[mode + 2] === '--permission-prompts'
+            assert.equal(at, mode + (qualified ? 4 : 2), `directly after the permission arguments: ${where}`)
+            if (args.includes('--allowedTools')) assert.equal(args.indexOf('--allowedTools'), at + 1, where)
+          }
+        }
+      }
+    }
+  }
+  assert.ok(built > 300, `the matrix built ${built} argvs`)
+})
+
+test('strict-mcp-config: claudeObserved reports what each plugin, probe and operator command establish', () => {
+  const observed = claudeCli.claudeObserved
+  assert.equal(typeof observed, 'function', 'lib/host/claude-cli.mjs exports claudeObserved')
+  const effort = 'flag'
+  // With the plugin the agent type's deny holds whatever starts: the registry's `none` stands.
+  for (const strictMcpConfig of ['flag', 'unsupported', undefined]) {
+    assert.deepEqual(observed({ plugin: '/plugin', effort, strictMcpConfig, fixedArgs: [] }), { effort })
+    assert.deepEqual(observed({ plugin: '/plugin', effort, strictMcpConfig, fixedArgs: ['--mcp-config', 'x.json'] }), { effort })
+  }
+  // No plugin, the flag, no operator server file: nothing is in reach.
+  assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig: 'flag', fixedArgs: [] }), { hooks: false, effort })
+  assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig: 'flag', fixedArgs: undefined }), { hooks: false, effort })
+  assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig: 'flag', fixedArgs: ['--mcp-configs'] }), {
+    hooks: false,
+    effort
+  })
+  // The operator names a server file, in either spelling: the flag keeps it.
+  for (const fixedArgs of [['--mcp-config', 'x.json'], ['--mcp-config=x.json']]) {
+    assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig: 'flag', fixedArgs }), {
+      hooks: false,
+      mcp: 'host-config',
+      effort
+    })
+  }
+  // No plugin and no flag: every configured server starts.
+  for (const strictMcpConfig of ['unsupported', undefined, null]) {
+    assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig, fixedArgs: [] }), {
+      hooks: false,
+      mcp: 'host-config',
+      effort
+    })
+  }
+})
+
+test('strict-mcp-config: the banner words, and a host from the plugin says nothing on a CLI that lists the flag', async () => {
+  const banner = claudeCli.STRICT_MCP_BANNER
+  assert.equal(typeof banner, 'string', 'lib/host/claude-cli.mjs exports STRICT_MCP_BANNER')
+  assert.ok(banner.startsWith('MCP SERVERS NOT ISOLATED (claude):'), banner)
+  assert.ok(banner.includes('--strict-mcp-config'), banner)
+
+  const host = hosted(ADAPTERS[0], { fixtureFlags: ['--fixture-echo'] })
+  assert.deepEqual(host.banners, [])
+  const sent = await host.spawn(request())
+  assert.ok(sent.argv.includes('--strict-mcp-config'), JSON.stringify(sent.argv))
+})
+
+test('strict-mcp-config: a CLI that does not list the flag is bannered once and never sent it', async () => {
+  const banner = claudeCli.STRICT_MCP_BANNER
+  const host = hosted(ADAPTERS[0], { fixtureFlags: ['--fixture-no-strict-mcp-config-flag', '--fixture-echo'] })
+  assert.deepEqual(host.banners, [banner])
+  // The fixture refuses the flag, so a result IS the assertion.
+  const first = await host.spawn(request())
+  const second = await host.spawn(request())
+  assert.ok(first && second, 'the spawns ran without the flag the CLI would have rejected')
+  assert.ok(!first.argv.includes('--strict-mcp-config'))
+  assert.ok(!second.argv.includes('--strict-mcp-config'))
+  assert.equal(host.banners.filter(b => b === banner).length, 1, 'once per host, not once per spawn')
+
+  const prose = hosted(ADAPTERS[0], { fixtureFlags: ['--fixture-strict-mcp-in-prose', '--fixture-echo'] })
+  assert.deepEqual(prose.banners, [banner])
+
+  // After the permission-prompts line when both are raised.
+  const both = hosted(ADAPTERS[0], {
+    fixtureFlags: ['--fixture-no-strict-mcp-config-flag', '--fixture-no-permission-prompts-flag'],
+    env: { INTERLOCK_CLAUDE_PERMISSION_MODE: 'acceptEdits' }
+  })
+  assert.deepEqual(both.banners, [PROMPTS_BANNER, banner])
+
+  // Through the registry the runner reads the banner off the host it created,
+  // and a lane from the plugin keeps `none`: the agent type's deny holds.
+  const viaRegistry = createHost('claude', {
+    command: [process.execPath, ADAPTERS[0].fixture, '--fixture-no-strict-mcp-config-flag'].join(' '),
+    cwd: ROOT,
+    env: {}
+  })
+  assert.deepEqual(viaRegistry.banners, [banner])
+  assert.equal(viaRegistry.capabilities.mcp, 'none')
+})
+
+test('strict-mcp-config: a help that fails or hangs is bannered once and creation does not throw', () => {
+  const banner = claudeCli.STRICT_MCP_BANNER
+  const create = flags =>
+    createClaudeHost({
+      command: [process.execPath, ADAPTERS[0].fixture, ...flags].join(' '),
+      cwd: ROOT,
+      env: {},
+      probeTimeoutMs: 400
+    })
+  assert.deepEqual(create(['--fixture-help-fails']).banners, [banner])
+  assert.deepEqual(create(['--fixture-help-hangs']).banners, [banner])
+})
+
+test('strict-mcp-config: with no plugin directory the fact follows the probe and the operator command', async () => {
+  const command = flags => [process.execPath, ADAPTERS[0].fixture, ...flags].join(' ')
+  const make = (flags, via = 'direct', extra = '') => {
+    const opts = { command: extra ? `${command(flags)} ${extra}` : command(flags), cwd: ROOT, env: {}, plugin: null }
+    return via === 'direct' ? createClaudeHost(opts) : createHost('claude', opts)
+  }
+  for (const via of ['direct', 'registry']) {
+    // The flag cannot be confirmed: every configured server starts.
+    const open = make(['--fixture-no-strict-mcp-config-flag'], via)
+    assert.equal(open.capabilities.mcp, 'host-config', via)
+    if (via === 'registry') assert.equal(open.capabilities.hooks, false)
+
+    // The flag is passed and no operator file names a server: none is in reach.
+    const closed = make(['--fixture-echo'], via)
+    if (via === 'direct') assert.ok(!('mcp' in closed.capabilities), 'nothing observed: the registry says none')
+    else assert.equal(closed.capabilities.mcp, 'none')
+    const sent = await closed.spawn(request())
+    assert.ok(sent.argv.includes('--strict-mcp-config'), JSON.stringify(sent.argv))
+    assert.ok(!sent.argv.includes('--plugin-dir'))
+    assert.ok(!sent.argv.includes('--agent'))
+  }
+  // The operator's own server file is kept by the flag, so a server is in reach.
+  const named = createHost('claude', {
+    command: `${command([])} --mcp-config x.json`,
+    cwd: ROOT,
+    env: {},
+    plugin: null
+  })
+  assert.equal(named.capabilities.mcp, 'host-config')
+})
+
+test('strict-mcp-config: the Claude host words its approval, and only under bypass mode', () => {
+  const note = claudeCli.CLAUDE_BYPASS_APPROVAL_NOTE
+  assert.equal(typeof note, 'string', 'lib/host/claude-cli.mjs exports CLAUDE_BYPASS_APPROVAL_NOTE')
+  assert.ok(note.includes('bypassPermissions'), note)
+  assert.ok(note.includes('without a prompt'), note)
+  assert.equal(hosted(ADAPTERS[0]).approvalNote, note)
+  assert.equal(hosted(ADAPTERS[0], { env: { INTERLOCK_CLAUDE_PERMISSION_MODE: 'acceptEdits' } }).approvalNote, undefined)
 })
 
 // --- one model matcher, one verdict (design D6; spec: ship/agent-results) -------
@@ -1681,6 +1937,20 @@ test('interlock-run folds the adapter\'s permission-prompts banner into the clos
     assert.equal(run.stdout.split(PROMPTS_BANNER).length - 1, 1, run.stdout)
     const banners = JSON.parse(readFileSync(join(run.root, '.claude', 'ship', 'host-banners.json'), 'utf8'))
     assert.equal(banners.filter(b => b === PROMPTS_BANNER).length, 1)
+  } finally {
+    run.cleanup()
+  }
+})
+
+test('strict-mcp-config: interlock-run folds the adapter\'s MCP banner into the close exactly once', () => {
+  const banner = claudeCli.STRICT_MCP_BANNER
+  assert.equal(typeof banner, 'string', 'lib/host/claude-cli.mjs exports STRICT_MCP_BANNER')
+  const run = observedRun({ fixtureFlags: ['--fixture-no-strict-mcp-config-flag'] })
+  try {
+    assert.match(run.stdout, /SHIP COMPLETE|SHIP COMPLETE WITH LEFTOVERS/, `${run.stdout}\n${run.stderr}`)
+    assert.equal(run.stdout.split(banner).length - 1, 1, run.stdout)
+    const banners = JSON.parse(readFileSync(join(run.root, '.claude', 'ship', 'host-banners.json'), 'utf8'))
+    assert.equal(banners.filter(b => b === banner).length, 1)
   } finally {
     run.cleanup()
   }
