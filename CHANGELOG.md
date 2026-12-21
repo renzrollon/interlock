@@ -9,7 +9,7 @@ this project adheres to Semantic Versioning 2.0.0.
 
 ### Added
 
-- Host adapters declare a ninth fact, `mcp`: whether a lane can reach the MCP servers the host's own configuration loads (`none` or `host-config`). The runner prints `MCP IN REACH (<host>)` when it can and `MCP REACH NOT DECLARED (<host>)` for an adapter that declared nothing known, and the adapter's own words about tool approval ride on the line. `MCP SERVERS NOT ISOLATED (claude)` says the installed CLI's help did not list `--strict-mcp-config`.
+- Host adapters declare a ninth fact, `mcp`: whether a lane can reach the MCP servers the host's own configuration loads (`none` or `host-config`). The runner prints `MCP IN REACH (<host>)` when it can and `MCP REACH NOT DECLARED (<host>)` for an adapter that declared nothing known, and the adapter's own words about tool approval ride on the `MCP IN REACH` line only. `MCP SERVERS NOT ISOLATED (claude)` says `--strict-mcp-config` could not be confirmed from the installed CLI's help: the help did not list it, or could not be read.
 
 ### Changed
 

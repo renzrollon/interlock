@@ -127,7 +127,7 @@ You can stop here and go run something. The rest of the vocabulary shows up in t
 | **wave** / **batch** / **tier** | a run prints them at you. Wave = a group that runs in order; batch = a slice of a wave that runs at once; tier = how much context and which model a task earns. |
 | **handoff** | you see one wave referring to what the last one did. It is a small structured packet, not a re-read of git. |
 | **context tiering** / **model routing** | you start caring what a run costs. [Why it works §4](./06-why-it-works.md) measures both. |
-| **MCP** | you want to give agents a new tool from outside the harness. Not needed for any of this. A ship lane cannot call MCP in Claude Code, and on the runner's other hosts the run prints `MCP IN REACH`. |
+| **MCP** | you want to give agents a new tool from outside the harness. Not needed for any of this. A ship lane cannot call MCP in Claude Code. On the runner, a run whose lanes can reach the MCP servers your configuration loads prints `MCP IN REACH`. |
 | **ACP** | never, unless you are deliberately running the experimental second host. |
 
 [The Interlock harness](./08-harness-landscape.md) maps every part behind these terms and compares Interlock with other systems in this category. Useful later; it will derail you today.

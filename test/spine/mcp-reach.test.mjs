@@ -63,6 +63,29 @@ test('mcp reach: an absent, unknown or malformed fact is bannered as not declare
   }
 })
 
+test('mcp reach: a fact that throws when read is bannered as not declared, never as none', async () => {
+  const { mcpReachBanners } = await load()
+  const throwing = Object.defineProperty({}, 'mcp', {
+    enumerable: true,
+    get() {
+      throw new Error('unreadable')
+    }
+  })
+  const trap = new Proxy({}, {
+    get() {
+      throw new Error('unreadable')
+    }
+  })
+  for (const [label, capabilities] of [['throwing getter', throwing], ['throwing proxy', trap]]) {
+    let lines
+    assert.doesNotThrow(() => {
+      lines = mcpReachBanners('codex', capabilities)
+    }, label)
+    assert.equal(lines.length, 1, label)
+    assert.ok(lines[0].startsWith('MCP REACH NOT DECLARED (codex):'), `${label}: ${lines[0]}`)
+  }
+})
+
 test('mcp reach: the object the claude adapter observes with no plugin and no flag is bannered in reach', async () => {
   const { mcpReachBanners } = await load()
   const lines = mcpReachBanners('claude', { hooks: false, mcp: 'host-config', effort: 'flag' })
