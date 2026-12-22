@@ -8587,6 +8587,36 @@ test('a commit step that reported nothing is unknown, never a completion', () =>
   }
 })
 
+test('the close of a completed run names the choices its ledger holds, and a halt names none', () => {
+  const { root, change } = shippedRepo()
+  try {
+    file(
+      root,
+      `openspec/changes/${change}/decisions.md`,
+      `# Decisions — ${change}\n\n| id | question | class | resolution | evidence |\n|----|----|----|----|----|\n` +
+        '| D1 | Use the existing helper? | agent_resolved | Yes | lib/helper.mjs:4 |\n' +
+        '| D2 | May a guest see the thing? | needs_human | — | — |\n'
+    )
+    const commit = leanToCommit(root, change)
+    const { step } = run(root, [...commit.then.argv], { results: [{ ok: true, sha: 'abc1234' }] })
+    const lines = step.summary.split('\n')
+    const at = lines.findIndex(l => l.startsWith('CHOICES MADE FOR YOU: 2 in '))
+    assert.ok(at > 0, step.summary)
+    assert.equal(lines[at + 1], '  D2 still open, nobody answered: May a guest see the thing?')
+    assert.equal(lines[at + 2], '  D1 from the repository: Use the existing helper? — Yes')
+  } finally {
+    cleanup(root)
+  }
+  const halted = shippedRepo()
+  try {
+    leanToCommit(halted.root, halted.change)
+    const { step } = run(halted.root, ['run', 'close', '--halt', 'stopped on purpose'], { expectExit: 1 })
+    assert.doesNotMatch(step.summary, /CHOICES MADE FOR YOU/)
+  } finally {
+    cleanup(halted.root)
+  }
+})
+
 test('a run told not to commit still completes with exit 0', () => {
   const { root, change } = shippedRepo()
   try {

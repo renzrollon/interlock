@@ -1128,6 +1128,14 @@ The headline is the same line `interlock merge-confidence` prints first: the ver
 
 **No close reads `MERGE`.** The pipeline signal reads unobserved inside a run: the run is offline and no platform has seen the commit it just made. So a close can read `HUMAN` or `BLOCK` and `ci.pipeline` is always among the entries that need more evidence. `run.integrity` joins it on a host with no recorder: when neither the runner nor the hook sidecar could observe a permission prompt or an auto-mode denial, the run record carries those two counts as null, and the signal reads unobserved naming them (`permissionPrompts`, `autoModeDenials`). An observation the host did not make is not a zero. The first `MERGE` anyone sees comes from `interlock merge-confidence --base <ref> --run .claude/ship/merge-confidence.json --pipeline <file>` once the pipeline has run, and only when the head is still the commit the run made and the base is where the run started: a run's evidence covers the diff that run reviewed and no other, and without `--base` the signals that need one stay unobserved ([15](./15-merge-confidence.md#the-runs-evidence-file-and---run)). The pipeline file is produced by `interlock pipeline`. A halted run prints no block at all, because a diff that stopped part-way is not a candidate for merging. The verdict never changes the exit code and nothing gates on it: the readiness gate, the autonomy ladder and `interlock report` do not read it.
 
+### `CHOICES MADE FOR YOU`
+
+Not a degradation: the summary of every completed run carries it, after the merge confidence block. It lists the questions of the change that were settled without you, read from the change's [decision ledger](./05-continuity.md#the-decision-ledger), in the order the ledger can tell: first a question still open, which nobody answered and the run built anyway; then a default, which nothing in the repository settled; then what the repository answered. A question a person settled is counted and not listed. `interlock limits` publishes how many rows print and where a long one is cut; the headline names the file that holds them all.
+
+`not known` means the change has no `decisions.md`, or none that can be read. A halted run prints no such block.
+
+**What to do.** Read the open rows and the defaults. To change one, say so in the pull request or run `/interlock:spec` for the difference: the code already does what the row says.
+
 ### `E2E FAILED (non-blocking by policy)`
 
 The end-to-end suite ran and went red, and the commit happened anyway. This is intentional: `ship` reports e2e failures and never repairs them. E2E failures are frequently environmental, and auto-fixing them is exactly how a real regression gets papered over.

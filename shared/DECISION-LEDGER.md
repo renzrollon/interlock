@@ -90,6 +90,13 @@ An invalid row is treated as **unresolved** and blocks continuity exactly like
 `needs_human`. Writing the word `agent_resolved` is not a decision; saying what
 was decided and why is.
 
+**A default says that it is one.** When nothing in the repository settles the
+question and you took a default or a recommendation, begin `evidence` with
+`default:` and write `question` and `resolution` in the words of the person who
+owns the product: what a user sees, not which function. A ship run's close
+prints those rows right after the open ones, under `CHOICES MADE FOR YOU:`,
+because they are the choices an owner is most likely to change.
+
 Good evidence is a pointer someone else can follow:
 
 - `lib/session.ts:42` — the existing helper
