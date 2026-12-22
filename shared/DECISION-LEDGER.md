@@ -66,6 +66,8 @@ unreviewed product decision; a needless `needs_human` costs one question.
   on — never resolve an ambiguity silently in the design prose.
 - Every `agent_resolved` decision must also appear as a written assumption in
   `design.md`, referenced by id (`D2`).
+- A choice between two readings says in `resolution` what the chosen one does in
+  one worked example, so a reader judges an outcome and not a wording.
 - Carry forward the rows explore wrote; do not start a fresh ledger.
 
 **Answering a `needs_human` row:** edit the row in place — flip the class to

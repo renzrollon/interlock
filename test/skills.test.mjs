@@ -2940,6 +2940,32 @@ test('the spec skill validates the change by name and never runs a bare openspec
   assert.ok(!lines.includes('openspec validate'), 'a fenced bare `openspec validate` validates nothing')
 })
 
+test('the spec skill lists every way to a forbidden outcome and decides two readings by an example, and the gate asks both', () => {
+  // Two gaps that let a defect through a spec that reads well: a prohibition specified for the one
+  // obvious case, and a sentence with two readings where nobody worked out what the chosen one does.
+  const bullet = (text, title, where) => {
+    const line = text.split('\n').find(l => l.startsWith(`- **${title}`))
+    assert.ok(line, `${where} lost its "${title}" bullet`)
+    return line
+  }
+  const holds = (line, tokens, where) => {
+    for (const token of tokens) assert.ok(line.includes(token), `${where} must carry ${token}`)
+  }
+  const spec = readFileSync(join(SKILLS_DIR, 'spec', 'SKILL.md'), 'utf8')
+  const rubric = readFileSync(join(SKILLS_DIR, 'review-artifacts', 'rubric.md'), 'utf8')
+  const ways = bullet(spec, 'Every way to a forbidden outcome', 'skills/spec/SKILL.md')
+  holds(ways, ['`must never`', '`only`', 'entry point', 'interlock-graph consumers', 'another way', 'not yet migrated', 'already changed something', 'what is unchanged', 'ledger row'], 'the spec skill')
+  holds(bullet(spec, 'Two readings', 'skills/spec/SKILL.md'), ['example', 'who acts', '`resolution`', 'is a scenario'], 'the spec skill')
+  assert.ok(spec.indexOf(ways) > spec.indexOf('### Gates while generating') && spec.indexOf(ways) < spec.indexOf('### Task shape for ship'), 'the bullets sit with the other gates')
+
+  holds(bullet(rubric, 'Every way to a forbidden outcome', 'rubric.md'), ['in the code as it stands', 'entry point', 'unmigrated', 'changes something first', 'by file'], 'the rubric')
+  holds(bullet(rubric, 'Worked example', 'rubric.md'), ['two readings', 'nobody would ask for'], 'the rubric')
+  const blocker = rubric.slice(rubric.lastIndexOf('## What a blocker is'))
+  assert.match(blocker, /a way to a forbidden outcome that no scenario closes and no ledger row accepts/)
+
+  assert.match(readFileSync(join(ROOT, 'shared', 'DECISION-LEDGER.md'), 'utf8'), /two readings[\s\S]{0,120}worked example/)
+})
+
 test('the bootstrap skill validates the specs it wrote with openspec validate --specs', () => {
   const lines = fencedLines(join(SKILLS_DIR, 'bootstrap', 'SKILL.md'))
   assert.ok(lines.includes('openspec validate --specs'), 'skills/bootstrap/SKILL.md must run `openspec validate --specs`')
