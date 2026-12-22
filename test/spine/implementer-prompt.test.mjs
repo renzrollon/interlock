@@ -163,6 +163,23 @@ test('a solo test-first lane is told to show its leading tests red with the meas
   assert.doesNotMatch(assembleFromSource(laneOf(2, ['1.1', '1.3', '1.4'], { proofLine })), /LEADING TESTS/)
 })
 
+test('every form of the briefing says what makes a test worth having and what a replaced rule leaves behind', () => {
+  for (const tier of TIERS) {
+    for (const input of [laneOf(tier), laneOf(tier, ['1.1', '1.3', '1.4'], { solo: true }), laneOf(tier, ['1.1'])]) {
+      const prompt = assembleFromSource(input)
+      for (const token of [
+        /fails for a wrong behaviour no other test catches/,
+        /the refusal, the boundary, another way in/,
+        /what must not have changed/,
+        /what a caller can observe/,
+        /test title, comment and doc line in its files that still states the old one/
+      ]) {
+        assert.match(prompt, token)
+      }
+    }
+  }
+})
+
 test('the same lane without the solo flag is the ordinary tier-2 lane prompt', () => {
   const prompt = assembleFromSource(laneOf(2))
   assert.match(prompt, /Your tier is 2\./)

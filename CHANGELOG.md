@@ -15,6 +15,7 @@ this project adheres to Semantic Versioning 2.0.0.
 
 ### Changed
 
+- Every implementer briefing says what makes a test worth having: it fails for a wrong behaviour that no other test catches, it covers the refusal, the boundary and another way in, and it asserts what a caller can observe. It also asks a task that replaces a rule to correct the test titles, comments and docs that still state the old one.
 - A solo test-first run proves its leading tests red, with no agent added. Its lane is briefed with the `interlock verify exec` line to run each leading test file with before it implements anything, and the run reads the measured exit codes when the lane is done. Such a run printed `RED PROOF SKIPPED:` every time; it prints it now only when no test file was measured.
 - A ship run whose commit did not land no longer reads as a success. The first line of its summary is `SHIP NOT COMMITTED — <change>` with git's reason under it, or `SHIP COMMIT UNKNOWN — <change>` when the commit step returned no result, and the exit code is 1. Before, the line was `SHIP COMPLETE` and the exit code 0. The commit briefing now asks for git's message, and says never to change a git setting or skip a hook to get past a refusal. A run told not to commit is unchanged.
 - Claude lanes now pass `--strict-mcp-config`, only when the CLI's help lists it. The help probe has a third field for it, and the Workflow host's effort verdict reads the same probe. Keep a server on purpose with `--mcp-config <file>` in `INTERLOCK_CLAUDE_COMMAND`.
