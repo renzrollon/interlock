@@ -490,6 +490,15 @@ test('fix-tests resolves the typecheck and lint commands, the only supplier a sh
   assert.ok(contract.includes('never discovered'), 'shared/TEST-PROFILE.md no longer says build.timeout_ms is never discovered')
 })
 
+test('fix-tests runs the unit command under the profile env, and the profile contract says who else does', () => {
+  const skill = readFileSync(join(SKILLS_DIR, 'fix-tests', 'SKILL.md'), 'utf8')
+  assert.match(skill, /Run the unit command[^.]*`unit\.env`/)
+  const row = readFileSync(join(ROOT, 'shared', 'TEST-PROFILE.md'), 'utf8').split('\n').find(l => l.startsWith('| `env` |'))
+  for (const token of ['verify exec', 'verify probe', '--compute-base', 'unit.env', 'TEST ENV NOT SET:']) {
+    assert.ok(row.includes(token), `the env row no longer says ${token}`)
+  }
+})
+
 test('fix-tests mirrors into an existing .claude/CLAUDE.md, never recreating a root one', () => {
   // A plugin repository keeps its instructions in `.claude/CLAUDE.md`, because
   // `claude plugin validate --strict` rejects a `CLAUDE.md` at the plugin root.

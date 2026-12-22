@@ -1305,8 +1305,9 @@ verify exec:
   --command <cmd>        The planned command, verbatim; run through the shell (required)
   --cwd <dir>            Directory to run it in (default: the current one)
   --record <file>        Also append the same line to <file> (a failed write is a stderr warning)
-  Runs the command with its stdout, stderr and exit code passed through
-  unchanged, and appends { kind, exitCode, durationMs, command, at } to
+  Runs the command under the test profile's env for that kind (unit, e2e;
+  coverage takes unit's), naming on stderr what it set, with its stdout, stderr
+  and exit code passed through, and appends { kind, exitCode, durationMs, command, at } to
   .claude/ship/verify-timings.jsonl. \`run judge\` holds each reported exit
   code to the last line for its planned kind and command (a measured failure
   replaces a reported pass), and folds the durations into the inter-wave
@@ -4288,7 +4289,8 @@ async function main() {
         const command = typeof flags.command === 'string' ? flags.command : ''
         if (!command.trim()) die('--command is required')
         const cwd = typeof flags.cwd === 'string' && flags.cwd.trim() ? flags.cwd : undefined
-        process.exit(verifyExec({ root, kind, command, cwd, record: flags.record }))
+        const profilePath = locateInput(root, startStateHome(root, flags).home, TEST_PROFILE_PATH).path
+        process.exit(verifyExec({ root, kind, command, cwd, record: flags.record, profilePath }))
       } else if (sub === 'baseline') {
         // Record the project total of a coverage report taken on this commit, so a
         // later `verify coverage` has a base figure. Refuses, leaving any previous

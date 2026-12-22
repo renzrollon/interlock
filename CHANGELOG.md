@@ -16,6 +16,10 @@ this project adheres to Semantic Versioning 2.0.0.
 - A ship run whose commit did not land no longer reads as a success. The first line of its summary is `SHIP NOT COMMITTED — <change>` with git's reason under it, or `SHIP COMMIT UNKNOWN — <change>` when the commit step returned no result, and the exit code is 1. Before, the line was `SHIP COMPLETE` and the exit code 0. The commit briefing now asks for git's message, and says never to change a git setting or skip a hook to get past a refusal. A run told not to commit is unchanged.
 - Claude lanes now pass `--strict-mcp-config`, only when the CLI's help lists it. The help probe has a third field for it, and the Workflow host's effort verdict reads the same probe. Keep a server on purpose with `--mcp-config <file>` in `INTERLOCK_CLAUDE_COMMAND`.
 
+### Fixed
+
+- The test profile's `env` now reaches the command. `unit.env` and `e2e.env` were read, planned and dropped, so a suite that needs `CI=1` ran without it in a ship run, in the red proof and in settle. `interlock verify exec` sets them for the kind it runs (coverage takes `unit.env`), names them on standard error, never their values, and lists the names on the exec record line. `verify probe` and `verify coverage --compute-base` set them on the commands they start. A name with no value in the profile keeps the shell's value, or is reported as `TEST ENV NOT SET:`.
+
 ## [1.27.0] - 2026-12-20
 
 ### Added

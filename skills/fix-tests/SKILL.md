@@ -42,7 +42,7 @@ Persist the profile and mirror it into the `## Testing` block of the first instr
 
 ## 2. Run and baseline
 
-Run the unit command under the permissions already granted to this project. This skill does not pre-approve a shell. Record `total`, `passed`, `failed`, `skipped` — this is the baseline that step 6 asserts against.
+Run the unit command, with the profile's `unit.env` set, under the permissions already granted to this project. This skill does not pre-approve a shell. Record `total`, `passed`, `failed`, `skipped` — this is the baseline that step 6 asserts against.
 
 Split failures into:
 
