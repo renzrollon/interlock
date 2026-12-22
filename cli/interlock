@@ -4543,8 +4543,8 @@ async function main() {
         }
       }
 
-      if (sub === 'judge' && !['inter-wave', 'final', 'red-proof'].includes(flags.context ?? 'final')) {
-        die(`--context must be inter-wave|final|red-proof (got "${flags.context}")`)
+      if (sub === 'judge' && !['inter-wave', 'final', 'red-proof', 'second-look'].includes(flags.context ?? 'final')) {
+        die(`--context must be inter-wave|final|red-proof|second-look (got "${flags.context}")`)
       }
 
       // The sequence guard. The manifest records the argv the last step named as

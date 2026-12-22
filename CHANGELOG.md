@@ -9,6 +9,7 @@ this project adheres to Semantic Versioning 2.0.0.
 
 ### Added
 
+- A ship run no longer throws away finished work because the machine is too slow for the whole suite at once. When every failure of the final unit run is the test runner's own timeout, one agent runs each file that timed out on its own, one time, and the exit codes `interlock verify exec` measured decide. All pass: the run goes on, with `SECOND LOOK PASSED:` and the unit status `timed-out-alone-green`, which merge confidence reads as amber. One does not: the halt stands, with `SECOND LOOK FAILED:`. One failure that is not a timeout, or that nobody accounted for, halts as before. A look that cannot be made says why under `SECOND LOOK NOT TAKEN:`. The number of files is the new `second look files (max, per run)` row of `interlock limits`. No agent is added to a run whose suite is green.
 - Host adapters declare a ninth fact, `mcp`: whether a lane can reach the MCP servers the host's own configuration loads (`none` or `host-config`). The runner prints `MCP IN REACH (<host>)` when it can and `MCP REACH NOT DECLARED (<host>)` for an adapter that declared nothing known, and the adapter's own words about tool approval ride on the `MCP IN REACH` line only. `MCP SERVERS NOT ISOLATED (claude)` says `--strict-mcp-config` could not be confirmed from the installed CLI's help: the help did not list it, or could not be read.
 
 ### Changed

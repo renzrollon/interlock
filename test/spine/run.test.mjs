@@ -4848,6 +4848,120 @@ test('a red final suite halts, and its close summary names the failing tests und
   }
 })
 
+// --- the second look at a final run that was red on timeouts alone -----------
+
+/** Append one measured line, as `interlock verify exec` does, to the run's record and to `record` when given. */
+function measureUnit(root, command, exitCode, record) {
+  const line = JSON.stringify({ kind: 'unit', exitCode, durationMs: 5, command, at: new Date().toISOString() }) + '\n'
+  for (const path of ['.claude/ship/verify-timings.jsonl', record].filter(Boolean)) appendFileSync(join(root, path), line)
+}
+
+/** Drive a run to its final check and report two timeouts in one file, as a slow machine gives them. */
+function timedOutFinal(over = {}) {
+  const r = verifiableRepo({ tasks: THREE_GROUPS.tasks.filter(t => t.group === 1) })
+  file(r.root, 'test/slow.test.mjs', "import 'node:test'\n")
+  const final = completeBatch(r.root, r.batch)
+  assert.equal(final.action, 'verify-final')
+  measureUnit(r.root, 'node --test', 1)
+  const step = run(r.root, [...final.then.argv], {
+    results: [
+      {
+        results: [
+          {
+            kind: 'unit', exitCode: 1, total: 9, passed: 7, failed: 2, failures: ['connects', 'saves'],
+            timedOut: ['test/slow.test.mjs > connects: Hook timed out in 10000ms.', 'test/slow.test.mjs > saves: Test timed out in 5000ms.'],
+            ...over
+          }
+        ]
+      }
+    ]
+  }).step
+  return { ...r, step }
+}
+
+const SECOND_LOOK_RECORD = '.claude/ship/second-look-exec.jsonl'
+
+test('a final run red on timeouts alone is looked at once more, and commits when each file passes alone', () => {
+  const { root, step } = timedOutFinal()
+  try {
+    assert.equal(step.action, 'verify-final')
+    assert.equal(step.context, 'second-look')
+    assert.deepEqual(step.then.argv, ['run', 'judge', '--context', 'second-look'])
+    const s = verifySpawnOf(step)
+    assert.equal(s.model, limitsModule.VERIFY_MODEL, 'it runs files and reports')
+    const brief = readFileSync(join(root, s.promptPath), 'utf8')
+    assert.match(brief, /verify exec --kind unit .*--command 'node --test test\/slow\.test\.mjs'/)
+
+    measureUnit(root, 'node --test test/slow.test.mjs', 0, SECOND_LOOK_RECORD)
+    const commit = run(root, [...step.then.argv], {
+      results: [{ files: [{ path: 'test/slow.test.mjs', exitCode: 0, passing: 2 }] }]
+    }).step
+    assert.equal(commit.action, 'commit')
+    assert.ok(commit.banners.some(b => b.startsWith('SECOND LOOK PASSED: ')), JSON.stringify(commit.banners))
+
+    const verdict = JSON.parse(readFileSync(join(root, '.claude/ship/verify-final.json'), 'utf8'))
+    assert.equal(verdict.halt, false)
+    assert.equal(verdict.unit.status, 'timed-out-alone-green')
+    const closed = run(root, [...commit.then.argv], { results: [{ ok: true, sha: 'abc1234' }] }).step
+    assert.match(closed.summary, /^SECOND LOOK PASSED: .*no full green run/m, 'the owner reads it at the close')
+    const suite = evidenceOf(root).result.signals.find(x => x.id === 'verify.suite')
+    assert.equal(suite.band, 'amber')
+    assert.match(suite.evidence.join('\n'), /no full green run/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('a file that fails on its own keeps the halt the full run earned, whatever the agent reports', () => {
+  const { root, step } = timedOutFinal()
+  try {
+    measureUnit(root, 'node --test test/slow.test.mjs', 1, SECOND_LOOK_RECORD)
+    const halted = run(root, [...step.then.argv], {
+      results: [{ files: [{ path: 'test/slow.test.mjs', exitCode: 0, passing: 2 }] }]
+    }).step
+    assert.equal(halted.action, 'halt')
+    assert.match(halted.reason, /unit suite is red/)
+    assert.ok(halted.banners.some(b => b.startsWith('SECOND LOOK FAILED: test/slow.test.mjs (exit 1)')), JSON.stringify(halted.banners))
+    const closed = runAny(root, [...halted.then.argv]).step
+    assert.equal(closed.summary.split('\n')[1], '  failing: connects; saves')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('a file edited while the second look ran fails it, and a report the run wrote does not', () => {
+  for (const edited of [true, false]) {
+    const { root, step } = timedOutFinal()
+    try {
+      measureUnit(root, 'node --test test/slow.test.mjs', 0, SECOND_LOOK_RECORD)
+      file(root, 'coverage/report.txt', 'written by the runner\n')
+      if (edited) file(root, srcOf('1.1'), 'export const v = 2\n')
+      const next = run(root, [...step.then.argv], { results: [{ files: [{ path: 'test/slow.test.mjs', exitCode: 0, passing: 2 }] }] }).step
+      assert.equal(next.action, edited ? 'halt' : 'commit', JSON.stringify(next.banners))
+      if (edited) assert.ok(next.banners.some(b => b.startsWith('SECOND LOOK FAILED: the tree changed while it ran: ') && b.includes(srcOf('1.1'))), JSON.stringify(next.banners))
+    } finally {
+      cleanup(root)
+    }
+  }
+})
+
+test('one assertion among the timeouts halts at once, and timeouts nobody can place say why there was no look', () => {
+  const mixed = timedOutFinal({ timedOut: ['test/slow.test.mjs > connects: Hook timed out in 10000ms.', 'test/slow.test.mjs > saves: AssertionError: expected 3 to be 4'] })
+  try {
+    assert.equal(mixed.step.action, 'halt')
+    assert.ok(!mixed.step.banners.some(b => b.startsWith('SECOND LOOK')), JSON.stringify(mixed.step.banners))
+  } finally {
+    cleanup(mixed.root)
+  }
+  const unplaced = timedOutFinal({ timedOut: ['connects: Hook timed out in 10000ms.', 'saves: Test timed out in 5000ms.'] })
+  try {
+    assert.equal(unplaced.step.action, 'halt')
+    assert.ok(unplaced.step.banners.some(b => /^SECOND LOOK NOT TAKEN: .*named no test file/.test(b)), JSON.stringify(unplaced.step.banners))
+  } finally {
+    cleanup(unplaced.root)
+  }
+})
+
 test('a halt that is not a red suite prints no failing: row', () => {
   const { root, batch } = verifiableRepo({ tasks: THREE_GROUPS.tasks.filter(t => t.group === 1) })
   try {
