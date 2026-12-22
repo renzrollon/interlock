@@ -153,6 +153,16 @@ test('a solo lane of low-tier tasks is briefed as the whole change at the full-r
   )
 })
 
+test('a solo test-first lane is told to show its leading tests red with the measured line, and no other lane is', () => {
+  const proofLine = "interlock verify exec --kind unit --record /r.jsonl --command 'run <path>'"
+  const solo = assembleFromSource(laneOf(2, ['1.1', '1.3', '1.4'], { solo: true, proofLine }))
+  assert.ok(solo.includes(`\n  ${proofLine}\n`), 'the line stands alone, so it can be copied whole')
+  assert.ok(solo.indexOf(proofLine) < solo.indexOf('CONTEXT —'), 'before the reading list')
+  assert.match(solo, /before you write any implementation/)
+  assert.match(solo, /Each must fail/)
+  assert.doesNotMatch(assembleFromSource(laneOf(2, ['1.1', '1.3', '1.4'], { proofLine })), /LEADING TESTS/)
+})
+
 test('the same lane without the solo flag is the ordinary tier-2 lane prompt', () => {
   const prompt = assembleFromSource(laneOf(2))
   assert.match(prompt, /Your tier is 2\./)

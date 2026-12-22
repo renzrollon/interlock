@@ -13438,6 +13438,73 @@ test('red proof: a solo test-first run says its proof was skipped, naming the so
   }
 })
 
+// --- the solo lane proves its own leading tests, with no agent added ---------
+
+/** A solo test-first run at its one batch, and `finish`, which records the lane and returns the final step. */
+function soloTestFirst({ profile = RP_PROFILE, flags = [] } = {}) {
+  const { root, change } = repo('tdd-thing', { tasks: TDD_TASKS })
+  file(root, PROFILE_PATH, profile)
+  const started = run(root, ['run', 'start', '--change', change, '--mode', 'solo', ...flags]).step
+  file(root, '.claude/ship/classified.json', TDD_CLASSIFIED)
+  const batch = run(root, [...started.then.argv]).step
+  assert.equal(batch.lanes.length, 1, 'solo is one lane')
+  const finish = () =>
+    run(root, [...batch.then.argv], {
+      results: batch.lanes.map(lane => ({ tasks: lane.map(t => rpLane(t.id, ['test/thing.test.mjs']).tasks[0]) }))
+    }).step
+  return { root, batch, brief: readFileSync(join(root, batch.spawns[0].promptPath), 'utf8'), finish }
+}
+const SOLO_RECORD = '.claude/ship/red-proof-exec.jsonl'
+
+test('red proof: a solo lane is given the line to run, and a file measured red there is a proof with no extra agent', () => {
+  const { root, batch, brief, finish } = soloTestFirst()
+  try {
+    assert.equal(batch.spawns.length, 1)
+    const line = brief.split('\n').find(l => l.includes('verify exec'))
+    assert.ok(line.includes(`--record ${join(realpathSync(root), SOLO_RECORD)}`) || line.includes(`--record ${join(root, SOLO_RECORD)}`), line)
+    assert.ok(line.endsWith(`--command 'node --test <path>'`), line)
+
+    file(root, 'test/thing.test.mjs', 'export {}\n')
+    measureUnit(root, 'node --test test/thing.test.mjs', 1, SOLO_RECORD)
+    const final = finish()
+    assert.equal(final.action, 'verify-final', final.reason)
+    rpNoBanner(final, 'after a red solo proof')
+    assert.deepEqual(rpEvents(root).filter(e => e.type === 'red-proof').map(e => e.counts.red), [1])
+    const judged = measuredJudge(root, final, [measuredUnit()])
+    assert.equal(judged.action, 'commit', judged.reason)
+    rpNoBanner(judged, 'at the final check of a proven solo run')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a solo lane whose leading file passed at once is named, first run first', () => {
+  const { root, finish } = soloTestFirst()
+  try {
+    file(root, 'test/thing.test.mjs', 'export {}\n')
+    measureUnit(root, 'node --test test/thing.test.mjs', 0, SOLO_RECORD)
+    measureUnit(root, 'node --test test/thing.test.mjs', 1, SOLO_RECORD)
+    rpBannerWith(finish(), RP_BANNERS.pass, 'test/thing.test.mjs')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: only a solo test-first lane with a single-file form is given a proof line', () => {
+  const noForm = soloTestFirst({ profile: { version: 1, unit: { command: 'node --test' } } })
+  try {
+    assert.doesNotMatch(noForm.brief, /LEADING TESTS|verify exec/)
+  } finally {
+    cleanup(noForm.root)
+  }
+  const plain = soloTestFirst({ flags: ['--no-tdd'] })
+  try {
+    assert.doesNotMatch(plain.brief, /LEADING TESTS|verify exec/, 'a run that is not test-first')
+  } finally {
+    cleanup(plain.root)
+  }
+})
+
 test('red proof: a proven run under --apply-only carries PROVEN TESTS NOT COMPARED on its close step', () => {
   const { root, step } = rpRun({ flags: ['--apply-only'] })
   try {
