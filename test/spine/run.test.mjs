@@ -2490,6 +2490,8 @@ test('a host reporting cache fields for some spawns and not others degrades, nev
             return { ...laneOk(lane.map(t => t.id)), usage }
           })
         }).step
+      } else if (step.action === 'commit') {
+        step = run(root, [...step.then.argv], { results: [{ ok: true, sha: 'abc1234' }] }).step
       } else {
         step = run(root, [...step.then.argv]).step
       }
@@ -8421,7 +8423,8 @@ test('a run whose commit step reported failure reads the diff signals unobserved
     const commit = leanToCommit(root, change)
     assert.equal(commit.action, 'commit')
     const closed = run(root, [...commit.then.argv], {
-      results: [{ ok: false, detail: 'a pre-commit hook refused it' }]
+      results: [{ ok: false, detail: 'a pre-commit hook refused it' }],
+      expectExit: 1
     }).step
     assert.match(closed.summary, HEADLINE)
 
@@ -8432,6 +8435,51 @@ test('a run whose commit step reported failure reads the diff signals unobserved
       assert.equal(signal.band, 'unobserved', id)
       assert.match(signal.reason, /no commit/i, `${id}: ${signal.reason}`)
     }
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('a run whose commit git refused exits 1 and never says complete', () => {
+  const { root, change } = shippedRepo()
+  try {
+    const commit = leanToCommit(root, change)
+    const { step, code } = run(root, [...commit.then.argv], {
+      results: [{ ok: false, detail: 'Author identity unknown' }],
+      expectExit: 1
+    })
+    assert.equal(code, 1)
+    assert.equal(step.exitCode, 1)
+    assert.equal(step.action, 'complete', 'the work is done: it is not a halt, and leaves no resume card')
+    const lines = step.summary.split('\n')
+    assert.equal(lines[0], `SHIP NOT COMMITTED — ${change}`)
+    assert.equal(lines[1], '  no commit on record: Author identity unknown')
+    assert.doesNotMatch(step.summary, /SHIP COMPLETE|^NEXT — /m)
+    assert.equal(receiptOf(root).committed, false)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('a commit step that reported nothing is unknown, never a completion', () => {
+  const { root, change } = shippedRepo()
+  try {
+    const commit = leanToCommit(root, change)
+    const { step } = run(root, [...commit.then.argv], { results: [null], expectExit: 1 })
+    assert.equal(step.summary.split('\n')[0], `SHIP COMMIT UNKNOWN — ${change}`)
+    assert.equal(receiptOf(root).committed, null, 'recorded as never found out')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('a run told not to commit still completes with exit 0', () => {
+  const { root, change } = shippedRepo()
+  try {
+    leanToCommit(root, change, ['--no-commit'])
+    const { step } = run(root, ['run', 'close'])
+    assert.equal(step.exitCode, 0)
+    assert.equal(step.summary.split('\n')[0], `SHIP COMPLETE — ${change}`)
   } finally {
     cleanup(root)
   }

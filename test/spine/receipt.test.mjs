@@ -19,6 +19,7 @@ import {
   buildReceipt,
   capExhaustedSkipReason,
   closingFromWaveState,
+  commitProblem,
   degradationLines,
   formatRunSummary,
   pickUpSteps,
@@ -266,6 +267,61 @@ test('the headline has three forms and a halt beats a leftover', () => {
   // Callable with nothing at all: the close's push uses this before a change
   // name is necessarily resolved, and a throw there would cost the notification.
   assert.match(summaryHeadline(), /^SHIP COMPLETE — /)
+})
+
+// --- a commit that was owed and is not on record ----------------------------
+
+test('a failed commit takes the headline from a completion and from leftovers, never from a halt', () => {
+  const problem = commitProblem({ commit: { ok: false, detail: 'Author identity unknown' } })
+  assert.equal(summaryHeadline({ change: 'add-thing', commitProblem: problem }), 'SHIP NOT COMMITTED — add-thing')
+  assert.equal(
+    summaryHeadline({ change: 'add-thing', commitProblem: problem, leftoverTaskIds: ['2.1'] }),
+    'SHIP NOT COMMITTED — add-thing'
+  )
+  assert.equal(
+    summaryHeadline({ change: 'add-thing', commitProblem: problem, halted: 'the suite was red' }),
+    'SHIP HALTED — the suite was red'
+  )
+})
+
+test('commitProblem: a refused commit, an unreported one, and the runs that owe none', () => {
+  assert.deepEqual(commitProblem({ commit: { ok: false, detail: 'fatal:\n  unable to auto-detect\temail' } }), {
+    word: 'NOT COMMITTED',
+    reason: 'fatal: unable to auto-detect email'
+  })
+  assert.match(commitProblem({ commit: { ok: false } }).reason, /gave no reason/)
+  assert.equal(commitProblem({ commitUnreported: true }).word, 'COMMIT UNKNOWN')
+  for (const summary of [
+    undefined,
+    {},
+    { commit: { ok: true, sha: 'abc1234' } },
+    { commit: { ok: true }, commitUnreported: true },
+    { commitSkipped: true, commitUnreported: true },
+    { commitSkipped: true, commit: { ok: false } },
+    { halted: 'the suite was red', commit: { ok: false } }
+  ]) {
+    assert.equal(commitProblem(summary), null, JSON.stringify(summary))
+  }
+})
+
+test('the summary of a refused commit gives the reason and one remedy, and never says complete', () => {
+  const text = formatRunSummary({
+    change: 'add-thing',
+    summary: { commit: { ok: false, detail: 'Author identity unknown' } },
+    leftoverTaskIds: ['2.1']
+  })
+  const lines = text.split('\n')
+  assert.equal(lines[0], 'SHIP NOT COMMITTED — add-thing')
+  assert.equal(lines[1], '  no commit on record: Author identity unknown')
+  assert.match(lines[2], /leftover tasks .*2\.1/, 'the leftover row still prints')
+  assert.doesNotMatch(text, /SHIP COMPLETE/)
+  assert.equal(lines.filter(l => l.startsWith('  person: ')).length, 1)
+  assert.match(text, /^ {2}person: .*commit the files/m)
+  assert.ok(lines.findIndex(l => l.startsWith('  person: ')) < lines.indexOf('Do not start another ship run unless the user asks.'))
+
+  const unknown = formatRunSummary({ change: 'add-thing', summary: { commitUnreported: true } })
+  assert.match(unknown, /^SHIP COMMIT UNKNOWN — add-thing$/m)
+  assert.match(unknown, /^ {2}person: read `git log -1`/m)
 })
 
 // --- formatRunSummary -------------------------------------------------------

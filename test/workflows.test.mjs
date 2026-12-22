@@ -1846,8 +1846,8 @@ test('the exit-code contract documents the completed-but-unrecorded run', () => 
   const run = readFileSync(join(ROOT, 'lib', 'run.mjs'), 'utf8')
   assert.match(
     run,
-    /exitCode: haltReason \|\| !reconstructable \|\| !trajectoryComplete \? 1 : 0/,
-    'the three terms this doc claim is about'
+    /exitCode: haltReason \|\| !reconstructable \|\| !trajectoryComplete \|\| commitProblem\(summary\) \? 1 : 0/,
+    'the four terms this doc claim is about'
   )
   assert.match(
     docs,
@@ -1855,6 +1855,7 @@ test('the exit-code contract documents the completed-but-unrecorded run', () => 
     'docs/04 must not claim exit 1 means only a halt'
   )
   assert.match(docs, /still reads `SHIP COMPLETE`/, 'and must say the summary still reads complete')
+  assert.match(docs, /`SHIP NOT COMMITTED`/, 'the fourth term has a headline of its own to document')
 })
 
 test('no NEW degradation banner ships without a docs/04 section', () => {
@@ -3955,9 +3956,9 @@ test('an outcome that could not be written is reported and never fails the run',
   assert.match(run, /if \(!outcome\.written\) ctx\.warn\(`outcome not recorded/)
   assert.match(run, /losing a corpus line must not fail the run/)
   assert.match(run, /RUN NOT RECONSTRUCTABLE/, 'the trajectory check is the fatal one')
-  // Every term in the exit code is trajectory-side or the halt itself; the
-  // outcome corpus appears in none of them.
-  assert.match(run, /exitCode: haltReason \|\| !reconstructable \|\| !trajectoryComplete \? 1 : 0/)
+  // Every term in the exit code is trajectory-side, the halt itself or a commit
+  // that was owed and is not on record; the outcome corpus appears in none of them.
+  assert.match(run, /exitCode: haltReason \|\| !reconstructable \|\| !trajectoryComplete \|\| commitProblem\(summary\) \? 1 : 0/)
   assert.match(run, /TRAJECTORY APPEND FAILED/, 'and a lost trajectory line is the fatal one too')
 })
 

@@ -512,7 +512,7 @@ export const INVENTORY = [
   },
   { bin: I, argv: ['run', 'judge', '--context', 'final', '--results', '{in}/empty.json', '--json'], codes: [0], keys: ['action', 'then.argv'], check: action('handoff') },
   { bin: I, argv: ['run', 'commit', '--results', '{in}/review-ok.json', '--json'], codes: [0], keys: ['action', 'then.argv'], check: action('commit') },
-  { bin: I, argv: ['run', 'close', '--json'], codes: [0], keys: ['action', 'exitCode', 'summary'], check: action('complete') },
+  { bin: I, argv: ['run', 'close', '--results', '{in}/review-ok.json', '--json'], codes: [0], keys: ['action', 'exitCode', 'summary'], check: action('complete') },
 
   // Run B, strict: the review step reads every dimension's rubric from the install
   // (lib/run.mjs REVIEW_DIMENSIONS_DIR), which `--help` cannot prove. A review that finds a

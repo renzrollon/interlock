@@ -601,6 +601,8 @@ Exit codes:
     wave-state next          the run has halted, or the trajectory append failed
     wave-state record-*      the recorded result halted the run, or the
                              trajectory append failed
+    run close                the run halted, the commit it owed is not on
+                             record, or its own record could not be written
     run-log check            the run's trajectory is not reconstructable
     evals triage             at least one case is a regression (exit 1); a run
                              that yielded no signal (exit 2) or a configuration
