@@ -70,7 +70,7 @@ the profile.
 | `unit.command` / `e2e.command` | Full shell command that runs the suite (as in CI / `package.json`) |
 | `filter_syntax` | How to run a subset by name/pattern (string with `<pattern>` placeholder) |
 | `single_file` | How to run one file (string with path implied, or template). A ship run's red proof fills `<path>` or `<file>` with each leading test file's path, relative to `unit.cwd`, and appends the path to a form with neither. It quotes the path itself, so a placeholder the form already wraps in quotes (`"<path>"`) gives those quotes up, and a path that begins with `-` is filled in absolute so the runner reads a file and not an option. It does not run a form that holds any other `<name>`, or one with no placeholder whose last word names an example path (`node --test path/to/file.test.mjs`): the proof is skipped and says why |
-| `env` | Extra env vars required for a green run (not secrets — names/placeholders only) |
+| `env` | Extra env vars required for a green run (not secrets — names/placeholders only). `interlock verify exec` sets them on every `unit` and `e2e` command it runs, so a ship run's checks, its red proof and settle's verification have them; `coverage` runs the unit suite and takes `unit.env`; `interlock verify probe` and `verify coverage --compute-base` set them too. A written value wins over the shell's, and standard error names each variable it replaced. An empty value, `<…>`, or any value that holds a reference (`$NAME`, `${NAME}`, `${{ … }}`, `{{ … }}`, `[[NAME]]`) is a name without a value, because nothing expands it (write `$$` for one literal `$`): the shell's own is used, and `TEST ENV NOT SET:` names the variable when there is none. So `PATH` with `./node_modules/.bin:$PATH` sets nothing; put the directory in the command. A map that is not one, or a key that is not a variable name, is `TEST ENV NOT APPLIED:`. Values are never printed or recorded |
 | `prerequisites` | Human-readable setup steps (dev server, seeded DB, installing the Playwright browsers, …) |
 | `timeout_ms` | Soft budget for one full suite run, and a floor for the shell tool's timeout when an agent runs the suite (never shorter than the tool's default); do not raise to mask races. The ship run's inter-wave verify budget is derived from `unit.timeout_ms` (floored at the published budget); `interlock verify plan --context inter-wave --json` prints the result |
 | `coverage.enabled` | Whether a coverage command is known. `false` = not configured (never an error) |
@@ -141,7 +141,7 @@ write a profile. Ask at most **4 questions** only when still ambiguous.
    - Node built-in: `node --test` (filter: `--test-name-pattern`)
 3. **CI workflows** (`.github/workflows/*`, `.gitlab-ci.yml`, etc.)
    - Prefer the job that runs unit tests on PRs
-   - Capture env and prerequisites from the job definition
+   - Capture env and prerequisites from the job definition. A value that is a reference there (`${{ secrets.X }}`, `$X`) is written as an empty value: the name is what the run needs, and the shell supplies the rest
 4. **Ask (≤4 questions, once)** — only for gaps that block a correct run:
    - Unit command (if none found)
    - Single-file / filter syntax (if not inferable)

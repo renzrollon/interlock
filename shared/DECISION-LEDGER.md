@@ -66,6 +66,8 @@ unreviewed product decision; a needless `needs_human` costs one question.
   on — never resolve an ambiguity silently in the design prose.
 - Every `agent_resolved` decision must also appear as a written assumption in
   `design.md`, referenced by id (`D2`).
+- A choice between two readings says in `resolution` what the chosen one does in
+  one worked example, so a reader judges an outcome and not a wording.
 - Carry forward the rows explore wrote; do not start a fresh ledger.
 
 **Answering a `needs_human` row:** edit the row in place — flip the class to
@@ -89,6 +91,13 @@ the row; the history of what needed a person is the point.
 An invalid row is treated as **unresolved** and blocks continuity exactly like
 `needs_human`. Writing the word `agent_resolved` is not a decision; saying what
 was decided and why is.
+
+**A default says that it is one.** When nothing in the repository settles the
+question and you took a default or a recommendation, begin `evidence` with
+`default:` and write `question` and `resolution` in the words of the person who
+owns the product: what a user sees, not which function. A ship run's close
+prints those rows right after the open ones, under `CHOICES MADE FOR YOU:`,
+because they are the choices an owner is most likely to change.
 
 Good evidence is a pointer someone else can follow:
 

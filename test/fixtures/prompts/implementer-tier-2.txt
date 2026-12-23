@@ -12,6 +12,9 @@ Your tier is 2.
 RULES:
 - Implement ONLY this task. Do not modify files outside its scope.
 - Do not fix unrelated problems you notice; report them instead.
+- Write a test only when it fails for a wrong behaviour no other test catches. For each rule you implement, ask how it could be broken and test that: the refusal, the boundary, another way in, and what must not have changed. Assert what a caller can observe, not which function ran.
+- When the tests for your code are a task you were not given, do not write in that task's test files: name the missing case in your packet.
+- When your task replaces a rule, correct every test title, comment and doc line in its files that still states the old one, and report any you see elsewhere.
 - Run typecheck and lint on what you changed.
 - Do not commit, and do not edit tasks.md — the orchestrator owns both.
 - Run interlock-graph query / consumers before grep; if it reports no graph, grep.

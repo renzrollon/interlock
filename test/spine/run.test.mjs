@@ -2261,7 +2261,7 @@ test('close sums per-spawn usage into per-wave and per-run output tokens', () =>
     // Walk to the close through whatever the run asked for next.
     let step = after
     while (step.then) {
-      step = run(root, [...step.then.argv], { results: step.spawns.map(() => ({ ok: true })) }).step
+      step = run(root, [...step.then.argv], { results: step.spawns.map(() => ({ ok: true, sha: 'abc1234' })) }).step
       if (step.action === 'complete' || step.action === 'halt') break
     }
     const manifest = manifestOf(root)
@@ -2490,6 +2490,8 @@ test('a host reporting cache fields for some spawns and not others degrades, nev
             return { ...laneOk(lane.map(t => t.id)), usage }
           })
         }).step
+      } else if (step.action === 'commit') {
+        step = run(root, [...step.then.argv], { results: [{ ok: true, sha: 'abc1234' }] }).step
       } else {
         step = run(root, [...step.then.argv]).step
       }
@@ -4843,6 +4845,202 @@ test('a red final suite halts, and its close summary names the failing tests und
     assert.ok(lines.some(l => l.startsWith('  person: fix the tests the failing: row names')), closed.summary)
   } finally {
     cleanup(root)
+  }
+})
+
+// --- the second look at a final run that was red on timeouts alone -----------
+
+/** Append one measured line, as `interlock verify exec` does, to the run's record and to `record` when given. */
+function measureUnit(root, command, exitCode, record) {
+  const line = JSON.stringify({ kind: 'unit', exitCode, durationMs: 5, command, at: new Date().toISOString() }) + '\n'
+  for (const path of ['.claude/ship/verify-timings.jsonl', record].filter(Boolean)) appendFileSync(join(root, path), line)
+}
+
+/**
+ * Drive a run to its final check and report two timeouts in one file, as a slow machine gives them.
+ * The check after its first wave was green, which is what a second look holds the final count to;
+ * `single` leaves that wave out, and `measured` is the command the final run's line records.
+ */
+function timedOutFinal(over = {}, { single = false, measured = 'node --test', before = () => {} } = {}) {
+  const r = verifiableRepo({ tasks: THREE_GROUPS.tasks.filter(t => t.group <= (single ? 1 : 2)) })
+  file(r.root, 'test/slow.test.mjs', "import 'node:test'\n")
+  let final = completeBatch(r.root, r.batch)
+  if (!single) {
+    assert.equal(final.context, 'inter-wave')
+    const green = [{ results: [{ kind: 'unit', exitCode: 0, total: 9, passed: 9, failed: 0, skipped: 0 }] }]
+    final = completeBatch(r.root, run(r.root, [...final.then.argv], { results: green }).step)
+  }
+  assert.equal(final.action, 'verify-final')
+  before(r.root)
+  measureUnit(r.root, measured, 1)
+  const step = run(r.root, [...final.then.argv], {
+    results: [
+      {
+        results: [
+          {
+            kind: 'unit', exitCode: 1, total: 9, passed: 7, failed: 2, failedFiles: 1, errors: 0, failures: ['connects', 'saves'],
+            timedOut: ['test/slow.test.mjs > connects: Hook timed out in 10000ms.', 'test/slow.test.mjs > saves: Test timed out in 5000ms.'],
+            ...over
+          }
+        ]
+      }
+    ]
+  }).step
+  return { ...r, step }
+}
+
+const SECOND_LOOK_RECORD = '.claude/ship/second-look-exec.jsonl'
+
+test('a final run red on timeouts alone is looked at once more, and commits when each file passes alone', () => {
+  const { root, step } = timedOutFinal()
+  try {
+    assert.equal(step.action, 'verify-final')
+    assert.equal(step.context, 'second-look')
+    assert.deepEqual(step.then.argv, ['run', 'judge', '--context', 'second-look'])
+    const s = verifySpawnOf(step)
+    assert.equal(s.model, limitsModule.VERIFY_MODEL, 'it runs files and reports')
+    const brief = readFileSync(join(root, s.promptPath), 'utf8')
+    assert.match(brief, /verify exec --kind unit .*--command 'node --test test\/slow\.test\.mjs'/)
+
+    measureUnit(root, 'node --test test/slow.test.mjs', 0, SECOND_LOOK_RECORD)
+    const commit = run(root, [...step.then.argv], {
+      results: [{ files: [{ path: 'test/slow.test.mjs', exitCode: 0, passing: 2 }] }]
+    }).step
+    assert.equal(commit.action, 'commit')
+    assert.ok(commit.banners.some(b => b.startsWith('SECOND LOOK PASSED: ')), JSON.stringify(commit.banners))
+
+    const verdict = JSON.parse(readFileSync(join(root, '.claude/ship/verify-final.json'), 'utf8'))
+    assert.equal(verdict.halt, false)
+    assert.equal(verdict.unit.status, 'timed-out-alone-green')
+    const closed = run(root, [...commit.then.argv], { results: [{ ok: true, sha: 'abc1234' }] }).step
+    assert.match(closed.summary, /^SECOND LOOK PASSED: .*no full green run/m, 'the owner reads it at the close')
+    const suite = evidenceOf(root).result.signals.find(x => x.id === 'verify.suite')
+    assert.equal(suite.band, 'amber')
+    assert.match(suite.evidence.join('\n'), /no full green run/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('a file that fails on its own keeps the halt the full run earned, whatever the agent reports', () => {
+  const { root, step } = timedOutFinal()
+  try {
+    measureUnit(root, 'node --test test/slow.test.mjs', 1, SECOND_LOOK_RECORD)
+    const halted = run(root, [...step.then.argv], {
+      results: [{ files: [{ path: 'test/slow.test.mjs', exitCode: 0, passing: 2 }] }]
+    }).step
+    assert.equal(halted.action, 'halt')
+    assert.match(halted.reason, /unit suite is red/)
+    assert.ok(halted.banners.some(b => b.startsWith('SECOND LOOK FAILED: test/slow.test.mjs (exit 1)')), JSON.stringify(halted.banners))
+    const closed = runAny(root, [...halted.then.argv]).step
+    assert.equal(closed.summary.split('\n')[1], '  failing: connects; saves')
+  } finally {
+    cleanup(root)
+  }
+})
+
+/** The step a second look was refused or never owed: the halt, with the banner it carries. */
+function noSecondLook(over, how) {
+  const { root, step } = timedOutFinal(over, how)
+  cleanup(root)
+  assert.equal(step.action, 'halt', JSON.stringify(step.banners))
+  return step.banners.filter(b => b.startsWith('SECOND LOOK'))
+}
+
+test('a real failure beside a timeout halts, however the runner counts the two', () => {
+  const typeError = "test/other.test.mjs > adds: TypeError: Cannot read properties of undefined (reading 'x')"
+  // node:test: the timeout is cancelled and the TypeError is the one failed test.
+  assert.deepEqual(
+    noSecondLook({ failed: 1, cancelled: 1, failures: [typeError], timedOut: ["test/slow.test.mjs > saves: 'test timed out after 1000ms'"] }),
+    []
+  )
+  // vitest: one test whose body and hook both ran out of time is two entries.
+  const twice = ['test/slow.test.mjs > saves: Error: Test timed out in 5000ms.', 'test/slow.test.mjs > saves: Error: Hook timed out in 10000ms.']
+  assert.deepEqual(noSecondLook({ failures: ['saves', typeError], timedOut: twice }), [])
+  const [said] = noSecondLook({ failures: ['saves'], timedOut: twice })
+  assert.match(said, /^SECOND LOOK NOT TAKEN: .*2 tests failed or were cancelled, and it named 1 timeout/)
+})
+
+test('an error outside any test beside a timeout halts, though every count of tests and files is right', () => {
+  const [said] = noSecondLook({ errors: 1 })
+  assert.match(said, /^SECOND LOOK NOT TAKEN: .*1 error outside any test/)
+})
+
+test('a suite cut short at its first failure halts, with an earlier green check and without one', () => {
+  const cut = { total: 400, passed: 2, failed: 1, skipped: 397, failures: ['saves'], timedOut: ['test/slow.test.mjs > saves: Test timed out in 5000ms.'] }
+  assert.match(noSecondLook(cut)[0], /^SECOND LOOK NOT TAKEN: .*skipped 397 tests and the last green check 0/)
+  assert.match(noSecondLook(cut, { single: true })[0], /^SECOND LOOK NOT TAKEN: .*no earlier check of this run saw the suite green/)
+})
+
+test('a measured run of one file is not a measured run of the suite', () => {
+  assert.match(noSecondLook({}, { measured: 'node --test test/slow.test.mjs' })[0], /^SECOND LOOK NOT TAKEN: .*measured the unit command to its end/)
+  const old = root => file(root, '.claude/ship/verify-timings.jsonl', JSON.stringify({ kind: 'unit', exitCode: 1, durationMs: 5, command: 'node --test', at: '2020-01-01T00:00:00.000Z' }) + '\n')
+  assert.match(noSecondLook({}, { measured: 'npm run other', before: old })[0], /measured the unit command to its end/)
+})
+
+test('the second look is allowed at least the time the whole suite took', () => {
+  const { root, step } = timedOutFinal({}, {
+    measured: 'npm run other',
+    before: r => appendFileSync(join(r, '.claude/ship/verify-timings.jsonl'), JSON.stringify({ kind: 'unit', exitCode: 1, durationMs: 654321, command: 'node --test', at: new Date().toISOString() }) + '\n')
+  })
+  try {
+    assert.equal(step.context, 'second-look', JSON.stringify(step.banners))
+    assert.match(readFileSync(join(root, verifySpawnOf(step).promptPath), 'utf8'), /654321 ms/)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('a failed second look names the changed tree first and marks what it left out', () => {
+  const names = Array.from({ length: LIMITS.haltFailingTests + 3 }, (_, i) => `test/slow${i}.test.mjs`)
+  const { root, step } = timedOutFinal(
+    { total: 20, passed: 20 - names.length, failed: names.length, failedFiles: names.length, failures: names, timedOut: names.map(n => `${n} > x: Test timed out in 5000ms.`) },
+    { before: r => names.forEach(n => file(r, n, "import 'node:test'\n")) }
+  )
+  try {
+    assert.equal(step.context, 'second-look', JSON.stringify(step.banners))
+    for (const n of names) measureUnit(root, `node --test ${n}`, 1, SECOND_LOOK_RECORD)
+    file(root, srcOf('1.1'), 'export const v = 2\n')
+    const halted = run(root, [...step.then.argv], { results: [{ files: [] }] }).step
+    const [said] = halted.banners.filter(b => b.startsWith('SECOND LOOK FAILED: '))
+    assert.ok(said.startsWith('SECOND LOOK FAILED: the tree changed while it ran: '), said)
+    assert.match(said, new RegExp(`; and ${names.length + 1 - LIMITS.haltFailingTests} more — the halt stands$`))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('a file edited while the second look ran fails it, and a report the run wrote does not', () => {
+  for (const edited of [true, false]) {
+    // The full run wrote the report too, so the look rewrites a file that was there before it.
+    const { root, step } = timedOutFinal({}, { before: r => file(r, 'coverage/report.txt', 'written by the full run\n') })
+    try {
+      measureUnit(root, 'node --test test/slow.test.mjs', 0, SECOND_LOOK_RECORD)
+      file(root, 'coverage/report.txt', 'written by the runner\n')
+      if (edited) file(root, srcOf('1.1'), 'export const v = 2\n')
+      const next = run(root, [...step.then.argv], { results: [{ files: [{ path: 'test/slow.test.mjs', exitCode: 0, passing: 2 }] }] }).step
+      assert.equal(next.action, edited ? 'halt' : 'commit', JSON.stringify(next.banners))
+      if (edited) assert.ok(next.banners.some(b => b.startsWith('SECOND LOOK FAILED: the tree changed while it ran: ') && b.includes(srcOf('1.1'))), JSON.stringify(next.banners))
+    } finally {
+      cleanup(root)
+    }
+  }
+})
+
+test('one assertion among the timeouts halts at once, and timeouts nobody can place say why there was no look', () => {
+  const mixed = timedOutFinal({ timedOut: ['test/slow.test.mjs > connects: Hook timed out in 10000ms.', 'test/slow.test.mjs > saves: AssertionError: expected 3 to be 4'] })
+  try {
+    assert.equal(mixed.step.action, 'halt')
+    assert.ok(!mixed.step.banners.some(b => b.startsWith('SECOND LOOK')), JSON.stringify(mixed.step.banners))
+  } finally {
+    cleanup(mixed.root)
+  }
+  const unplaced = timedOutFinal({ timedOut: ['connects: Hook timed out in 10000ms.', 'saves: Test timed out in 5000ms.'] })
+  try {
+    assert.equal(unplaced.step.action, 'halt')
+    assert.ok(unplaced.step.banners.some(b => /^SECOND LOOK NOT TAKEN: .*named no test file/.test(b)), JSON.stringify(unplaced.step.banners))
+  } finally {
+    cleanup(unplaced.root)
   }
 })
 
@@ -8421,7 +8619,8 @@ test('a run whose commit step reported failure reads the diff signals unobserved
     const commit = leanToCommit(root, change)
     assert.equal(commit.action, 'commit')
     const closed = run(root, [...commit.then.argv], {
-      results: [{ ok: false, detail: 'a pre-commit hook refused it' }]
+      results: [{ ok: false, detail: 'a pre-commit hook refused it' }],
+      expectExit: 1
     }).step
     assert.match(closed.summary, HEADLINE)
 
@@ -8432,6 +8631,110 @@ test('a run whose commit step reported failure reads the diff signals unobserved
       assert.equal(signal.band, 'unobserved', id)
       assert.match(signal.reason, /no commit/i, `${id}: ${signal.reason}`)
     }
+  } finally {
+    cleanup(root)
+  }
+})
+
+/** The last line of the run's trajectory, and the observed half of its outcome line. */
+const recordedEnd = root => {
+  const last = path => JSON.parse(readFileSync(join(root, '.claude', path), 'utf8').trim().split('\n').at(-1))
+  return { end: last(`ship/runs/${manifestOf(root).runId}.jsonl`), observed: last('learning/outcomes.jsonl').observed }
+}
+
+test('a run whose commit git refused exits 1 and never says complete', () => {
+  const { root, change } = shippedRepo()
+  try {
+    const commit = leanToCommit(root, change)
+    const { step, code } = run(root, [...commit.then.argv], {
+      results: [{ ok: false, detail: 'Author identity unknown' }],
+      expectExit: 1
+    })
+    assert.equal(code, 1)
+    assert.equal(step.exitCode, 1)
+    assert.equal(step.action, 'complete', 'the work is done: it is not a halt, and leaves no resume card')
+    const lines = step.summary.split('\n')
+    assert.equal(lines[0], `SHIP NOT COMMITTED — ${change}`)
+    assert.equal(lines[1], '  no commit on record: Author identity unknown')
+    assert.doesNotMatch(step.summary, /SHIP COMPLETE|^NEXT — /m)
+    assert.equal(receiptOf(root).committed, false)
+    // The records tell the same story as the summary, on the event other tools read.
+    assert.equal(receiptOf(root).commitProblem, 'refused')
+    const { end, observed } = recordedEnd(root)
+    assert.deepEqual([end.type, end.commitProblem, end.commitProblemReason], ['run-complete', 'refused', 'Author identity unknown'])
+    assert.deepEqual([observed.ok, observed.commitProblem], [false, 'refused'])
+    const evidence = manifestOf(root).evidencePath
+    assert.ok(evidence && step.summary.split('\n').some(l => l.startsWith('  person: ') && l.includes(evidence)), step.summary)
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('a commit reported made with no sha is unknown to the summary, the exit code and the records', () => {
+  const { root, change } = shippedRepo()
+  try {
+    const commit = leanToCommit(root, change)
+    const { step } = run(root, [...commit.then.argv], { results: [{ ok: true }], expectExit: 1 })
+    assert.equal(step.summary.split('\n')[0], `SHIP COMMIT UNKNOWN — ${change}`)
+    assert.equal(receiptOf(root).committed, null)
+    const { end, observed } = recordedEnd(root)
+    assert.deepEqual([end.type, end.commitProblem, observed.ok], ['run-complete', 'unknown', null])
+    assert.equal(evidenceOf(root).committed, false, 'no commit was shown, so the diff signals stay unobserved')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('a commit step that reported nothing is unknown, never a completion', () => {
+  const { root, change } = shippedRepo()
+  try {
+    const commit = leanToCommit(root, change)
+    const { step } = run(root, [...commit.then.argv], { results: [null], expectExit: 1 })
+    assert.equal(step.summary.split('\n')[0], `SHIP COMMIT UNKNOWN — ${change}`)
+    assert.equal(receiptOf(root).committed, null, 'recorded as never found out')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('the close of a completed run names the choices its ledger holds, and a halt names none', () => {
+  const { root, change } = shippedRepo()
+  try {
+    file(
+      root,
+      `openspec/changes/${change}/decisions.md`,
+      `# Decisions — ${change}\n\n| id | question | class | resolution | evidence |\n|----|----|----|----|----|\n` +
+        '| D1 | Use the existing helper? | agent_resolved | Yes | lib/helper.mjs:4 |\n' +
+        '| D2 | May a guest see the thing? | needs_human | — | — |\n'
+    )
+    file(root, 'lib/helper.mjs', 'export const help = 1\n')
+    const commit = leanToCommit(root, change)
+    const { step } = run(root, [...commit.then.argv], { results: [{ ok: true, sha: 'abc1234' }] })
+    const lines = step.summary.split('\n')
+    const at = lines.findIndex(l => l.startsWith('CHOICES MADE FOR YOU: 2 in '))
+    assert.ok(at > 0, step.summary)
+    assert.equal(lines[at + 1], '  D2 still open, nobody answered: May a guest see the thing?')
+    assert.equal(lines[at + 2], '  D1 from the repository: Use the existing helper? — Yes')
+  } finally {
+    cleanup(root)
+  }
+  const halted = shippedRepo()
+  try {
+    leanToCommit(halted.root, halted.change)
+    const { step } = run(halted.root, ['run', 'close', '--halt', 'stopped on purpose'], { expectExit: 1 })
+    assert.doesNotMatch(step.summary, /CHOICES MADE FOR YOU/)
+  } finally {
+    cleanup(halted.root)
+  }
+})
+
+test('a run told not to commit still completes with exit 0', () => {
+  const { root, change } = shippedRepo()
+  try {
+    leanToCommit(root, change, ['--no-commit'])
+    const { step } = run(root, ['run', 'close'])
+    assert.equal(step.exitCode, 0)
+    assert.equal(step.summary.split('\n')[0], `SHIP COMPLETE — ${change}`)
   } finally {
     cleanup(root)
   }
@@ -13243,6 +13546,179 @@ test('red proof: a solo test-first run says its proof was skipped, naming the so
     assert.equal(rpEvents(root).filter(e => e.type === 'red-proof').length, 0, 'no proof was made, so none is recorded')
   } finally {
     cleanup(root)
+  }
+})
+
+// --- the solo lane proves its own leading tests, with no agent added ---------
+
+/** A solo test-first run at its one batch, and `finish`, which records the lane and returns the final step. */
+function soloTestFirst({ profile = RP_PROFILE, flags = [] } = {}) {
+  const { root, change } = repo('tdd-thing', { tasks: TDD_TASKS })
+  file(root, PROFILE_PATH, profile)
+  const started = run(root, ['run', 'start', '--change', change, '--mode', 'solo', ...flags]).step
+  file(root, '.claude/ship/classified.json', TDD_CLASSIFIED)
+  const batch = run(root, [...started.then.argv]).step
+  assert.equal(batch.lanes.length, 1, 'solo is one lane')
+  // `wrote` is what a task reports it changed, where that is not the one leading test file.
+  const finish = (wrote = {}) =>
+    run(root, [...batch.then.argv], {
+      results: batch.lanes.map(lane => ({ tasks: lane.map(t => rpLane(t.id, wrote[t.id] ?? ['test/thing.test.mjs']).tasks[0]) }))
+    }).step
+  return { root, change, batch, brief: readFileSync(join(root, batch.spawns[0].promptPath), 'utf8'), finish }
+}
+const SOLO_RECORD = '.claude/ship/red-proof-exec.jsonl'
+
+test('red proof: a solo lane is given the line to run, and a file measured red there is a proof with no extra agent', () => {
+  const { root, batch, brief, finish } = soloTestFirst()
+  try {
+    assert.equal(batch.spawns.length, 1)
+    const line = brief.split('\n').find(l => l.includes('verify exec'))
+    assert.ok(line.includes(`--record ${join(realpathSync(root), SOLO_RECORD)}`) || line.includes(`--record ${join(root, SOLO_RECORD)}`), line)
+    assert.ok(line.endsWith(` --file '<path>'`), line)
+
+    file(root, 'test/thing.test.mjs', 'export {}\n')
+    measureUnit(root, 'node --test test/thing.test.mjs', 1, SOLO_RECORD)
+    const final = finish()
+    assert.equal(final.action, 'verify-final', final.reason)
+    rpNoBanner(final, 'after a red solo proof')
+    assert.deepEqual(rpEvents(root).filter(e => e.type === 'red-proof').map(e => e.counts.red), [1])
+    const judged = measuredJudge(root, final, [measuredUnit()])
+    assert.equal(judged.action, 'commit', judged.reason)
+    rpNoBanner(judged, 'at the final check of a proven solo run')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a solo lane whose leading file only ever passed is named, and nothing is claimed about when', () => {
+  const { root, finish } = soloTestFirst()
+  try {
+    file(root, 'test/thing.test.mjs', 'export {}\n')
+    measureUnit(root, 'node --test test/thing.test.mjs', 0, SOLO_RECORD)
+    measureUnit(root, 'node --test test/thing.test.mjs', 0, SOLO_RECORD)
+    const banner = rpBannerWith(finish(), RP_BANNERS.pass, 'test/thing.test.mjs')
+    assert.doesNotMatch(banner, /before any implementation/, 'the run did not see when the lane ran it')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a leading test the solo lane corrected, as it was told to, is shown red and not named as passing', () => {
+  const { root, finish } = soloTestFirst()
+  try {
+    file(root, 'test/thing.test.mjs', 'export {}\n')
+    for (const code of [0, 1, 0]) measureUnit(root, 'node --test test/thing.test.mjs', code, SOLO_RECORD)
+    rpNoBanner(finish(), 'after a corrected leading test')
+    assert.deepEqual(rpEvents(root).filter(e => e.type === 'red-proof').map(e => e.counts.red), [1])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a test file a later task of the solo lane wrote is not a leading test, and is not said to be unproven', () => {
+  const { root, finish } = soloTestFirst()
+  try {
+    for (const path of ['test/thing.test.mjs', 'test/later.test.mjs']) file(root, path, 'export {}\n')
+    measureUnit(root, 'node --test test/thing.test.mjs', 1, SOLO_RECORD)
+    rpNoBanner(finish({ 2.1: ['docs/guide.md', 'test/later.test.mjs'], 2.2: ['README.md'] }), 'with a later test file unmeasured')
+  } finally {
+    cleanup(root)
+  }
+  // The leading file itself is still owed a run.
+  const owed = soloTestFirst()
+  try {
+    for (const path of ['test/thing.test.mjs', 'test/other.test.mjs']) file(owed.root, path, 'export {}\n')
+    measureUnit(owed.root, 'node --test test/other.test.mjs', 1, SOLO_RECORD)
+    const banner = rpBannerWith(owed.finish({ 1.1: ['test/thing.test.mjs', 'test/other.test.mjs'] }), RP_BANNERS.notShown, 'test/thing.test.mjs')
+    assert.ok(!banner.includes('other.test.mjs'), banner)
+  } finally {
+    cleanup(owed.root)
+  }
+})
+
+test('red proof: the solo line, run by a shell as written, is measured under the command the run looks for', () => {
+  const leading = 'web/app/[id]/new page.test.mjs'
+  const { root, brief, finish } = soloTestFirst({ profile: { version: 1, unit: { command: 'node --test', cwd: 'web', single_file: 'node <path>' } } })
+  try {
+    file(root, leading, "throw new Error('not yet')\n")
+    const line = brief.split('\n').find(l => l.includes('verify exec')).trim().replace('<path>', leading)
+    // A runner started inside this suite would take itself for one of its files.
+    const env = { ...process.env }
+    delete env.NODE_TEST_CONTEXT
+    const ran = spawnSync('sh', ['-c', line.replace(/^interlock /, `"${process.execPath}" "${BIN}" `)], { cwd: root, encoding: 'utf8', env })
+    assert.equal(ran.status, 1, ran.stderr)
+    rpNoBanner(finish({ 1.1: [leading] }), 'after a red solo proof in a unit directory')
+    assert.deepEqual(rpEvents(root).filter(e => e.type === 'red-proof').map(e => e.counts.red), [1])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a solo lane that ran its tests some other way is told that its lines match no file, not that none was measured', () => {
+  const { root, finish } = soloTestFirst()
+  try {
+    file(root, 'test/thing.test.mjs', 'export {}\n')
+    measureUnit(root, 'npx node --test ./test/thing.test.mjs', 1, SOLO_RECORD)
+    const final = finish()
+    rpBannerWith(final, RP_BANNERS.skipped, 'npx node --test ./test/thing.test.mjs', 'none')
+    const judged = measuredJudge(root, final, [measuredUnit()])
+    assert.ok(!bannersOf(judged).some(b => /no run of a test file was measured/.test(b)), JSON.stringify(bannersOf(judged)))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a solo run whose profile has no single-file form says that, once, as a wave does', () => {
+  const { root, finish } = soloTestFirst({ profile: { version: 1, unit: { command: 'node --test' } } })
+  try {
+    file(root, 'test/thing.test.mjs', 'export {}\n')
+    const final = finish()
+    rpBannerWith(final, RP_BANNERS.skipped, 'unit.single_file')
+    const proofs = rpEvents(root).filter(e => e.type === 'red-proof')
+    assert.equal(proofs.length, 1)
+    assert.match(proofs[0].skipped, /single-file/)
+    const judged = measuredJudge(root, final, [measuredUnit()])
+    assert.deepEqual(rpBanners(judged, RP_BANNERS.skipped), [], 'said when it was judged, and not again')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: a resumed solo lane whose failing tests are already ticked is not told to write and break them', () => {
+  const { root, change } = soloTestFirst()
+  try {
+    const tasks = join(root, `openspec/changes/${change}/tasks.md`)
+    writeFileSync(tasks, readFileSync(tasks, 'utf8').replace('- [ ] 1.1', '- [x] 1.1'))
+    const batch = run(root, ['run', 'start', '--change', change, '--mode', 'solo']).step
+    assert.equal(batch.action, 'run-batch', batch.reason)
+    assert.deepEqual(batch.lanes.flat().map(t => t.id), ['2.1', '2.2'])
+    assert.equal(rpState(root).redWave, 1, 'the run still knows that it is test-first')
+    assert.doesNotMatch(readFileSync(join(root, batch.spawns[0].promptPath), 'utf8'), /LEADING TESTS|verify exec/)
+
+    // A test file the rest of the change edits is no leading test of this run.
+    file(root, 'test/thing.test.mjs', 'export {}\n')
+    const final = run(root, [...batch.then.argv], {
+      results: batch.lanes.map(lane => ({ tasks: lane.map(t => rpLane(t.id, ['test/thing.test.mjs']).tasks[0]) }))
+    }).step
+    rpNoBanner(final, 'on a resumed run with no leading task')
+    rpBannerWith(measuredJudge(root, final, [measuredUnit()]), RP_BANNERS.skipped, 'earlier run')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('red proof: only a solo test-first lane with a single-file form is given a proof line', () => {
+  const noForm = soloTestFirst({ profile: { version: 1, unit: { command: 'node --test' } } })
+  try {
+    assert.doesNotMatch(noForm.brief, /LEADING TESTS|verify exec/)
+  } finally {
+    cleanup(noForm.root)
+  }
+  const plain = soloTestFirst({ flags: ['--no-tdd'] })
+  try {
+    assert.doesNotMatch(plain.brief, /LEADING TESTS|verify exec/, 'a run that is not test-first')
+  } finally {
+    cleanup(plain.root)
   }
 })
 

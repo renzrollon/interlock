@@ -1846,8 +1846,8 @@ test('the exit-code contract documents the completed-but-unrecorded run', () => 
   const run = readFileSync(join(ROOT, 'lib', 'run.mjs'), 'utf8')
   assert.match(
     run,
-    /exitCode: haltReason \|\| !reconstructable \|\| !trajectoryComplete \? 1 : 0/,
-    'the three terms this doc claim is about'
+    /exitCode: haltReason \|\| !reconstructable \|\| !trajectoryComplete \|\| commitProblem\(summary\) \? 1 : 0/,
+    'the four terms this doc claim is about'
   )
   assert.match(
     docs,
@@ -1855,6 +1855,7 @@ test('the exit-code contract documents the completed-but-unrecorded run', () => 
     'docs/04 must not claim exit 1 means only a halt'
   )
   assert.match(docs, /still reads `SHIP COMPLETE`/, 'and must say the summary still reads complete')
+  assert.match(docs, /`SHIP NOT COMMITTED`/, 'the fourth term has a headline of its own to document')
 })
 
 test('no NEW degradation banner ships without a docs/04 section', () => {
@@ -1910,7 +1911,7 @@ test('run-judge banner prefix: every banner prefix of the run judge has a docs/0
   // Imported inside the test so a missing module fails this test by name, not the whole file at link time.
   const { RUN_JUDGE_BANNER_PREFIXES } = await import('../lib/run-judge.mjs')
   const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
-  assert.equal(RUN_JUDGE_BANNER_PREFIXES.length, 5)
+  assert.equal(RUN_JUDGE_BANNER_PREFIXES.length, 7)
   assert.ok(RUN_JUDGE_BANNER_PREFIXES.every(p => /^[A-Z][A-Z ]+:$/.test(p)), 'each prefix is capitals ending in a colon')
   const missing = RUN_JUDGE_BANNER_PREFIXES.map(p => p.replace(/:$/, '')).filter(name => !new RegExp(`^### .*\`?${name}\`?`, 'm').test(docs))
   assert.deepEqual(missing, [], `a banner prefix with no \`### \` heading in docs/04-when-it-stops.md: ${missing.join(', ')}`)
@@ -3955,9 +3956,9 @@ test('an outcome that could not be written is reported and never fails the run',
   assert.match(run, /if \(!outcome\.written\) ctx\.warn\(`outcome not recorded/)
   assert.match(run, /losing a corpus line must not fail the run/)
   assert.match(run, /RUN NOT RECONSTRUCTABLE/, 'the trajectory check is the fatal one')
-  // Every term in the exit code is trajectory-side or the halt itself; the
-  // outcome corpus appears in none of them.
-  assert.match(run, /exitCode: haltReason \|\| !reconstructable \|\| !trajectoryComplete \? 1 : 0/)
+  // Every term in the exit code is trajectory-side, the halt itself or a commit
+  // that was owed and is not on record; the outcome corpus appears in none of them.
+  assert.match(run, /exitCode: haltReason \|\| !reconstructable \|\| !trajectoryComplete \|\| commitProblem\(summary\) \? 1 : 0/)
   assert.match(run, /TRAJECTORY APPEND FAILED/, 'and a lost trajectory line is the fatal one too')
 })
 

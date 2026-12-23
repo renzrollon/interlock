@@ -490,6 +490,19 @@ test('fix-tests resolves the typecheck and lint commands, the only supplier a sh
   assert.ok(contract.includes('never discovered'), 'shared/TEST-PROFILE.md no longer says build.timeout_ms is never discovered')
 })
 
+test('fix-tests runs the unit command under the profile env, and the profile contract says who else does', () => {
+  const skill = readFileSync(join(SKILLS_DIR, 'fix-tests', 'SKILL.md'), 'utf8')
+  assert.match(skill, /Run the unit command[^.]*`unit\.env`/)
+  // One paragraph states it for every later run: a partial run or the final assert without it is another suite.
+  const every = skill.split('\n').find(l => l.includes('`unit.env`') && l.includes('`e2e.env`'))
+  assert.ok(every, 'fix-tests no longer says which runs take the profile env')
+  for (const token of [/every run/i, /flake/i, /affected/i, /full/i, /--e2e/]) assert.match(every, token)
+  const row = readFileSync(join(ROOT, 'shared', 'TEST-PROFILE.md'), 'utf8').split('\n').find(l => l.startsWith('| `env` |'))
+  for (const token of ['verify exec', 'verify probe', '--compute-base', 'unit.env', 'TEST ENV NOT SET:']) {
+    assert.ok(row.includes(token), `the env row no longer says ${token}`)
+  }
+})
+
 test('fix-tests mirrors into an existing .claude/CLAUDE.md, never recreating a root one', () => {
   // A plugin repository keeps its instructions in `.claude/CLAUDE.md`, because
   // `claude plugin validate --strict` rejects a `CLAUDE.md` at the plugin root.
@@ -2929,6 +2942,33 @@ test('the spec skill validates the change by name and never runs a bare openspec
   const lines = fencedLines(join(SKILLS_DIR, 'spec', 'SKILL.md'))
   assert.ok(lines.includes('openspec validate "<name>"'), 'skills/spec/SKILL.md must run `openspec validate "<name>"`')
   assert.ok(!lines.includes('openspec validate'), 'a fenced bare `openspec validate` validates nothing')
+})
+
+test('the spec skill lists every way to a forbidden outcome and decides two readings by an example, and the gate asks both', () => {
+  // Two gaps that let a defect through a spec that reads well: a prohibition specified for the one
+  // obvious case, and a sentence with two readings where nobody worked out what the chosen one does.
+  const bullet = (text, title, where) => {
+    const line = text.split('\n').find(l => l.startsWith(`- **${title}`))
+    assert.ok(line, `${where} lost its "${title}" bullet`)
+    return line
+  }
+  const holds = (line, tokens, where) => {
+    for (const token of tokens) assert.ok(line.includes(token), `${where} must carry ${token}`)
+  }
+  const spec = readFileSync(join(SKILLS_DIR, 'spec', 'SKILL.md'), 'utf8')
+  const rubric = readFileSync(join(SKILLS_DIR, 'review-artifacts', 'rubric.md'), 'utf8')
+  const ways = bullet(spec, 'Every way to a forbidden outcome', 'skills/spec/SKILL.md')
+  holds(ways, ['`must never`', '`only`', 'entry point', 'interlock-graph consumers', 'another way', 'not yet migrated', 'already changed something', 'what is unchanged', 'ledger row that accepts it', 'the change adds', 'defeats what the requirement promises', '`covered by task N`', '`interlock ready`'], 'the spec skill')
+  holds(bullet(spec, 'Two readings', 'skills/spec/SKILL.md'), ['example', 'who acts', '`resolution`', 'is a scenario'], 'the spec skill')
+  assert.ok(spec.indexOf(ways) > spec.indexOf('### Gates while generating') && spec.indexOf(ways) < spec.indexOf('### Task shape for ship'), 'the bullets sit with the other gates')
+
+  holds(bullet(rubric, 'Every way to a forbidden outcome', 'rubric.md'), ['in the code as it stands', 'entry point', 'unmigrated', 'changes something first', 'by file', 'the change adds', 'defeats what the requirement promises', 'suggestion'], 'the rubric')
+  holds(bullet(rubric, 'Worked example', 'rubric.md'), ['two readings', 'nobody would ask for'], 'the rubric')
+  const blocker = rubric.slice(rubric.lastIndexOf('## What a blocker is'))
+  // Bounded, or any way found in code the change never touches would stop it.
+  assert.match(blocker, /a way to a forbidden outcome that no scenario closes and no ledger row accepts, when the change adds that way or it defeats what the requirement promises/)
+
+  assert.match(readFileSync(join(ROOT, 'shared', 'DECISION-LEDGER.md'), 'utf8'), /two readings[\s\S]{0,120}worked example/)
 })
 
 test('the bootstrap skill validates the specs it wrote with openspec validate --specs', () => {

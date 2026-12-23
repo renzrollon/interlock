@@ -286,6 +286,35 @@ test('a receipt with an unobserved remediation count leaves the denominator shor
   }
 })
 
+test('a refused commit is no first-pass ship, an unknown one is not observed, and the report says both', () => {
+  const dir = root()
+  try {
+    trajectory(dir, 'run-clean', [{ type: 'run-start' }, { ...RECEIPT }])
+    trajectory(dir, 'run-refused', [{ type: 'run-start' }, { ...RECEIPT, commit: null, committed: false, commitProblem: 'refused' }])
+    trajectory(dir, 'run-unknown', [{ type: 'run-start' }, { ...RECEIPT, commit: null, committed: null, commitProblem: 'unknown' }])
+    // Told not to commit: a first-pass run, as before.
+    trajectory(dir, 'run-skipped', [{ type: 'run-start' }, { ...RECEIPT, commit: null, committed: false }])
+    const report = buildReport(dir)
+    const first = report.indicators.firstPassShip
+    assert.equal(first.firstPassRuns, 2)
+    assert.equal(first.rate.observedOf, 3)
+    assert.equal(first.rate.notObserved, 1)
+    assert.deepEqual(first.commits, { refused: 1, unknown: 1 })
+    const text = formatReport(report)
+    assert.match(text, /commit refused: 1 run\(s\), counted and not a first pass/)
+    assert.match(text, /commit unknown: 1 run\(s\), not observed/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  const quiet = root()
+  try {
+    trajectory(quiet, 'run-clean', [{ type: 'run-start' }, { ...RECEIPT }])
+    assert.doesNotMatch(formatReport(buildReport(quiet)), /commit (refused|unknown):/)
+  } finally {
+    rmSync(quiet, { recursive: true, force: true })
+  }
+})
+
 test('a halted run is not a first-pass ship even with zero remediation rounds', () => {
   const dir = root()
   try {

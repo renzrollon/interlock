@@ -153,6 +153,46 @@ test('a solo lane of low-tier tasks is briefed as the whole change at the full-r
   )
 })
 
+test('a solo test-first lane is told to show its leading tests red with the measured line, and no other lane is', () => {
+  const proofLine = "interlock verify exec --kind unit --record /r.jsonl --file '<path>'"
+  const solo = assembleFromSource(laneOf(2, ['1.1', '1.3', '1.4'], { solo: true, proofLine }))
+  assert.ok(solo.includes(`\n  ${proofLine}\n`), 'the line stands alone, so it can be copied whole')
+  assert.ok(solo.indexOf(proofLine) < solo.indexOf('CONTEXT —'), 'before the reading list')
+  assert.match(solo, /before you write any implementation/)
+  assert.match(solo, /Each must fail/)
+  // Which run counts, where the path starts, and when the line stops proving anything.
+  for (const token of [/from the repository root/, /once one of them fails/, /only ever passed is named/, /not use it once you have started the implementation/]) {
+    assert.match(solo, token)
+  }
+  assert.doesNotMatch(assembleFromSource(laneOf(2, ['1.1', '1.3', '1.4'], { proofLine })), /LEADING TESTS/)
+})
+
+test('every form of the briefing says what makes a test worth having and what a replaced rule leaves behind', () => {
+  for (const tier of TIERS) {
+    for (const input of [laneOf(tier), laneOf(tier, ['1.1', '1.3', '1.4'], { solo: true }), laneOf(tier, ['1.1'])]) {
+      const prompt = assembleFromSource(input)
+      for (const token of [
+        /fails for a wrong behaviour no other test catches/,
+        /the refusal, the boundary, another way in/,
+        /what must not have changed/,
+        /what a caller can observe/,
+        /test title, comment and doc line in its files that still states the old one/
+      ]) {
+        assert.match(prompt, token)
+      }
+    }
+  }
+})
+
+test('every form of the briefing keeps a lane out of the test files of a task it was not given', () => {
+  for (const input of [laneOf(2), laneOf(2, ['1.1']), laneOf(2, ['1.1', '1.3', '1.4'], { solo: true })]) {
+    const prompt = assembleFromSource(input)
+    assert.match(prompt, /tests for your code are a task you were not given/)
+    assert.match(prompt, /do not write in that task's test files/)
+    assert.match(prompt, /name the missing case in your packet/)
+  }
+})
+
 test('the same lane without the solo flag is the ordinary tier-2 lane prompt', () => {
   const prompt = assembleFromSource(laneOf(2))
   assert.match(prompt, /Your tier is 2\./)

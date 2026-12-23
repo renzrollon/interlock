@@ -253,6 +253,13 @@ test('the commit briefing publishes the commit stage, which is what unblocks the
   assert.match(prompt, /never `git add -A`, never amend, never push/)
 })
 
+test('the commit briefing asks for git\'s refusal and forbids every way around it', () => {
+  const prompt = assembleCommitPrompt({ change: 'add-widget', stageIndex: 3 })
+  for (const token of ['ok:false', '`detail`', 'git setting', 'skip a hook', 'sign another way', '`sha`']) {
+    assert.ok(prompt.includes(token), token)
+  }
+})
+
 test('the lean commit briefing carries no autonomy-ladder line', () => {
   // The ladder record belongs to the strict tail, which this program does not
   // emit. A lean run that recorded it would be writing a ladder entry for a run

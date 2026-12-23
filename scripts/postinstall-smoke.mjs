@@ -512,7 +512,7 @@ export const INVENTORY = [
   },
   { bin: I, argv: ['run', 'judge', '--context', 'final', '--results', '{in}/empty.json', '--json'], codes: [0], keys: ['action', 'then.argv'], check: action('handoff') },
   { bin: I, argv: ['run', 'commit', '--results', '{in}/review-ok.json', '--json'], codes: [0], keys: ['action', 'then.argv'], check: action('commit') },
-  { bin: I, argv: ['run', 'close', '--json'], codes: [0], keys: ['action', 'exitCode', 'summary'], check: action('complete') },
+  { bin: I, argv: ['run', 'close', '--results', '{in}/committed.json', '--json'], codes: [0], keys: ['action', 'exitCode', 'summary'], check: action('complete') },
 
   // Run B, strict: the review step reads every dimension's rubric from the install
   // (lib/run.mjs REVIEW_DIMENSIONS_DIR), which `--help` cannot prove. A review that finds a
@@ -659,6 +659,7 @@ function prepare(scratch, repo) {
   input('blocker.json', [{ dimension: 'qa', findings: [{ severity: 'blocker', file: 'src/a.mjs', line: 1, title: 't', description: 'd', evidence: 'src/a.mjs:1' }] }])
   input('empty.json', [])
   input('review-ok.json', { ok: true })
+  input('committed.json', { ok: true, sha: 'abc1234' })
   input('pr-review.json', {
     head: 'b'.repeat(40),
     surviving: [{ severity: 'warning', dimension: 'qa', file: 'src/a.mjs', line: 2, title: 'y is unused', description: 'd', preExisting: true }],
