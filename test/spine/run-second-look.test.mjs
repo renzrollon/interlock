@@ -31,7 +31,7 @@ const TEST = 'test/b.test.mjs > saves: Error: Test timed out in 5000ms.'
 
 /** A final verdict, as the run judges it, beside the unit result it was judged from. */
 function judged(over = {}, { profile = PROFILE, others = [], opts = {} } = {}) {
-  const result = { kind: 'unit', exitCode: 1, total: 40, passed: 38, failed: 2, skipped: 0, failedFiles: over.timedOut ? undefined : 2, failures: ['api', 'saves'], timedOut: [HOOK, TEST], ...over }
+  const result = { kind: 'unit', exitCode: 1, total: 40, passed: 38, failed: 2, skipped: 0, errors: 0, failedFiles: over.timedOut ? undefined : 2, failures: ['api', 'saves'], timedOut: [HOOK, TEST], ...over }
   const verdict = judgeVerification(planVerification(profile, { context: 'final' }), [result, ...others], { context: 'final', ...opts })
   return { verdict, result }
 }
@@ -151,8 +151,27 @@ test('every file the runner counts as failed is one the look runs again', () => 
   assert.match(look({ ...hook, failedFiles: 2 }).refused, /2 test files failed and the timeouts are in 1/)
   assert.deepEqual(look({ ...hook, failedFiles: 1 }).commands.map(c => c.path), ['test/a.test.mjs'])
   assert.match(look({ ...hook, failedFiles: undefined }).refused, /no count of failed test files/)
+  // jest's `afterAll` is the same: its suite fails and no test of it does.
+  const jest = 'test/a.test.mjs: thrown: "Exceeded timeout of 5000 ms for a hook.'
+  assert.match(look({ ...hook, failures: undefined, failedFiles: undefined, timedOut: [jest] }).refused, /no count of failed test files/)
   // A test's own timeout is a counted test, so it needs no second count.
   assert.ok(look({ passed: 39, failed: 1, failedFiles: undefined, failures: ['saves'], timedOut: [TEST] }).commands)
+})
+
+test('an error the runner reports outside any test is a failure no count shows', () => {
+  // vitest: `Test Files 1 failed | 1 passed`, `Tests 1 failed | 1 passed`, `Errors 1 error`.
+  const one = { passed: 39, failed: 1, failedFiles: 1, failures: ['saves'], timedOut: [TEST] }
+  assert.ok(look(one).commands)
+  assert.match(look({ ...one, errors: 1 }).refused, /1 error outside any test/)
+  assert.match(look({ ...one, errors: undefined }).refused, /did not say whether the runner reported errors outside its tests/)
+  assert.equal(look({ ...one, failures: ['saves', "Unhandled TypeError: Cannot read properties of undefined (reading 'x')"] }), null)
+})
+
+test('two tests whose names differ by a time are two tests', () => {
+  for (const [a, b] of [['retries after 1s', 'retries after 5s'], ['polls every 100ms', 'polls every 200 ms']]) {
+    const plan = look({ failures: [a, b], timedOut: [`test/b.test.mjs > ${a}: Test timed out in 5000ms`, `test/b.test.mjs > ${b}: Test timed out in 5000ms`] })
+    assert.equal(plan.timedOut, 2, a)
+  }
 })
 
 test('a name with the runner\'s time beside it is the same name, and one test listed two ways is one', () => {
@@ -187,22 +206,32 @@ test('a suite cut short at its first failure earns no look, with or without an e
 
 test('a command that stops at its first failure earns no look, whatever its counts say', () => {
   const at = (command, env) => look({}, { profile: { unit: { ...PROFILE.unit, command, ...(env ? { env } : {}) } } })
-  for (const command of ['npx vitest run --bail 1', 'vitest run --bail=1', 'jest --bail', 'pytest -x', 'pytest --maxfail=2', 'pytest --exitfirst -q', 'pytest -xvs', 'pytest -xq', 'python -m pytest -vx tests', 'sh -c "pytest -x"', 'tsc -b && vitest run --bail 1', 'mocha -b', 'go test -failfast ./...', 'playwright test --max-failures=1'])
+  for (const command of ['npx vitest run --bail 1', 'vitest run --bail=1', 'jest --bail', 'pytest -x', 'pytest --maxfail=2', 'pytest --exitfirst -q', 'pytest -xvs', 'pytest -xq', 'python -m pytest -vx tests', 'sh -c "pytest -x"', 'tsc -b && vitest run --bail 1', 'mocha -b',
+    'cd web; vitest run --bail 1', 'set -e; vitest run --bail 1', 'export CI=1; pytest -x', 'source .venv/bin/activate; pytest -x', 'npm run ci -- --bail 1', 'yarn ci --bail',
+    '(cd api && pytest -x)', 'pytest -x; echo done', 'pytest -x|tee out.log', 'PYTEST_ADDOPTS=-x pytest', 'pytest -xn4', 'pytest -xn auto', 'pytest -xvn 4', 'pytest -xrs', 'pytest -xk api', 'mocha -bR dot', 'go test -failfast ./...', 'playwright test --max-failures=1'])
     assert.match(at(command).refused, /stops at a failure/, command)
   assert.match(at('pytest', { PYTEST_ADDOPTS: '-x' }).refused, /stops at a failure/)
-  for (const command of ['npm test', 'vitest run --bail 0', 'vitest run --bail=0', 'node --test-timeout=200 --test', 'pytest -rx', 'tsc -b && vitest run', 'bash -x run.sh', 'cd web && npm test', 'npm ci && npm run build && npm test'])
+  for (const command of ['npm test', 'vitest run --bail 0', 'vitest run --bail=0', 'node --test-timeout=200 --test', 'pytest -rx', 'tsc -b && vitest run', 'bash -x run.sh', 'cd web && npm test', '(cd web && npm test)',
+    'npm ci && npm run build && npm test', 'npm run lint && npm run typecheck && vitest run', 'nvm use 20 && npm test', 'corepack enable && pnpm test', 'sh -c "npm test"',
+    'pnpm -r --no-bail test', 'npm-run-all --continue-on-error test:unit test:api', 'npm test && npm run build'])
     assert.ok(at(command).commands, command)
 })
 
 test('two suites chained with && earn no look: the first one\'s failure leaves the second unrun', () => {
   const at = command => look({}, { profile: { unit: { ...PROFILE.unit, command } } })
-  assert.match(at('npm run test:unit && npm run test:api').refused, /chains more than one command with &&/)
+  for (const command of ['npm run test:unit && npm run test:api', 'npm run ci:unit && npm run ci:api', 'npm run ci && npm run e2e', 'cd web; npm run a && npm run b', 'npm run build:test && npm test', 'set -e; npm run a; npm run b', 'bash -ec "npm run a; npm run b"',
+    'npm run a; npm run b', 'npm run a || exit 1; npm run b', 'echo y | npm test && npm run e2e', 'set -o errexit\nnpm run a\nnpm run b', 'npm run a & npm run b', 'npm test $(npm run e2e)',
+    'corepack pnpm test:unit && corepack pnpm test:api', 'nvm exec 20 npm run test:unit && nvm exec 20 npm run test:api'])
+    assert.match(at(command).refused, /runs more than one command/, command)
+  // One command that runs several suites, and ends at the first that fails unless it is told not to.
+  for (const command of ['run-s test:unit test:api', 'npm-run-all test:unit test:api', 'pnpm -r test', 'npx turbo run test', 'yarn workspaces run test', 'make test'])
+    assert.match(at(command).refused, /stops at a failure/, command)
 })
 
 test('a path a package\'s runner printed may be another package\'s file, and is then no file', () => {
   const at = (listing, text = TEST, unit = {}) =>
     look({ passed: 39, failed: 1, failedFiles: 1, failures: ['saves'], timedOut: [text] }, { listing, profile: { unit: { ...PROFILE.unit, ...unit } } })
-  assert.match(at(['test/b.test.mjs', 'packages/api/test/b.test.mjs']).refused, /named no test file/)
+  assert.match(at(['test/b.test.mjs', 'packages/api/test/b.test.mjs']).refused, /test\/b\.test\.mjs is also the end of another file's path/)
   assert.ok(at(['test/b.test.mjs', 'packages/api/test/other.test.mjs']).commands)
   assert.ok(at(['test/b.test.mjs', 'packages/api/test/b.test.mjs'], TEST.replace('test/b', '/repo/test/b')).commands, 'an absolute path is one file')
   assert.ok(at(['web/test/b.test.mjs', 'api/test/b.test.mjs'], TEST, { cwd: 'web' }).commands, 'and so is one under the unit directory')
@@ -380,6 +409,7 @@ test('only the final gate\'s briefing asks for the timeouts, because only it act
   assert.match(brief('final'), /name as `failures` has it/)
   assert.match(brief('final'), /`cancelled`/)
   assert.match(brief('final'), /`failedFiles`/)
+  assert.match(brief('final'), /`errors`/)
   for (const context of ['final', 'inter-wave']) assert.match(brief(context), /`skipped`/, 'both sides of the comparison')
   assert.doesNotMatch(brief('inter-wave'), /timedOut/)
 })

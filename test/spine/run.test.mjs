@@ -4878,7 +4878,7 @@ function timedOutFinal(over = {}, { single = false, measured = 'node --test', be
       {
         results: [
           {
-            kind: 'unit', exitCode: 1, total: 9, passed: 7, failed: 2, failedFiles: 1, failures: ['connects', 'saves'],
+            kind: 'unit', exitCode: 1, total: 9, passed: 7, failed: 2, failedFiles: 1, errors: 0, failures: ['connects', 'saves'],
             timedOut: ['test/slow.test.mjs > connects: Hook timed out in 10000ms.', 'test/slow.test.mjs > saves: Test timed out in 5000ms.'],
             ...over
           }
@@ -4959,6 +4959,11 @@ test('a real failure beside a timeout halts, however the runner counts the two',
   assert.deepEqual(noSecondLook({ failures: ['saves', typeError], timedOut: twice }), [])
   const [said] = noSecondLook({ failures: ['saves'], timedOut: twice })
   assert.match(said, /^SECOND LOOK NOT TAKEN: .*2 tests failed or were cancelled, and it named 1 timeout/)
+})
+
+test('an error outside any test beside a timeout halts, though every count of tests and files is right', () => {
+  const [said] = noSecondLook({ errors: 1 })
+  assert.match(said, /^SECOND LOOK NOT TAKEN: .*1 error outside any test/)
 })
 
 test('a suite cut short at its first failure halts, with an earlier green check and without one', () => {
