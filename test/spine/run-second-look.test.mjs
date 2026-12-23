@@ -4,7 +4,9 @@
 // failure that gets past the gate, and a suite that goes green with a part of it unrun.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { LIMITS, formatLimits } from '../../lib/limits.mjs'
@@ -13,6 +15,7 @@ import { assembleVerifyPrompt } from '../../lib/prompts/verify.mjs'
 import {
   SECOND_LOOK_BANNER_PREFIXES,
   SECOND_LOOK_STATUS,
+  changedSince,
   isRunnerTimeout,
   judgeSecondLook,
   noteGreenUnit,
@@ -28,7 +31,7 @@ const TEST = 'test/b.test.mjs > saves: Error: Test timed out in 5000ms.'
 
 /** A final verdict, as the run judges it, beside the unit result it was judged from. */
 function judged(over = {}, { profile = PROFILE, others = [], opts = {} } = {}) {
-  const result = { kind: 'unit', exitCode: 1, total: 40, passed: 38, failed: 2, skipped: 0, failures: ['api', 'saves'], timedOut: [HOOK, TEST], ...over }
+  const result = { kind: 'unit', exitCode: 1, total: 40, passed: 38, failed: 2, skipped: 0, failedFiles: over.timedOut ? undefined : 2, failures: ['api', 'saves'], timedOut: [HOOK, TEST], ...over }
   const verdict = judgeVerification(planVerification(profile, { context: 'final' }), [result, ...others], { context: 'final', ...opts })
   return { verdict, result }
 }
@@ -37,7 +40,7 @@ const EARLIER = { total: 40, skipped: 0 }
 const look = (over, how = {}) =>
   planSecondLook({
     ...judged(over, how), profile: how.profile ?? PROFILE, root: '/repo', exists: how.exists ?? (() => true),
-    measured: how.measured ?? true, durationMs: how.durationMs, earlier: 'earlier' in how ? how.earlier : EARLIER
+    measured: how.measured ?? true, durationMs: how.durationMs, listing: how.listing, earlier: 'earlier' in how ? how.earlier : EARLIER
   })
 
 // --- what counts as a timeout ---------------------------------------------------
@@ -70,6 +73,8 @@ test('isRunnerTimeout: an assertion, an application\'s timeout and an aborted pa
     'a.test.ts: AxiosError: timeout of 5000ms exceeded',
     'a.test.ts: Error: connect ETIMEDOUT 10.0.0.1:5432',
     'a.test.ts: Error: Request timed out',
+    'a.test.mjs: Error: Script execution timed out after 1000ms',
+    'a.test.ts: Error: Query execution timed out after 30000 ms',
     'panic: test timed out after 10m0s',
     'unit step ended at the shell tool\'s timeout of 120000 ms',
     'a.test.ts > reports a job that timed out',
@@ -124,8 +129,43 @@ test('a pure timeout under node:test, which counts it as cancelled, still earns 
   assert.equal(look({ passed: 39, failed: 0, cancelled: 1, failures: ['x'], timedOut: [under('x')] }), null, 'cancelled by a parent that did not time out')
 })
 
+test('under node:test a failed test is never a timeout, whatever a timed-out suite adds to the list', () => {
+  // The suite is a timeout of its own and no test, so the counts alone leave room for one real failure.
+  const suite = {
+    total: 14, passed: 11, failed: 1, cancelled: 2, failures: ['api', 'api > x', 'api > y'],
+    timedOut: [
+      "test/a.test.mjs > api: 'test timed out after 50ms'",
+      "test/a.test.mjs > api > x: 'test did not finish before its parent and was cancelled'",
+      "test/a.test.mjs > api > y: 'test did not finish before its parent and was cancelled'"
+    ]
+  }
+  const how = { opts: {}, earlier: { total: 14, skipped: 0 } }
+  for (const over of [suite, { ...suite, failures: ['api', 'x', 'y', 'x'] }, { ...suite, cancelled: undefined }, { ...suite, failedFiles: undefined }])
+    assert.match(look(over, how).refused, /1 test failed, and node:test counts a timeout as cancelled/, JSON.stringify(over.failures))
+  assert.ok(look({ ...suite, passed: 12, failed: 0 }, how).commands, 'and without it the look is taken')
+})
+
+test('every file the runner counts as failed is one the look runs again', () => {
+  // vitest counts a suite's own hook as no failed test: one such timeout and one real failure read `1 failed`.
+  const hook = { passed: 39, failed: 1, failures: ['api'], timedOut: [HOOK] }
+  assert.match(look({ ...hook, failedFiles: 2 }).refused, /2 test files failed and the timeouts are in 1/)
+  assert.deepEqual(look({ ...hook, failedFiles: 1 }).commands.map(c => c.path), ['test/a.test.mjs'])
+  assert.match(look({ ...hook, failedFiles: undefined }).refused, /no count of failed test files/)
+  // A test's own timeout is a counted test, so it needs no second count.
+  assert.ok(look({ passed: 39, failed: 1, failedFiles: undefined, failures: ['saves'], timedOut: [TEST] }).commands)
+})
+
+test('a name with the runner\'s time beside it is the same name, and one test listed two ways is one', () => {
+  const slow = "test/a.test.mjs > slow: 'test timed out after 100ms'"
+  const pure = { passed: 39, failed: 0, cancelled: 1, failedFiles: undefined, timedOut: [slow] }
+  for (const name of ['slow (101.950375ms)', 'slow 5003ms', "slow (101.95ms) 'test timed out after 100ms'", '✖ slow (101.95ms)', 'test at test/a.test.mjs:2:25 ✖ slow (101.95ms)', '1) slow'])
+    assert.ok(look({ ...pure, failures: [name] })?.commands, name)
+  const twice = { passed: 38, failed: 2, failedFiles: undefined, timedOut: [TEST], failures: ["test at test/b.test.mjs:2:25 ✖ saves [run 2] Error: Test timed out in 5000ms."] }
+  assert.match(look(twice, { exists: p => p === 'test/b.test.mjs' }).refused, /2 tests failed or were cancelled, and it named 1 timeout/)
+})
+
 test('a timeout only the failures name is looked at too', () => {
-  const plan = look({ failures: [HOOK, TEST], timedOut: [HOOK] })
+  const plan = look({ failedFiles: 2, failures: [HOOK, TEST], timedOut: [HOOK] })
   assert.deepEqual(plan.commands.map(c => c.path), ['test/a.test.mjs', 'test/b.test.mjs'])
 })
 
@@ -147,11 +187,53 @@ test('a suite cut short at its first failure earns no look, with or without an e
 
 test('a command that stops at its first failure earns no look, whatever its counts say', () => {
   const at = (command, env) => look({}, { profile: { unit: { ...PROFILE.unit, command, ...(env ? { env } : {}) } } })
-  for (const command of ['npx vitest run --bail 1', 'vitest run --bail=1', 'jest --bail', 'pytest -x', 'pytest --maxfail=2', 'pytest --exitfirst -q', 'mocha -b', 'go test -failfast ./...', 'playwright test --max-failures=1'])
+  for (const command of ['npx vitest run --bail 1', 'vitest run --bail=1', 'jest --bail', 'pytest -x', 'pytest --maxfail=2', 'pytest --exitfirst -q', 'pytest -xvs', 'pytest -xq', 'python -m pytest -vx tests', 'sh -c "pytest -x"', 'tsc -b && vitest run --bail 1', 'mocha -b', 'go test -failfast ./...', 'playwright test --max-failures=1'])
     assert.match(at(command).refused, /stops at a failure/, command)
   assert.match(at('pytest', { PYTEST_ADDOPTS: '-x' }).refused, /stops at a failure/)
-  for (const command of ['npm test', 'vitest run --bail 0', 'vitest run --bail=0', 'node --test-timeout=200 --test', 'pytest -xdist-off'])
+  for (const command of ['npm test', 'vitest run --bail 0', 'vitest run --bail=0', 'node --test-timeout=200 --test', 'pytest -rx', 'tsc -b && vitest run', 'bash -x run.sh', 'cd web && npm test', 'npm ci && npm run build && npm test'])
     assert.ok(at(command).commands, command)
+})
+
+test('two suites chained with && earn no look: the first one\'s failure leaves the second unrun', () => {
+  const at = command => look({}, { profile: { unit: { ...PROFILE.unit, command } } })
+  assert.match(at('npm run test:unit && npm run test:api').refused, /chains more than one command with &&/)
+})
+
+test('a path a package\'s runner printed may be another package\'s file, and is then no file', () => {
+  const at = (listing, text = TEST, unit = {}) =>
+    look({ passed: 39, failed: 1, failedFiles: 1, failures: ['saves'], timedOut: [text] }, { listing, profile: { unit: { ...PROFILE.unit, ...unit } } })
+  assert.match(at(['test/b.test.mjs', 'packages/api/test/b.test.mjs']).refused, /named no test file/)
+  assert.ok(at(['test/b.test.mjs', 'packages/api/test/other.test.mjs']).commands)
+  assert.ok(at(['test/b.test.mjs', 'packages/api/test/b.test.mjs'], TEST.replace('test/b', '/repo/test/b')).commands, 'an absolute path is one file')
+  assert.ok(at(['web/test/b.test.mjs', 'api/test/b.test.mjs'], TEST, { cwd: 'web' }).commands, 'and so is one under the unit directory')
+})
+
+test('the tree is held still for a root below the top of its git repository too', () => {
+  const top = mkdtempSync(join(tmpdir(), 'second-look-'))
+  const root = join(top, 'packages', 'web')
+  const git = (cwd, args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' })
+  try {
+    mkdirSync(join(root, 'src'), { recursive: true })
+    git(top, ['init', '-q'])
+    writeFileSync(join(root, 'src', 'a.mjs'), '1\n')
+    writeFileSync(join(root, 'new.mjs'), '1\n')
+    git(top, ['add', 'packages/web/src'])
+    git(top, ['commit', '-qm', 'base'])
+    const snapshot = () => {
+      git(top, ['add', '-A'])
+      const tree = git(top, ['write-tree']).trim()
+      git(top, ['reset', '-q'])
+      return tree
+    }
+    const before = snapshot()
+    writeFileSync(join(root, 'src', 'a.mjs'), '2\n')
+    writeFileSync(join(root, 'new.mjs'), '2\n')
+    const ctx = { root, deps: { snapshotTree: snapshot, gitText: git } }
+    assert.deepEqual(changedSince(ctx, { change: 'demo' }, before, {}), ['src/a.mjs'])
+    assert.deepEqual(changedSince(ctx, { change: 'demo' }, before, { reportedPaths: { 1.1: ['new.mjs'] } }).sort(), ['new.mjs', 'src/a.mjs'])
+  } finally {
+    rmSync(top, { recursive: true, force: true })
+  }
 })
 
 test('noteGreenUnit keeps what the last green check counted, and only a green one', () => {
@@ -182,7 +264,7 @@ test('a green, an excused and an unrun suite get no second look', () => {
 })
 
 test('every named file is planned one time, whole, from the profile\'s single-file form', () => {
-  const plan = look({ passed: 37, timedOut: [HOOK, TEST, 'test/b.test.mjs > loads: Error: Test timed out in 5000ms.'], failed: 3 })
+  const plan = look({ passed: 37, failedFiles: 2, timedOut: [HOOK, TEST, 'test/b.test.mjs > loads: Error: Test timed out in 5000ms.'], failed: 3 })
   assert.deepEqual(plan.commands, [
     { path: 'test/a.test.mjs', command: 'run test/a.test.mjs' },
     { path: 'test/b.test.mjs', command: 'run test/b.test.mjs' }
@@ -225,7 +307,7 @@ test('timeouts that cannot be looked at again are refused with the reason, never
   const refused = [
     [{ timedOut: ['api: Hook timed out in 10000ms.', TEST] }, {}, /named no test file/],
     [{}, { exists: p => p === 'test/a.test.mjs' }, /named no test file/],
-    [{ total: 100, passed: 100 - many.length, timedOut: many, failed: many.length, failures: many }, {}, /maxSecondLookFiles/],
+    [{ total: 100, passed: 100 - many.length, failedFiles: many.length, timedOut: many, failed: many.length, failures: many }, {}, /maxSecondLookFiles/],
     [{}, { profile: { unit: { command: 'npm test' } } }, /single_file/],
     [{ failed: undefined }, {}, /no count of failed tests/],
     [{ exitCode: 137 }, {}, /exit 137/],
@@ -297,6 +379,7 @@ test('only the final gate\'s briefing asks for the timeouts, because only it act
   // The two facts the count of failures cannot give: which test it is, and node:test's own count for it.
   assert.match(brief('final'), /name as `failures` has it/)
   assert.match(brief('final'), /`cancelled`/)
+  assert.match(brief('final'), /`failedFiles`/)
   for (const context of ['final', 'inter-wave']) assert.match(brief(context), /`skipped`/, 'both sides of the comparison')
   assert.doesNotMatch(brief('inter-wave'), /timedOut/)
 })

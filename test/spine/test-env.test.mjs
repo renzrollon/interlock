@@ -71,7 +71,11 @@ test('testEnv: a value that holds a reference anywhere is not a value, and nothi
     assert.deepEqual([present.set, present.missing], [{}, []], value)
     assert.deepEqual(testEnv({ unit: { env: { V: value } } }, 'unit', {}).missing, ['V'], value)
   }
-  for (const value of ['pa$$word', 'ends$', '^a$|b', 'cost $5', '[[1,2],[3]]', '{"a":{"b":{}}}', 'a < b > c', 'your-api-key']) {
+  // `$$` is one literal dollar, so a value that needs a `$` before a letter can be written.
+  for (const [value, set] of [['pa$$word', 'pa$word'], ['$$2b$$10$$N9qo', '$2b$10$N9qo'], ['$$$$', '$$']])
+    assert.deepEqual(testEnv({ unit: { env: { V: value } } }, 'unit', {}).set, { V: set }, value)
+  assert.deepEqual(testEnv({ unit: { env: { V: '$$$HOME' } } }, 'unit', {}).missing, ['V'], 'a dollar, then a reference')
+  for (const value of ['ends$', '^a$|b', 'cost $5', '[[1,2],[3]]', '{"a":{"b":{}}}', 'a < b > c', 'your-api-key']) {
     assert.deepEqual(testEnv({ unit: { env: { V: value } } }, 'unit', {}).set, { V: value }, value)
   }
 })

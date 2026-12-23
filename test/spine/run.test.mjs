@@ -4878,7 +4878,7 @@ function timedOutFinal(over = {}, { single = false, measured = 'node --test', be
       {
         results: [
           {
-            kind: 'unit', exitCode: 1, total: 9, passed: 7, failed: 2, failures: ['connects', 'saves'],
+            kind: 'unit', exitCode: 1, total: 9, passed: 7, failed: 2, failedFiles: 1, failures: ['connects', 'saves'],
             timedOut: ['test/slow.test.mjs > connects: Hook timed out in 10000ms.', 'test/slow.test.mjs > saves: Test timed out in 5000ms.'],
             ...over
           }
@@ -4989,7 +4989,7 @@ test('the second look is allowed at least the time the whole suite took', () => 
 test('a failed second look names the changed tree first and marks what it left out', () => {
   const names = Array.from({ length: LIMITS.haltFailingTests + 3 }, (_, i) => `test/slow${i}.test.mjs`)
   const { root, step } = timedOutFinal(
-    { total: 20, passed: 20 - names.length, failed: names.length, failures: names, timedOut: names.map(n => `${n} > x: Test timed out in 5000ms.`) },
+    { total: 20, passed: 20 - names.length, failed: names.length, failedFiles: names.length, failures: names, timedOut: names.map(n => `${n} > x: Test timed out in 5000ms.`) },
     { before: r => names.forEach(n => file(r, n, "import 'node:test'\n")) }
   )
   try {

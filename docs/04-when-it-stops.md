@@ -876,7 +876,7 @@ A comparison with an earlier check could not be made, so the run says so instead
 
 ### `TEST ENV NOT SET`
 
-The test profile's `env` names a variable without a value, and the environment the check ran in had none either. A name has no value when the profile's is empty, a `<…>` placeholder, or text that holds a reference (`$NAME`, `${{ … }}`, `{{ … }}`, `[[NAME]]`), because nothing expands a reference here. The command ran without the variable. The banner names the check, each kind and each variable, never a value. `interlock verify exec` says the same on standard error and keeps the names on its record line; `verify probe` and `verify coverage --compute-base` say it on standard error.
+The test profile's `env` names a variable without a value, and the environment the check ran in had none either. A name has no value when the profile's is empty, a `<…>` placeholder, or text that holds a reference (`$NAME`, `${{ … }}`, `{{ … }}`, `[[NAME]]`), because nothing expands a reference here; `$$` writes one literal `$`. The command ran without the variable. The banner names the check, each kind and each variable, never a value. `interlock verify exec` says the same on standard error and keeps the names on its record line; `verify probe` and `verify coverage --compute-base` say it on standard error.
 
 **What to do.** Set the variable in the shell that starts the run, or write its value in `unit.env` or `e2e.env` when it is not a secret. Until then a red check may be the missing variable and not the code, and a green one may have skipped the tests that need it.
 
@@ -897,8 +897,8 @@ The files nobody named count as passed, so the full run has to have been a whole
 - `SECOND LOOK NOT TAKEN`: every failure the run named was a timeout and the look could not be made, so the run halts. The banner gives the cause:
   - the profile has no usable `unit.single_file`, or a timeout names no test file;
   - more files timed out than the bound, or they could take longer than the time bound;
-  - the counts leave room for a failure nobody named: more tests failed or were cancelled than timeouts were named (node:test counts a timeout as cancelled), or the counts do not add up to the total;
-  - the full run did not end by itself, no line of `interlock verify exec` measured that command since it was planned, or the command stops at its first failure (`--bail`, `-x`);
+  - the counts leave room for a failure nobody named: more test files failed than the timeouts are in, more tests failed or were cancelled than timeouts were named, a test failed under node:test (which counts a timeout as cancelled), or the counts do not add up to the total;
+  - the full run did not end by itself, no line of `interlock verify exec` measured that command since it was planned, or the command stops at a failure (`--bail`, `-x`) or chains two suites with `&&`;
   - no earlier check of the run was green, or the full run counted fewer tests or skipped more than that check did. A suite cut short skips the tests it never reached. So does a suite hook that times out under vitest (`beforeAll`), and the counts cannot tell the two apart, so that one halts too.
 
 One failure that is not a timeout, and there is no second look: the halt is the ordinary one, and no banner is added. Each failure is held to the timeouts by which test it is, never by how many there are. A pattern of the runners' own words decides what a timeout is, and an application's timeout (`ETIMEDOUT`, `Request timed out`, superagent's `Timeout of 5000ms exceeded`) is not one.
