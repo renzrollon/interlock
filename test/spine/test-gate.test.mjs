@@ -183,6 +183,42 @@ test('test gate: checkProfile names a changed command with label, path, key and 
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+test('test gate: checkProfile names a changed single_file, and each variable of env that changed, never its value', async () => {
+  const root = fresh()
+  const secret = 'sentinel-5f2c'
+  try {
+    const unit = { ...PROFILE.unit, single_file: 'node --test <path>', env: { KEPT: secret, CHANGED: `${secret}-1`, GONE: secret } }
+    const { gate, manifest } = await started(root, { ...PROFILE, unit })
+    assert.deepEqual(gate.checkProfile(root, manifest, 'final check'), [])
+    assert.ok(!JSON.stringify(manifest).includes(secret), 'the record holds a digest of a value and not the value')
+
+    const env = { KEPT: secret, CHANGED: `${secret}-2`, NODE_OPTIONS: `--test-name-pattern=${secret}`, [`KEY=${secret}`]: '' }
+    writeProfile(root, { ...PROFILE, unit: { ...unit, single_file: 'true', env }, e2e: { env: [secret] } })
+    const [text] = gate.checkProfile(root, manifest, 'final check')
+    assert.ok(text.startsWith('TEST PROFILE CHANGED:'))
+    assert.ok(text.includes('unit.single_file was "node --test <path>", now "true"'), text)
+    assert.match(text, /unit\.env changed: CHANGED, GONE \(removed\), NODE_OPTIONS \(added\), and 1 name that is not a variable name/)
+    assert.match(text, /e2e\.env changed/)
+    assert.ok(!text.includes('KEPT') && !text.includes(secret) && !/[0-9a-f]{64}/.test(text), text)
+    assert.ok(!text.includes('no recorded command changed'))
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('test gate: a record an earlier release made holds no single_file and no env, and neither reads as changed', async () => {
+  const root = fresh()
+  try {
+    const unit = { ...PROFILE.unit, single_file: 'node --test <path>', env: { CI: '1' } }
+    const { gate, manifest } = await started(root, { ...PROFILE, unit })
+    const recorded = manifest.testGate.profile
+    delete recorded.env
+    recorded.commands = recorded.commands.filter(c => c.key !== 'unit.single_file')
+    writeProfile(root, { ...PROFILE, unit, notes: 'two' })
+    const [text] = gate.checkProfile(root, manifest, 'final check')
+    assert.match(text, /no recorded command changed/)
+    assert.doesNotMatch(text, /single_file|unit\.env/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 test('test gate: checkProfile has a form for a notes-only change, a removed file and an unparseable file', async () => {
   const root = fresh()
   try {

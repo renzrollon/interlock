@@ -1911,7 +1911,7 @@ test('run-judge banner prefix: every banner prefix of the run judge has a docs/0
   // Imported inside the test so a missing module fails this test by name, not the whole file at link time.
   const { RUN_JUDGE_BANNER_PREFIXES } = await import('../lib/run-judge.mjs')
   const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
-  assert.equal(RUN_JUDGE_BANNER_PREFIXES.length, 5)
+  assert.equal(RUN_JUDGE_BANNER_PREFIXES.length, 7)
   assert.ok(RUN_JUDGE_BANNER_PREFIXES.every(p => /^[A-Z][A-Z ]+:$/.test(p)), 'each prefix is capitals ending in a colon')
   const missing = RUN_JUDGE_BANNER_PREFIXES.map(p => p.replace(/:$/, '')).filter(name => !new RegExp(`^### .*\`?${name}\`?`, 'm').test(docs))
   assert.deepEqual(missing, [], `a banner prefix with no \`### \` heading in docs/04-when-it-stops.md: ${missing.join(', ')}`)

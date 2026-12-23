@@ -56,8 +56,54 @@ test('a row a person settled is counted, never listed as a choice made for them'
   )
 })
 
+test('product words about users do not hide a default, and a person is taken from the evidence or beside a date', () => {
+  assert.deepEqual(
+    ranks([
+      row('D1', { resolution: "the user's choice is kept in localStorage", evidence: 'default: smallest' }),
+      row('D2', { resolution: "the user's choice is kept in localStorage" }),
+      row('D3', { resolution: 'the owner decided role stays', evidence: 'default: human decision pending' })
+    ]),
+    ['D1:default', 'D3:default', 'D2:repository']
+  )
+  for (const resolution of [
+    'Remove; the owner chose it on 2026-11-05 over a docs-first path',
+    "Taken on the owner's request of 2026-11-02",
+    '2026-11-02, decided by the owner'
+  ]) {
+    assert.equal(choices([row('D1', { resolution })]).byPerson, 1, resolution)
+  }
+  assert.equal(choices([row('D1', { resolution: 'a file a user requested is kept. Seen 2026-11-02' })]).byPerson, 0)
+})
+
 test('an agent_resolved row with no resolution is an open question, not an answer', () => {
   assert.deepEqual(ranks([row('D1', { resolution: 'tbd' })]), ['D1:open'])
+})
+
+test('a location counts when the tree holds it, and prose with a dot in it never does', () => {
+  const held = new Set(['src/a.ts', 'app/(shop)/[id]/page.tsx', 'CHANGELOG.md', 'docs/a.md', 'lib/host'])
+  const ledger = evidence => parseLedger(serializeLedger('demo', [row('D1', { evidence })]))
+  const rank = (evidence, how) => choicesOf(ledger(evidence), how).rows[0].rank
+  const exists = p => held.has(p)
+  for (const evidence of [
+    'src/a.ts:4', '`src/a.ts:4-9`, and more', '(src/a.ts)', 'see ./src/a.ts.', 'src/a.ts#L4', '[a](docs/a.md)',
+    'app/(shop)/[id]/page.tsx:12', 'CHANGELOG.md', 'lib/host/'
+  ]) {
+    assert.equal(rank(evidence, { exists }), 'repository', evidence)
+  }
+  for (const evidence of ['i.e. the smaller one', 'Node.js does it', 'and/or', 'src/gone.ts:4', '../src/a.ts', '...', 'docs', '']) {
+    assert.equal(rank(evidence, { exists }), 'default', evidence)
+  }
+  // With no tree to ask, only a path with a file at its end or a file with a line counts.
+  for (const evidence of ['src/a.ts', 'run.mjs:120']) assert.equal(rank(evidence), 'repository', evidence)
+  for (const evidence of ['i.e. the smaller one', 'Node.js does it', 'and/or']) assert.equal(rank(evidence), 'default', evidence)
+})
+
+test('one unbroken word of any length is classified, and is no location', () => {
+  for (const word of ['a'.repeat(50_000), 'a/'.repeat(25_000), ')'.repeat(50_000) + 'x', 'a.'.repeat(25_000)]) {
+    const ledger = { exists: true, parseable: true, rows: [row('D1', { evidence: word })] }
+    assert.equal(choicesOf(ledger, { exists: () => true }).rows[0].rank, 'default')
+    assert.equal(choicesOf(ledger).rows[0].rank, 'default')
+  }
 })
 
 test('the block names each choice, its answer and how it was reached', () => {
@@ -108,7 +154,10 @@ test('no ledger, an unreadable one and an empty one are three answers, and none 
     writeFileSync(join(dir, 'decisions.md'), serializeLedger('demo', []))
     assert.deepEqual(closeChoiceLines(root, 'demo'), ['CHOICES MADE FOR YOU: none in openspec/changes/demo/decisions.md'])
     writeFileSync(join(dir, 'decisions.md'), serializeLedger('demo', [row('D1')]))
-    assert.equal(closeChoiceLines(root, 'demo').length, 2)
+    assert.match(closeChoiceLines(root, 'demo')[1], /D1 by default/, 'the file it cites is not in the tree')
+    mkdirSync(join(root, 'src'))
+    writeFileSync(join(root, 'src/a.ts'), '')
+    assert.match(closeChoiceLines(root, 'demo')[1], /D1 from the repository/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -97,6 +97,19 @@ test('report landing — leanFirstPass counts a strict receipt, a remediation co
   assert.equal(parts.runs + parts.halts.runs, parts.rate.observedOf)
 })
 
+test('report landing — leanFirstPass counts a refused commit against the rate and leaves an unknown one unobserved', async () => {
+  const { leanFirstPass } = await mod()
+  const parts = leanFirstPass(
+    [lean('a'), lean('refused', { commitProblem: 'refused' }), lean('unknown', { commitProblem: 'unknown' }), lean('h', { halted: true, commitProblem: 'unknown' })],
+    { maxReasons: 10 }
+  )
+  assert.equal(parts.runs, 1)
+  assert.equal(parts.rate.observedOf, 3, 'the clean one, the refused one and the halt')
+  assert.equal(parts.rate.notObserved, 1)
+  assert.deepEqual(parts.commits, { refused: 1, unknown: 1 })
+  assert.equal(parts.halts.runs, 1)
+})
+
 test('report landing — leanFirstPass says why nothing is observed', async () => {
   const { leanFirstPass } = await mod()
   const none = leanFirstPass([{ runId: 'x', hasReceipt: false, strict: false }], { maxReasons: 10 })

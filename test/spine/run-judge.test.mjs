@@ -91,13 +91,15 @@ test('the module exports the whole contract of design §9', () => {
   }
 })
 
-test('RUN_JUDGE_BANNER_PREFIXES is the five frozen prefixes, each ending in a colon', () => {
+test('RUN_JUDGE_BANNER_PREFIXES is the seven frozen prefixes, each ending in a colon', () => {
   assert.deepEqual([...RUN_JUDGE_BANNER_PREFIXES].sort(), [
     'CHECK NOT MEASURED:',
     'CHECK RESULT DISAGREES:',
     'EARLIER CHECK NOT COMPARED:',
     'NEW FAILING TESTS:',
-    'SUITE WEAKENED:'
+    'SUITE WEAKENED:',
+    'TEST ENV NOT APPLIED:',
+    'TEST ENV NOT SET:'
   ])
   assert.ok(Object.isFrozen(RUN_JUDGE_BANNER_PREFIXES))
   assert.ok(RUN_JUDGE_BANNER_PREFIXES.every(p => p.endsWith(':')))

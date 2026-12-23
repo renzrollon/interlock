@@ -121,7 +121,8 @@ The tail runs on this host:
 
 Exit codes:
   0  ran to a terminal summary
-  1  the run halted
+  1  the run halted, or finished with its commit or its own record missing:
+     read the first line of the summary
   2  the invocation could not be started (an unknown or unusable host)
 `
 

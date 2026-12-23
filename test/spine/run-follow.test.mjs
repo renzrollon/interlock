@@ -44,6 +44,18 @@ test('a complete run names the run, the change and complete, exits 0 and asks fo
   assert.doesNotMatch(step.line, /relaunch/)
 })
 
+test('a complete run whose commit is missing says so with its reason, and still exits 0 as a halt does', () => {
+  const done = over => ({ ...start, seq: 3, type: 'run-complete', ...over })
+  const refused = followStep([start, done({ commitProblem: 'refused', commitProblemReason: 'blocked by policy X' })], clock({ skipped: 1 }))
+  assert.equal(refused.exit, 0)
+  for (const token of ['r-7', 'add-foo', 'complete', 'NOT COMMITTED', 'blocked by policy X.', '1 unparseable line']) {
+    assert.ok(refused.line.includes(token), `${token}: ${refused.line}`)
+  }
+  const unknown = followStep([start, done({ commitProblem: 'unknown' })], clock()).line
+  assert.match(unknown, /COMMIT UNKNOWN: no reason recorded\.$/)
+  assert.match(followStep([start, done({ commitProblem: 'something' })], clock()).line, /complete\.$/)
+})
+
 test('a run at work prints nothing, however long the last event is behind and under the age bound', () => {
   for (const lastWriteMs of [NOW, NOW - 20 * 60 * 1000, NOW - 3 * HOUR, NOW - MAX_AGE]) {
     const step = followStep([start, spawn], clock({ lastWriteMs }))

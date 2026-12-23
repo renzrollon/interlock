@@ -331,7 +331,14 @@ says what the close records and prints.
 ### first-pass ship — source: receipt
 
 The share of runs whose receipt reports the run did not halt **and** reports zero
-remediation rounds.
+remediation rounds, and whose commit is not reported missing.
+
+A run whose commit git refused (`commitProblem: "refused"`) stays in the
+denominator and is not a first pass. One whose commit is unknown is *not
+observed*. Each prints a line of its own under the rate when it occurred,
+`commit refused: <n> run(s)` and `commit unknown: <n> run(s)`, so a rate they
+moved says so. A run told not to commit reads as before, and so does a receipt
+from a release that recorded no such field.
 
 Deliberately **not** called a CI success rate: no CI result is recorded in any
 corpus, and borrowing the name would claim an observation nothing made. A receipt
@@ -520,7 +527,9 @@ runs the JSON list left off when it left any.
 
 ### lean first-pass — source: receipt
 
-The share of lean receipts that were not halted. A receipt is *lean* when its
+The share of lean receipts that were not halted and whose commit is not reported
+missing; a refused and an unknown commit are treated and printed as they are for
+`first-pass ship`. A receipt is *lean* when its
 run's `run-start` recorded `strict: false` and the receipt holds no remediation
 count; that is the count `first-pass ship` needs, so the two rates never share a
 receipt. A receipt of a strict run, or with a remediation count, is `not lean`

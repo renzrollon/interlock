@@ -518,11 +518,12 @@ Record it on the default branch, after the coverage command has run and left its
 interlock verify baseline --report coverage/lcov.info
 ```
 
-That writes `.claude/testing/coverage-baseline.json` in the working root with the total, the commit it was taken on, the branch, the time and a schema identifier. Three rules to know:
+That writes `.claude/testing/coverage-baseline.json` in the working root with the total, the commit it was taken on, the branch, the time and a schema identifier. Four rules to know:
 
 - **It needs a total.** A report that instruments no line has none, and the command exits 1 and leaves the previous baseline where it was. A baseline of zero would read as a measured figure; this refuses to write one.
 - **Only lcov is read.** A report in another format ends the reading command with exit 1, naming the report and the format that is supported.
 - **Age does not matter, ancestry does.** The reader asks git whether the baseline's commit is an ancestor of the head. An old baseline on the change's own line of history is still the right comparison. A fresh one from a branch the head does not descend from compares the change against code it never had, so it reads as not usable and the signal is unobserved.
+- **It belongs to one `unit.env`.** A suite that skips a part of itself without `CI=1` has another total for the same code. The baseline keeps a digest of the variables the profile's `unit.env` set, and one recorded under other values is not used: standard error says so, and `--compute-base` measures again. A baseline recorded where there was no profile, as in a job whose checkout does not have the file, is used, and standard error says that its environment is not known.
 
 ### The default-branch job
 

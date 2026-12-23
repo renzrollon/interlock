@@ -284,6 +284,23 @@ const receiptOf = (extra = {}) => ({
   ...extra
 })
 
+test('a refused commit is not ok, an unknown one is neither, and a skipped one is untouched', () => {
+  const record = extra => JSON.parse(lines(appendOutcome(tmp, { ...base, observed: observedFromReceipt(receiptOf(extra)) }).path).at(-1)).observed
+  const refused = record({ commit: null, committed: false, commitProblem: 'refused' })
+  assert.deepEqual([refused.ok, refused.commitProblem, refused.haltReason], [false, 'refused', null])
+  const unknown = record({ commit: null, committed: null, commitProblem: 'unknown' })
+  assert.deepEqual([unknown.ok, unknown.commitProblem], [null, 'unknown'])
+  // Told not to commit, and a receipt from before the field: as they read today.
+  const skipped = record({ commit: null, committed: false })
+  assert.equal(skipped.ok, true)
+  assert.ok(!('commitProblem' in skipped))
+  assert.equal(record({ commitProblem: 'anything else' }).ok, true)
+  assert.equal(record({ halted: true, commitProblem: 'unknown' }).ok, false, 'a halt is not ok whatever its commit did')
+
+  const smuggled = appendOutcome(tmp, { ...base, observed: observedFromReceipt(receiptOf()), reported: { commitProblem: 'refused' } })
+  assert.match(smuggled.reason, /reported\.commitProblem/)
+})
+
 test('an agent-supplied halt state is refused and the observed one is recorded', () => {
   const r = appendOutcome(tmp, {
     ...base,

@@ -136,6 +136,19 @@ test('the document contains no reference resolving to a host', () => {
   })
 })
 
+test('both first-pass rows say what they did with a missing commit', () => {
+  withRoot(emptyRoot, dir => {
+    const report = buildReport(dir)
+    const quiet = renderReportHtml(report)
+    assert.doesNotMatch(quiet, /commit (refused|unknown):/)
+    report.indicators.firstPassShip.commits = { refused: 2, unknown: 0 }
+    report.indicators.leanFirstPass.commits = { refused: 0, unknown: 3 }
+    const doc = renderReportHtml(report)
+    assert.match(doc, /commit refused: 2 run\(s\)/)
+    assert.match(doc, /commit unknown: 3 run\(s\)/)
+  })
+})
+
 test('an unobserved indicator states its reason and never renders a numeral', () => {
   withRoot(emptyRoot, dir => {
     const report = buildReport(dir)

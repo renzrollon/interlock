@@ -15,6 +15,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { LIMITS, formatLimits } from '../../lib/limits.mjs'
 import {
   buildReceipt,
   capExhaustedSkipReason,
@@ -295,13 +296,74 @@ test('commitProblem: a refused commit, an unreported one, and the runs that owe 
     undefined,
     {},
     { commit: { ok: true, sha: 'abc1234' } },
-    { commit: { ok: true }, commitUnreported: true },
     { commitSkipped: true, commitUnreported: true },
     { commitSkipped: true, commit: { ok: false } },
     { halted: 'the suite was red', commit: { ok: false } }
   ]) {
     assert.equal(commitProblem(summary), null, JSON.stringify(summary))
   }
+})
+
+test('commitProblem: a commit reported made with no sha is unknown, and never a completion', () => {
+  for (const commit of [{ ok: true }, { ok: true, sha: '' }, { ok: true, sha: '  ' }, { ok: true, sha: null }]) {
+    const problem = commitProblem({ commit })
+    assert.equal(problem.word, 'COMMIT UNKNOWN', JSON.stringify(commit))
+    assert.match(problem.reason, /named no commit/)
+  }
+  const text = formatRunSummary({ change: 'add-thing', summary: { commit: { ok: true } } })
+  assert.match(text, /^SHIP COMMIT UNKNOWN — add-thing$/m)
+  assert.doesNotMatch(text, /SHIP COMPLETE|^ {2}commit: |^NEXT — /m)
+  assert.match(formatRunSummary({ change: 'x', summary: { halted: 'stopped', commit: { ok: true } } }), /^No commit is on record/m)
+})
+
+test('commitProblem: the stage-marker note is never git\'s reason', () => {
+  for (const note of ['STAGE MARKER NOT PUBLISHED: EPERM', 'stage-marker write failed: EPERM']) {
+    assert.match(commitProblem({ commit: { ok: false, note } }).reason, /gave no reason/, note)
+    assert.equal(commitProblem({ commit: { ok: false, note, detail: 'hook refused' } }).reason, 'hook refused')
+  }
+  assert.equal(commitProblem({ commit: { ok: false, note: 'hook refused' } }).reason, 'hook refused')
+})
+
+test('commitProblem: the reason is one bounded line that cannot move the cursor', () => {
+  const sly = commitProblem({ commit: { ok: false, detail: '\u001b[1A\u001b[2Kblocked\u0007 by\r\npolicy X' } }).reason
+  assert.equal(sly, 'blocked by policy X')
+
+  const long = commitProblem({ commit: { ok: false, detail: 'x'.repeat(5000) } }).reason
+  assert.equal(long.length, LIMITS.commitReasonChars)
+  assert.ok(long.endsWith('…'), 'the cut is marked')
+  assert.match(formatLimits(), /commit refusal reason chars \(max\)/)
+  assert.match(commitProblem({ commit: { ok: false, detail: '\u001b[0m \n' } }).reason, /gave no reason/)
+})
+
+test('the receipt says which of the three missing commits it is, and a run that committed says nothing new', () => {
+  const of = summary => {
+    const { committed, commitProblem: problem, commitProblemReason: reason } = buildReceipt({ summary })
+    return { committed, problem, reason }
+  }
+  assert.deepEqual(of({ commit: { ok: false, detail: 'hook refused' } }), { committed: false, problem: 'refused', reason: 'hook refused' })
+  const unreported = of({ commitUnreported: true })
+  assert.deepEqual([unreported.committed, unreported.problem], [undefined, 'unknown'])
+  const noSha = of({ commit: { ok: true } })
+  assert.deepEqual([noSha.committed, noSha.problem], [undefined, 'unknown'], 'an agent that names no commit has not shown one')
+  for (const summary of [
+    { commitSkipped: true },
+    { commit: { ok: true, sha: 'abc1234' } },
+    { halted: 'red', commit: { ok: false } },
+    {}
+  ]) {
+    assert.ok(!('commitProblem' in buildReceipt({ summary })), JSON.stringify(summary))
+  }
+})
+
+test('the remedy names the evidence record the run wrote, so a commit made by hand takes it along', () => {
+  const evidencePath = 'openspec/changes/add-thing/evidence/r-1.json'
+  for (const summary of [{ commit: { ok: false, detail: 'x' } }, { commitUnreported: true }]) {
+    const person = text => text.split('\n').find(l => l.startsWith('  person: '))
+    assert.ok(person(formatRunSummary({ change: 'add-thing', summary, evidencePath })).includes(evidencePath), JSON.stringify(summary))
+    assert.doesNotMatch(person(formatRunSummary({ change: 'add-thing', summary })), /evidence/, 'none was written')
+  }
+  const clean = formatRunSummary({ change: 'add-thing', summary: { commit: { ok: true, sha: 'abc1234' } }, evidencePath })
+  assert.ok(!clean.includes(evidencePath))
 })
 
 test('the summary of a refused commit gives the reason and one remedy, and never says complete', () => {

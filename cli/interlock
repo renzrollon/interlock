@@ -145,6 +145,7 @@ import {
   VERIFY_CONTEXTS
 } from '../lib/verify.mjs'
 import { verifyExec } from '../lib/verify-exec.mjs'
+import { execTarget } from '../lib/run-solo-proof.mjs'
 import { probeProfile, probeStart } from '../lib/verify-probe.mjs'
 import { spillBytes } from '../lib/spill.mjs'
 import { canonicalizePath, classifyRisk, formatRisk } from '../lib/risk.mjs'
@@ -174,7 +175,7 @@ import { validatePipelineInput } from '../lib/pipeline.mjs'
 import { pipelineCommand } from '../lib/pipeline-cli.mjs'
 import { gatherLivingList, gatherMergeEvidence } from '../lib/merge-evidence.mjs'
 import { ancestorOrFalse, runEvidenceAt } from '../lib/merge-carry.mjs'
-import { computeBaselineAt } from '../lib/coverage-base.mjs'
+import { baselineEnv, computeBaselineAt, usableBaseline } from '../lib/coverage-base.mjs'
 import { readLedger, summarize as summarizeLedger, formatLedger } from '../lib/ledger.mjs'
 import {
   computeFingerprint,
@@ -522,7 +523,7 @@ Usage:
   interlock verify unit --result <file>     Judge a unit result on its own
   interlock verify spill --run-id <id> --kind <k> --input <f>
                                            Spill oversized stdout/stderr to disk
-  interlock verify exec --kind <k> --command <cmd> [--record <file>]
+  interlock verify exec --kind <k> (--command <cmd> | --file <path>) [--record <file>]
                                            Run one planned check and time it
   interlock verify baseline [--report <lcov>] [--baseline <file>]
                                            Record a coverage report's project total
@@ -1302,8 +1303,10 @@ verify coverage:
 
 verify exec:
   --kind <k>             The planned step this runs, e.g. typecheck/unit/lint/build (required)
-  --command <cmd>        The planned command, verbatim; run through the shell (required)
+  --command <cmd>        The planned command, verbatim; run through the shell
   --cwd <dir>            Directory to run it in (default: the current one)
+  --file <path>          In place of both, with --kind unit: one test file, from the repository
+                         root, run with the profile's unit.single_file in its unit.cwd
   --record <file>        Also append the same line to <file> (a failed write is a stderr warning)
   Runs the command under the test profile's env for that kind (unit, e2e;
   coverage takes unit's), naming on stderr what it set, with its stdout, stderr
@@ -2959,30 +2962,23 @@ function coverageInputFor(root, base, flags = {}) {
     // (design D13 of label-and-harden-the-merge-verdict).
     const unreported = unreportedChangedSource(head.records, added)
 
-    let baseline = readCoverageBaseline(root, flags)
+    let baseline = usableBaseline(readCoverageBaseline(root, flags), profile, warn)
     let baseIsAncestor = baseline ? isAncestorOfHead(root, baseline.sha) : null
     if (flags['compute-base'] === true && (!baseline || baseIsAncestor !== true)) {
       let computed
       try {
-        computed = computeBaselineAt(root, base, profile, { gitText, realOr, readLcovFigures })
+        computed = computeBaselineAt(root, base, profile, { gitText, realOr, readLcovFigures, warn })
       } catch (err) {
         die(`--compute-base: ${(err && err.message) || err}`)
       }
       const target = typeof flags.baseline === 'string' ? flags.baseline : join(root, COVERAGE_BASELINE_PATH)
-      const recorded = {
-        schema: BASELINE_SCHEMA,
-        sha: computed.sha,
-        ref: base,
-        totalPct: computed.totalPct,
-        generatedAt: new Date().toISOString()
-      }
       try {
-        writeJsonAtomic(target, recorded)
+        writeJsonAtomic(target, computed)
       } catch (err) {
         die(`--compute-base: the baseline could not be written to ${target}: ${err.message}`)
       }
-      warn(`recorded a coverage baseline: ${recorded.totalPct}% at merge base ${computed.sha.slice(0, 7)} → ${target}`)
-      baseline = recorded
+      warn(`recorded a coverage baseline: ${computed.totalPct}% at merge base ${computed.sha.slice(0, 7)} → ${target}`)
+      baseline = computed
       baseIsAncestor = isAncestorOfHead(root, computed.sha)
     }
 
@@ -4286,11 +4282,10 @@ async function main() {
       } else if (sub === 'exec') {
         const kind = typeof flags.kind === 'string' ? flags.kind.trim() : ''
         if (!kind) die('--kind is required')
-        const command = typeof flags.command === 'string' ? flags.command : ''
-        if (!command.trim()) die('--command is required')
-        const cwd = typeof flags.cwd === 'string' && flags.cwd.trim() ? flags.cwd : undefined
         const profilePath = locateInput(root, startStateHome(root, flags).home, TEST_PROFILE_PATH).path
-        process.exit(verifyExec({ root, kind, command, cwd, record: flags.record, profilePath }))
+        const target = execTarget({ ...flags, kind }, { root, profilePath })
+        if (target.error) die(target.error)
+        process.exit(verifyExec({ root, kind, ...target, record: flags.record, profilePath }))
       } else if (sub === 'baseline') {
         // Record the project total of a coverage report taken on this commit, so a
         // later `verify coverage` has a base figure. Refuses, leaving any previous
@@ -4333,7 +4328,8 @@ async function main() {
           sha,
           ref,
           totalPct: figures.totals.totalPct,
-          generatedAt: new Date().toISOString()
+          generatedAt: new Date().toISOString(),
+          ...baselineEnv(profile)
         }
         if (flags.baseline === true) die('--baseline needs a file')
         const target = typeof flags.baseline === 'string' ? flags.baseline : join(root, COVERAGE_BASELINE_PATH)
