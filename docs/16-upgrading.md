@@ -126,6 +126,18 @@ From 1.15.0 Interlock makes no network call and sends no push of its own (the me
 - `interlock run close --notify` and `interlock notify --title` were accepted through 1.15.x, sent nothing and printed `push: removed — interlock sends no notifications`. From 1.16.0 both are refused as unknown, exit 2, so remove them from your scripts. A close from a driver older than the CLI on PATH that still passes `--notify` fails before it records a receipt; align the plugin and the CLI first ([above](#bring-the-cli-to-the-plugins-version)).
 - Stop using the topic: anyone who knows it can still read what was sent to it.
 
+## The test profile's `env` takes effect
+
+From 1.28.0 `unit.env` and `e2e.env` in `.claude/testing/profile.json` are set on the commands they belong to. Earlier releases read the map, planned with it and dropped it, so whatever a profile holds there has never been tested. A written value wins over your shell's, so a stale one can turn a green suite red. Check once, outside a ship run:
+
+```bash
+interlock verify exec --kind unit --command true
+```
+
+Standard error names each variable the profile sets, each that replaced a different value of your shell, and each it names without a value that your shell does not have either. No value is printed. Leave a value empty to use the shell's own. [`TEST ENV NOT SET`](./04-when-it-stops.md#test-env-not-set) and [`TEST ENV NOT APPLIED`](./04-when-it-stops.md#test-env-not-applied) are the two banners a ship run raises about it.
+
+A coverage baseline an earlier release recorded does not say which `unit.env` it ran under. When the profile sets one, that baseline is not compared with your report until you [record it again](./15-merge-confidence.md).
+
 ## A newer plugin on an older CLI
 
 The artifact gate's newer skill lines mostly degrade aloud against an older `interlock`, and nothing stops. The last row does not: an older CLI passes it through silently.
