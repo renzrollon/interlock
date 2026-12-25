@@ -76,7 +76,8 @@ import {
   stampStep,
   writeManifest
 } from '../lib/run.mjs'
-import { haltStep } from '../lib/run.mjs'
+import { startRefused } from '../lib/run.mjs'
+import { RUN_START_VALUES } from '../lib/close-unstarted.mjs'
 import { cliVersion } from '../lib/version.mjs'
 import { drawPlanBoard, drawPlanMermaid } from '../lib/draw-plan.mjs'
 import { drawRunBoard, drawRunMermaid } from '../lib/draw-run.mjs'
@@ -338,6 +339,7 @@ Usage:
   interlock run close [--halt <reason>]      names, writes the results, calls
                       [--host-banners <f>]
                       [--host-observed <f>]
+                      [--run-start none|unanswered]
   (record-batch, judge, found, reviewed, remediated, commit, replan and close also
   take --host-records <f>: the runner's per-spawn host observations, beside
   --results and never inside them)
@@ -363,9 +365,9 @@ Usage:
                                             budget or the skeptic cap, and none
                                             may refuse a tail flag. \`run
                                             close\` is the only one
-                                            that exits non-zero — on a halt, or
-                                            on a run whose trajectory cannot be
-                                            reconstructed
+                                            that exits non-zero — on a halt, on an
+                                            owed commit not on record, or on a
+                                            run that cannot be reconstructed
   interlock merge-lanes --base <sha> --lanes <file>
                                            Fold a batch's isolated lane worktrees
                                            back into the shared tree (--isolate-waves
@@ -4586,21 +4588,20 @@ async function main() {
 
       let step
       if (sub === 'start') {
-        // A name that resolves to nothing is a HALT STEP, not a `die`. Every
-        // other `run` subcommand answers with a step, and a host that got an
-        // error object where it expected one would report "the relay could not
-        // be read" — which is true of the transport and false of the run.
+        // A name that resolves to nothing is a HALT STEP, not a `die`: a host that
+        // got an error object would report "the relay could not be read". It names
+        // no close and keeps no copy, because the run on disk is another one.
         const requested = requestedName(positional.slice(1), flags)
         const resolved = resolveChange(root, requested)
         if (resolved.error) {
-          const step = haltStep(
+          const step = startRefused(root,
             `validate failed: ${resolved.error}${
               Array.isArray(resolved.candidates) && resolved.candidates.length
                 ? ` (candidates: ${resolved.candidates.join(', ')})`
                 : ''
             }`
           )
-          emitRunStep(json, root, step, formatRunStep(step))
+          emit(json, step, formatRunStep(step))
           break
         }
         const name = resolved.name
@@ -4714,6 +4715,8 @@ async function main() {
       } else if (sub === 'next') {
         step = runNext(ctx)
       } else if (sub === 'close') {
+        const runStart = flags['run-start']
+        if (runStart !== undefined && !RUN_START_VALUES.includes(runStart)) die(`--run-start must be ${RUN_START_VALUES.join('|')}`)
         const hostBanners = flags['host-banners']
           ? readRunInput(flags['host-banners'], '--host-banners <file|->')
           : []
@@ -4723,6 +4726,7 @@ async function main() {
         step = await runClose(ctx, {
           results: resultList,
           halt: typeof flags.halt === 'string' ? flags.halt : null,
+          runStart,
           hostBanners: Array.isArray(hostBanners) ? hostBanners : [],
           hostObserved,
           hostRecords

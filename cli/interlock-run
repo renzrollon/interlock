@@ -37,7 +37,7 @@
 //   INTERLOCK_ACP_COMMAND="my-acp-agent" interlock-run <change> --host acp
 
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { laneEnv } from '../lib/host.mjs'
 import { createHost, drivesClaudeBinary, HOST_IDS } from '../lib/host/registry.mjs'
@@ -193,9 +193,10 @@ for (const name of Object.keys(flags)) {
   if (!KNOWN_FLAGS.has(name)) refuse(`unknown flag --${name}`)
 }
 
-// A bare ceiling flag is refused with the CLI's own message; a value is forwarded
-// as given, and the CLI refuses one it cannot use.
-if (flags['max-spend-usd'] === true) refuse('--max-spend-usd requires a number above zero')
+// A ceiling that is no amount is refused with the CLI's own message, and here: `run start`
+// would refuse it on standard error alone, after this run had a host and before it had a
+// step. One that is an amount is forwarded as given.
+if (flags['max-spend-usd'] !== undefined && !(Number(flags['max-spend-usd']) > 0 && flags['max-spend-usd'] !== true)) refuse('--max-spend-usd requires a number above zero')
 
 // Two contradictory shape flags is a question only the operator can answer, and
 // this run has nobody to ask. Refused HERE, before the host is created and
@@ -222,6 +223,7 @@ const tddMode = flags.tdd === true ? 'tdd' : flags['no-tdd'] === true ? 'no-tdd'
 const continueRun = flags.continue === true
 
 const root = typeof flags.root === 'string' ? flags.root : process.cwd()
+if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) refuse(`--root ${root} is not a directory`)
 const changeArg = typeof flags.change === 'string' ? flags.change : positional[0] || ''
 const maxParallel = Number.parseInt(String(flags['max-parallel'] ?? ''), 10)
 const applyOnly = flags['apply-only'] === true
@@ -445,6 +447,16 @@ function effortBanners() {
 
 let resolvedChange = changeArg || '(unresolved)'
 let steps = 0
+// What this driver knows of its own `run start`, for a close that has no run behind it:
+// `unanswered` until a step comes back, `none` when the CLI refused the call. The CLI
+// decides what follows (`lib/close-unstarted.mjs`): without it the run on disk, which is
+// an earlier ship's, answers for this one.
+let runStart = 'unanswered'
+// What this driver asked of a close. One that was asked for a halt, and was never sent the plain
+// close of a finished run, cannot be answered with a completed run: such an answer is another
+// run's, from an older CLI or a second ship in this checkout, and is not printed as this one's.
+let haltAsked = ''
+let closeAsked = false
 // The `error` of the last JSON the CLI printed that was not a step: an unknown
 // flag is refused with `{ error, unknownFlag, … }` and exit 2.
 let cliRefusal = null
@@ -462,7 +474,11 @@ async function cli(argv, { closing = false } = {}) {
   if (signalled && !closing) return new Promise(() => {})
   // From the first close on, a signal starts no second one — whichever path
   // reached the close: the loop's own continuation, or `stop()`.
-  if (argv[0] === 'run' && argv[1] === 'close') stopping = true
+  if (argv[0] === 'run' && argv[1] === 'close') {
+    stopping = true
+    if (argv[2] === '--halt') haltAsked = String(argv[3])
+    else closeAsked = true
+  }
   cliRefusal = null
   const result = await host.runCli([...argv, '--json'])
   if (signalled && !closing) return new Promise(() => {})
@@ -582,6 +598,8 @@ let step = await cli([
   '--host-capabilities',
   JSON.stringify(capabilities)
 ])
+if (step) runStart = ''
+else if (cliRefusal) runStart = 'none'
 
 while (step && step.then) {
   if (++steps > RUNAWAY_BACKSTOP) {
@@ -632,7 +650,7 @@ finish(step)
  * outcome and a terminal trajectory event exactly as a completion does.
  */
 async function stop(reason) {
-  const closed = await cli(['run', 'close', '--halt', reason, ...closeArgs(), '--root', '.'], { closing: signalled })
+  const closed = await cli(['run', 'close', '--halt', reason, ...(runStart ? ['--run-start', runStart] : []), ...closeArgs(), '--root', '.'], { closing: signalled })
   finish(
     closed || {
       action: 'halt',
@@ -658,8 +676,23 @@ function closeArgs() {
   return ['--host-banners', write(`${WORK}/host-banners.json`, [...banners, ...routingBanners(), ...effortBanners()])]
 }
 
+/** The close to print: the one that came back, or a halt when that one completed some other run. */
+function ownClose(closed) {
+  if (!(closed.action === 'complete' && haltAsked && !closeAsked)) return closed
+  return {
+    action: 'halt',
+    exitCode: 1,
+    summary:
+      `SHIP HALTED — ${haltAsked}\n\n` +
+      `The CLI answered with the close of another run in this checkout, which is not printed here, and nothing ` +
+      `was recorded for this one. Either the CLI on PATH is older than this driver, or another ship finished here ` +
+      `while this one was running: two ships in one checkout share their state, so give each a worktree of its own.`
+  }
+}
+
 /** Print the close's summary and exit on its status. */
-function finish(closed) {
+function finish(answered) {
+  const closed = ownClose(answered)
   log(
     typeof closed.summary === 'string' && closed.summary.trim()
       ? closed.summary
