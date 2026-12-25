@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { RUN_START_VALUES, isAnotherRun, unstartedClose } from '../../lib/close-unstarted.mjs'
 import { formatRunSummary } from '../../lib/receipt.mjs'
+import { formatResumeCard } from '../../lib/resume-card.mjs'
 import { DEMO_CHANGE, makeRepo, measuredVerify, runShip } from '../helpers/ship-harness.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -36,7 +37,8 @@ function records(root) {
   for (const rel of ['.claude/ship/run.json', '.claude/ship/last-close.json', '.claude/learning/outcomes.jsonl']) {
     out[rel] = existsSync(join(root, rel)) ? read(root, rel) : null
   }
-  for (const name of readdirSync(join(root, '.claude/ship/runs'))) out[name] = read(root, `.claude/ship/runs/${name}`)
+  const runs = join(root, '.claude/ship/runs')
+  for (const name of existsSync(runs) ? readdirSync(runs) : []) out[name] = read(root, `.claude/ship/runs/${name}`)
   return out
 }
 
@@ -309,6 +311,7 @@ test('the runner refuses a ceiling or a directory it cannot use before it touche
     for (const [argv, said] of [
       [['--max-spend-usd', 'abc', '--root', '.'], /--max-spend-usd requires a number above zero/],
       [['--max-spend-usd', '0', '--root', '.'], /--max-spend-usd requires a number above zero/],
+      [['--max-spend-usd', 'Infinity', '--root', '.'], /--max-spend-usd requires a number above zero/],
       [['--root', 'no/such/dir'], /--root no\/such\/dir is not a directory/]
     ]) {
       const r = spawnSync(process.execPath, [RUNNER, DEMO_CHANGE, '--host', 'claude', ...argv], { cwd: root, encoding: 'utf8' })
@@ -325,4 +328,42 @@ test('a halt after a recorded commit does not ask for a second commit by hand', 
   const after = said({ ok: true, sha: 'abc1234' })
   assert.match(after, /commit: abc1234/)
   assert.doesNotMatch(after, /commit the files this run touched yourself|No commit is on record/)
+  assert.match(after, /person: .*commit is on record and every task is ticked.*dispatches nothing; untick/)
+  assert.doesNotMatch(after, /then run \/interlock:ship/)
+})
+
+test('a resume card with every box ticked does not send the reader straight back to a ship', () => {
+  const picking = leftoverTaskIds => formatResumeCard({ change: 'c', halted: 'x', leftoverTaskIds }).split('## Picking it up')[1]
+  const ticked = picking([])
+  assert.match(ticked, /^2\. Run the suite, and commit yourself/m)
+  assert.match(ticked, /^3\. .*untick it in `tasks\.md` first.*\/interlock:ship c/m)
+  assert.doesNotMatch(ticked, /command above|step 2 is not optional/)
+  assert.match(picking(['1.1']), /^3\. In a new session.*\/interlock:ship c/m)
+})
+
+test('a start the CLI refuses leaves the run in progress alone, on the runner', async () => {
+  await withRepo(inProgress, root => {
+    const before = records(root)
+    // Stands in for a `run start` that answers with a refusal and no step.
+    const refusing = join(root, 'refusing-start.cjs')
+    writeFileSync(refusing, "const a = process.argv\nif (/cli[\\\\/]interlock$/.test(a[1] || '') && a[2] === 'run' && a[3] === 'start') { process.stdout.write('{\"error\":\"refused here\"}'); process.exit(1) }\n")
+    const env = { ...process.env, INTERLOCK_CLAUDE_COMMAND: `${process.execPath} ${join(ROOT, 'test/fixtures/hosts/fake-claude.mjs')}`, NODE_OPTIONS: `--require ${refusing}` }
+    const r = spawnSync(process.execPath, [RUNNER, DEMO_CHANGE, '--host', 'claude', '--root', '.'], { cwd: root, encoding: 'utf8', env })
+    assert.match(r.stdout, /^SHIP HALTED — the CLI refused the call and printed no step: refused here/m, r.stdout + r.stderr)
+    assert.equal(r.status, 1, r.stdout)
+    assert.deepEqual(records(root), before)
+  })
+})
+
+test('contradictory flags leave the run in progress alone, and a lost close advises no hand-run one', async () => {
+  await withRepo(inProgress, async root => {
+    const before = records(root)
+    const args = `${DEMO_CHANGE} --solo --waves`
+    const said = await runShip({ args, keepRepo: true, repo: { reuseRoot: root } })
+    assert.match(said.output, /^SHIP HALTED — .*--solo and --waves/, said.output)
+    const lost = await runShip({ args, keepRepo: true, repo: { reuseRoot: root }, responses: { 'cli-1': null } })
+    assert.match(lost.output, /This ship started no run/, lost.output)
+    assert.doesNotMatch(lost.output, /--halt "<reason>"/, lost.output)
+    assert.deepEqual(records(root), before)
+  })
 })

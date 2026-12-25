@@ -217,7 +217,7 @@ When a halted close read a usable manifest (`formatRunSummary`) and recorded no 
 
 ### Requirement: A halted summary from a usable manifest SHALL list the steps to pick the run up
 
-When a halted close read a usable manifest (`formatRunSummary`), its summary SHALL print person-addressed pick-up steps before its closing line: fix the halt reason; with leftovers, tick verified ones via `interlock tasks tick <change> --ids <verified-ids>` (a placeholder, NEVER filled from `leftoverIds`); then `/interlock:ship <change>` in a new session. Steps SHALL be pinned verbatim, keeping the closing line last and unchanged. Non-manifest closes SHALL stay unchanged.
+A halted close that read a usable manifest (`formatRunSummary`) SHALL print person-addressed pick-up steps before its closing line: fix the halt reason; with leftovers, tick verified ones via `interlock tasks tick <change> --ids <verified-ids>` (a placeholder, NEVER filled from `leftoverIds`); then `/interlock:ship <change>` in a new session (all-ticked halts: see below). Steps SHALL be verbatim, the closing line last and unchanged. Non-manifest closes SHALL stay unchanged.
 
 #### Scenario: Happy path — a halt with leftovers
 
@@ -244,6 +244,29 @@ When a halted close read a usable manifest (`formatRunSummary`), its summary SHA
 - **GIVEN** a run that completed without a halt
 - **WHEN** the summary is printed
 - **THEN** it carries none of the pick-up steps
+
+### Requirement: An all-ticked halt SHALL NOT send the reader to a run that dispatches nothing
+
+A ship run that reuses a plan with every task ticked dispatches, tests and commits nothing. After a halted run that adopted a plan and left no task unticked, the `person:` line SHALL therefore say what is left instead of naming a new run: run the suite and commit the run's files by hand when no commit is on record, and nothing to commit when one is. It SHALL offer unticking a task in `tasks.md` to have it run again. A halt before any plan was adopted keeps the new-run step.
+
+#### Scenario: Happy path — a red suite after every task was ticked
+
+- **GIVEN** a run for `add-thing` that halted on a red unit suite with every task ticked and no commit on record
+- **WHEN** the summary is printed
+- **THEN** the `person:` line says to run the suite and commit the files the run touched by hand
+- **AND** it says `/interlock:ship add-thing` dispatches nothing
+
+#### Scenario: Edge case — the commit is already on record
+
+- **GIVEN** a halted run with every task ticked whose summary names a commit
+- **WHEN** the summary is printed
+- **THEN** the `person:` line does not ask for a commit by hand
+
+#### Scenario: Failure — a ship that found no remaining work
+
+- **GIVEN** a ship run that halted because every task in its stored plan was already complete
+- **WHEN** the summary is printed
+- **THEN** the `person:` line says to commit what `git status` still shows, or to untick a task
 
 ### Requirement: A red-suite halt's failing row SHALL stay one line
 

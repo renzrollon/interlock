@@ -546,7 +546,7 @@ An input a driver hands a `run` subcommand through `--results`, `--host-banners`
 Once the Workflow driver has read a step, every write it asks a relay to make MUST be an envelope answering that step's `seq`. The relay prompt MUST tell the relay to make every write before it runs the command, to run the command once, and to copy a non-zero exit's output without running the command again. When a relay's copy does not parse as a step, the driver MUST read the CLI's own record — `last-close.json` for a `run close`, `last-step.json` otherwise — through a relay that runs a read-only command, and then:
 
 - continue from that record when its `seq` is one greater than the last step the driver read, or for `run close` any greater;
-- relay the original call once more, with the same writes, when that record's `seq` equals the last step the driver read, because the call never took effect;
+- relay the original call once more, with the same writes, when that record's `seq` equals the last step the driver read, because the call never took effect, or when the call is a `run close` and the record is no later step, because a run is closed once however often it is asked;
 - otherwise stop through the close, with a reason that quotes up to the first 200 characters the relay copied and names the record file.
 
 A relay of `run start`, which has no earlier step to compare against, MUST be relayed once more when its copy does not parse.
@@ -577,6 +577,12 @@ A relay of `run start`, which has no earlier step to compare against, MUST be re
 - **GIVEN** a relay whose results file did not parse, so the CLI refused it and emitted nothing, and which copied an empty result
 - **WHEN** the driver reads `.claude/ship/last-step.json` and finds the `seq` of the step it last read
 - **THEN** it relays the same call once more with the same writes, and continues from the step that relay copies
+
+#### Scenario: Edge case — a close whose first relay never ran is sent once more
+
+- **GIVEN** a `run close` whose relay copied nothing before the command ran, while `.claude/ship/last-close.json` holds no step later than the one the driver last read
+- **WHEN** the driver finds the copy does not parse
+- **THEN** it relays the same close once more with the same writes, and prints the summary that relay copies
 
 #### Scenario: Failure — a record that cannot be read either halts with what the relay copied
 

@@ -196,7 +196,7 @@ for (const name of Object.keys(flags)) {
 // A ceiling that is no amount is refused with the CLI's own message, and here: `run start`
 // would refuse it on standard error alone, after this run had a host and before it had a
 // step. One that is an amount is forwarded as given.
-if (flags['max-spend-usd'] !== undefined && !(Number(flags['max-spend-usd']) > 0 && flags['max-spend-usd'] !== true)) refuse('--max-spend-usd requires a number above zero')
+if (flags['max-spend-usd'] !== undefined && !(Number.isFinite(Number(flags['max-spend-usd'])) && Number(flags['max-spend-usd']) > 0 && flags['max-spend-usd'] !== true)) refuse('--max-spend-usd requires a number above zero')
 
 // Two contradictory shape flags is a question only the operator can answer, and
 // this run has nobody to ask. Refused HERE, before the host is created and
@@ -655,13 +655,16 @@ async function stop(reason) {
     closed || {
       action: 'halt',
       exitCode: 1,
-      summary:
-        `SHIP HALTED — ${reason}\n\n` +
-        `The close itself could not be reached, so the close was not recorded: no receipt was written, ` +
-        `and no outcome or terminal trajectory event was recorded for this run. ` +
-        `The stage marker may still block \`git commit\`; running ` +
-        `\`interlock run close --halt "<reason>"\` from the directory the run started in clears it.` +
-        `\n  cwd: ${resolve(root)}`
+      summary: runStart === 'none'
+        ? `SHIP HALTED — ${reason}\n\nThe close could not be reached. This ship started no run, so it has ` +
+          `nothing of its own to close; \`interlock run close\` run by hand would halt whatever run is open in this checkout.` +
+          `\n  cwd: ${resolve(root)}`
+        : `SHIP HALTED — ${reason}\n\n` +
+          `The close itself could not be reached, so the close was not recorded: no receipt was written, ` +
+          `and no outcome or terminal trajectory event was recorded for this run. ` +
+          `The stage marker may still block \`git commit\`; running ` +
+          `\`interlock run close --halt "<reason>"\` from the directory the run started in clears it.` +
+          `\n  cwd: ${resolve(root)}`
     }
   )
 }

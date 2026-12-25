@@ -712,12 +712,14 @@ async function stop(reason) {
   return finish(
     closed || {
       action: 'halt',
-      summary:
-        `SHIP HALTED — ${reason}\n\n` +
-        `The close itself could not be reached, so the close was not recorded: no receipt was written, ` +
-        `and no outcome or terminal trajectory event was recorded for this run. ` +
-        `The stage marker may still block \`git commit\`; running ` +
-        `\`interlock run close --halt "<reason>"\` from the directory the run started in clears it.`
+      summary: runStart === 'none'
+        ? `SHIP HALTED — ${reason}\n\nThe close could not be reached. This ship started no run, so it has ` +
+          `nothing of its own to close; \`interlock run close\` run by hand would halt whatever run is open in this checkout.`
+        : `SHIP HALTED — ${reason}\n\n` +
+          `The close itself could not be reached, so the close was not recorded: no receipt was written, ` +
+          `and no outcome or terminal trajectory event was recorded for this run. ` +
+          `The stage marker may still block \`git commit\`; running ` +
+          `\`interlock run close --halt "<reason>"\` from the directory the run started in clears it.`
     }
   )
 }
