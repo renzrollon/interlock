@@ -330,7 +330,7 @@ The `interlock` your shell found is not the release the plugin is. `interlock ru
 
 These are lines of `/interlock:spec --batch`, which writes several changes in one run (see [07](./07-cli-and-configuration.md#several-changes-in-one-spec-run-interlock-batch)). None of them is a ship halt.
 
-**`BATCH PLAN INVALID: <problems>`** is `interlock batch check` refusing the plan, so nothing is written. Fix what it names, then run the check again. A plan that is outside the repository, is a link, or is longer than the published read cap is refused the same way by every verb.
+**`BATCH PLAN INVALID: <problems>`** is `interlock batch check` refusing the plan, so nothing is written. Fix what it names, then run the check again. One problem is not the session's to fix: two or more issues that block each other. A person says which goes first, either by unlinking one on the forge and reading that issue again, or by removing `issue` from the item that goes first; that item is then written from its `intent` and `source`. A plan that is outside the repository, is a link, or is longer than the published read cap is refused the same way by every verb.
 
 **`BATCH: not available in this CLI`** means the `interlock` on `PATH` is older than the skill and has no `batch` verb. Nothing is written. `interlock doctor` names the copy the shell found in its `cli-version` row.
 
@@ -342,13 +342,37 @@ These are lines of `/interlock:spec --batch`, which writes several changes in on
 
 **`BATCH NOTE REFUSED: <problem>`** is `interlock batch note` changing nothing: a change the plan does not name, a brief that is not a file inside the repository or that another item already holds, an empty reason, a credit for a batch that is not all clean or is already credited. The plan is byte-identical. In the loop it ends the run with `BATCH STATE UNAVAILABLE:`; after the loop a refused credit is printed and the autonomy line is not run.
 
-**`BRIEF MISSING: <change>`** means the item has no explore brief it can read, so it is written from the plan's intent and source. The card's row says `no brief`, or `brief not found` or `brief outside the repository` when a recorded one is no longer a file there. It goes on.
+**`BRIEF MISSING: <change>`** means the item has no explore brief it can read, so it is written from the plan's intent and source, and from its issue file when the item names one. The card's row says `no brief`, or `brief not found` or `brief outside the repository` when a recorded one is no longer a file there. It goes on.
 
 **A `deferred` row** on the batch card is an item the run did not write, and the row ends with what clears it: settle the base it names and run the batch again with the same plan; put an item past the cap in a new plan; or, for a deferral the run noted (`no progress`, `depends refused`, `new change failed`, `not valid`, `stopped before its gate`, `gate wrote no findings file`, a missing log or reproduction), the `interlock batch note <plan> <change> --clear` line the row prints. The detail of a noted deferral is in the item's own block of the run's output.
 
 **An `unread` row** is an item one of whose inputs could not be read: the change directory, its ledger, its findings file, `.claude/metrics/` or the archive. The reason names the path and the error's code. It is never written over, never gated again and never counted clean; fix the input and run the batch again with the same plan.
 
 **`BATCH NEVER SHIPS: --continue ignored`** means `--continue` was given with `--batch`. A ship launch ends a spec run and several changes cannot be handed over at once, so the run goes on and stops at the checkpoint. Ship each change on its own, bases first.
+
+### Issues named as a batch's input
+
+`/interlock:spec --batch <issue>...` reads GitHub or GitLab issues you name and drafts one item for each (see [07](./07-cli-and-configuration.md#issues-as-a-batchs-input-interlock-batch-refs-and-issue)). These are its lines. None of them is a ship halt.
+
+**`BATCH ISSUES NOT READ: <why>`** stops the run before a plan is written. Either some words of the argument are issue references and others are not (name the references alone, with no other words), or no issue was read at all. In the second case the `ISSUE NOT READ:` lines above it say why.
+
+**`BATCH ISSUES: not available in this CLI`** means the `interlock` on `PATH` is older than the skill and cannot read issues. Nothing is written. `interlock doctor` names the copy the shell found in its `cli-version` row.
+
+**`ISSUE NOT READ: <reference> — <reason>`** drops that one issue and goes on with the rest. The reason is a fixed one: the reference is not an issue, the forge of `origin` is not known (give the issue's URL), the forge CLI failed or printed something else, the issue is not open, or its file was not written. When the forge CLI itself failed, its own message is printed beside the line; sign it in and run the batch again. The hand-off repeats these lines.
+
+**`ISSUE FILE MISSING: <change> — <why>`** means the plan's item names an issue file that can no longer be used, so the change is written from its brief, `intent` and `source`. To use the issue again, read it again and run the batch with the plan file.
+
+**`ISSUE TEXT REMOVED: <reference> — <counts>`** says how many HTML comments, email addresses, authorization headers and tokens were replaced in the title and body. It goes on. A count of nothing does not mean that the text holds nothing private: [07](./07-cli-and-configuration.md#issues-as-a-batchs-input-interlock-batch-refs-and-issue) says what is not caught.
+
+**`ISSUE BODY CUT: <reference> — <kept> of <full> characters kept`** means the body is longer than the `spec batch: issue body kept` row of `interlock limits` and only its start is in the file. Read the rest on the forge when you review the change.
+
+**`ISSUE CONFIDENTIAL: <reference>`** means GitLab marks the issue confidential. It is read all the same. The change's name and its artifacts are committed, so check that they carry nothing the issue keeps private before you commit them.
+
+**`ISSUE FILES NOT IGNORED BY GIT: <what to add>`** means git would let `.claude/handoff/issues/` be committed, and those files hold other people's words. Add the entry to `.gitignore`. It goes on.
+
+**`ISSUE BLOCKED OUTSIDE THE BATCH: <change> — <urls>`** means the change's issue has an open blocker that no item of the plan holds. The plan still passes. Name that issue too in a new batch, or decide that the change can be built without it.
+
+**`ISSUE BLOCKERS NOT READ: <changes>`** means the order of those items was not checked against all their blockers: no list was read (a GitLab issue, or an older `gh`), or some entries were not listed. Check their blockers on the forge and put any missing base in the item's `after` list. It goes on.
 
 ### `CLOSE ALREADY RECORDED`, `ORIGINAL CLOSE UNAVAILABLE` and `STAGE MARKER CLEARED`
 

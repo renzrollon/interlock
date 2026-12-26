@@ -148,6 +148,7 @@ The artifact gate's newer skill lines mostly degrade aloud against an older `int
 | `interlock review-policy suggest --summary` | refuses the subcommand or flag | prints `REVIEW POLICY SUGGEST UNAVAILABLE:` and its first line, and continues |
 | `interlock validate <change> --json` | no `wording` field | prints `WORDING: not reported by this CLI` and continues |
 | `interlock batch check <plan> --json` (`/interlock:spec --batch`) | `Unknown command` | prints `BATCH: not available in this CLI` and stops before anything is written |
+| `interlock batch refs ...` (`/interlock:spec --batch <issue>...`) | `batch needs a verb` | prints `BATCH ISSUES: not available in this CLI` and stops before anything is written |
 | a blocker with no `line` or `passage` | the blocker stands | an older CLI does not report it under `malformed` |
 
 Records already written with `findings`, and snapshots already on disk, stay readable by an older CLI, which ignores both.

@@ -339,6 +339,10 @@ export const INVENTORY = [
   { bin: I, argv: ['batch', 'status', BATCH_PLAN, '--json'], codes: [0], keys: ['plan', 'items', 'next', 'gates', 'allClean', 'credited'], setup: putBatchPlan, check: r => (stepOf(r).next === 'smoke-alpha' && stepOf(r).items.every(i => i.state === 'planned') ? '' : 'not every item planned') },
   { bin: I, argv: ['batch', 'note', BATCH_PLAN, 'smoke-beta', '--defer', 'smoke', '--json'], codes: [0], keys: ['ok', 'plan', 'change', 'lines'], setup: putBatchPlan },
   { bin: I, argv: ['batch', 'note', BATCH_PLAN, '--credit', '--json'], codes: [1], keys: ['ok', 'problem', 'lines'], setup: putBatchPlan, check: r => (/not every item is clean/.test(stepOf(r).problem) ? '' : 'not refused as not all clean') },
+  // The two verbs that read a named issue. The second is refused on a closed document and writes
+  // nothing on purpose: a row further down must still be the one that makes `.claude/handoff/`.
+  { bin: I, argv: ['batch', 'refs', 'https://github.com/o/r/issues/12', '--json'], codes: [0], keys: ['ok', 'reads', 'refused', 'lines'], check: r => (stepOf(r).reads[0]?.platform === 'github' ? '' : 'no GitHub read line') },
+  { bin: I, argv: ['batch', 'issue', '--github', '-', '--number', '12', '--json'], codes: [1], keys: ['ok', 'problem', 'number', 'file', 'lines'], input: JSON.stringify({ number: 12, url: 'https://github.com/o/r/issues/12', state: 'CLOSED', title: 'smoke' }), check: r => (/not open/.test(stepOf(r).problem) ? '' : 'not refused as not open') },
 
   // The merge flow.
   { bin: I, argv: ['pipeline', '--github', '-', '--required', 'x', '--out', '{in}/pipe.json'], codes: [0], input: ctx => readFileSync(join(ctx.fixtures, 'pipeline', 'github-passing.json'), 'utf8') },

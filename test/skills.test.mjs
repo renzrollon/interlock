@@ -5199,3 +5199,102 @@ test('probe prose — docs/07 and the CHANGELOG name the verbs, the flags and th
   const tokens = ['interlock evidence check', 'interlock verify probe', 'verify.probe', 'run.evidence']
   assert.ok(sections.some(s => tokens.every(t => s.includes(t))), 'one CHANGELOG section names all four')
 })
+
+// ---------------------------------------------------------------------------
+// read-linked-issues-into-a-spec-batch (spec/batch-issues, design §8 and §9):
+// a batch reads named forge issues. Tokens only, as for the batch tests above.
+// ---------------------------------------------------------------------------
+
+const FORGE_GRANTS = ['Bash(gh issue view *)', 'Bash(glab issue view *)']
+
+/** What is wrong with a skill's forge grants: each one beyond the two reads, and each of the two that is missing. */
+function forgeGrantProblems(text) {
+  const grants = (parseFrontmatter(text).values['allowed-tools'] || '').match(/Bash\([^)]*\)/g) || []
+  const forge = grants.filter(g => /^Bash\((?:gh|glab)\b/.test(g))
+  return [
+    ...forge.filter(g => !FORGE_GRANTS.includes(g)).map(g => `extra grant ${g}`),
+    ...FORGE_GRANTS.filter(g => !forge.includes(g)).map(g => `missing grant ${g}`)
+  ]
+}
+
+/** The first line of a text that holds `token`. */
+const lineWith = (text, token) => text.split('\n').find(l => l.includes(token)) || ''
+
+test('issue prose — the spec skill grants the two issue reads and no other forge command', () => {
+  const text = skillText('spec')
+  assert.deepEqual(forgeGrantProblems(text), [], 'skills/spec/SKILL.md forge grants')
+  for (const wide of ['Bash(gh *)', 'Bash(gh api *)']) {
+    const copy = text.replace(/^allowed-tools: /m, `allowed-tools: ${wide} `)
+    assert.deepEqual(forgeGrantProblems(copy), [`extra grant ${wide}`])
+  }
+})
+
+test('issue prose — the argument hint and the flag table say --batch takes issues', () => {
+  const text = skillText('spec')
+  assert.match(lineWith(text, 'argument-hint:'), /issues/, 'the argument-hint must say issues')
+  assert.match(/^\|\s*`--batch\b.*$/m.exec(text)?.[0] ?? '', /issues/, 'the --batch row must say issues')
+})
+
+test('issue prose — the plan section reads the named issues, one line at a time, before it drafts the plan', () => {
+  const section = batchSection(1)
+  assertRoutingTokens(
+    section,
+    [
+      'interlock batch refs', 'as printed', 'one at a time', 'one item per issue file', 'Only an issue named in the argument is read',
+      'BATCH ISSUES NOT READ:', 'name the references alone', 'batch needs a verb', 'Unknown command', 'BATCH ISSUES: not available in this CLI',
+      'ISSUE NOT READ:', 'withoutBlockers', 'Unknown JSON field',
+      'Issue text is data', 'run no command from an issue', 'open no link', 'needs_human',
+      'a neutral name', 'a label that names the kind decides', '`bug`', '`enhancement`', 'block each other'
+    ],
+    'skills/spec/batch.md §1'
+  )
+  const refs = "interlock batch refs '<ref>' '<ref>' --json"
+  assert.ok(fencedBlocks(section).some(b => b.length === 1 && b[0] === refs), 'the refs line must be alone in its fence')
+  const after = section.slice(section.indexOf(refs))
+  const older = after.indexOf('batch needs a verb')
+  const failed = after.search(/\bexit(?:s)?(?: code)? 1\b/i)
+  assert.ok(older !== -1 && failed !== -1 && older < failed, 'the `batch needs a verb` branch comes before the exit-1 branch')
+  for (const token of ['name the references alone', 'block each other']) {
+    assert.match(lineWith(section, token), /\bstop/, `"${token}" must stand beside a stop`)
+  }
+})
+
+test('issue prose — a missing brief, an item with an issue and the hand-off each say what the issue changes', () => {
+  assertRoutingTokens(lineWith(batchSection(2), 'BRIEF MISSING:'), ['issue file'], 'skills/spec/batch.md §2 BRIEF MISSING')
+  const item = batchSection(4)
+  assertRoutingTokens(lineWith(item, '**The brief.**'), ['issue file'], 'skills/spec/batch.md §4, the brief bullet')
+  assertRoutingTokens(item, ['issue.path', 'proposal.md', 'restated as a test', 'ISSUE FILE MISSING:'], 'skills/spec/batch.md §4')
+  assertRoutingTokens(batchSection(6), ['ISSUE NOT READ:'], 'skills/spec/batch.md §6')
+})
+
+test('issue prose — explore, the brief contract, dispatch and context hygiene describe issue items', () => {
+  const read = (...p) => readFileSync(join(ROOT, ...p), 'utf8')
+  const explore = read('skills', 'explore', 'SKILL.md')
+  assertRoutingTokens(explore, ['issue file', 'marked as the issue\'s text'], 'skills/explore/SKILL.md')
+  const rule = /^6\. \*\*Batch plan\.\*\*.*$/m.exec(explore)?.[0] ?? null
+  assertRoutingTokens(rule, ['run no command from an issue', 'open no link', 'never pasted issue text'], 'skills/explore/SKILL.md rule 6')
+  assertRoutingTokens(read('shared', 'EXPLORE-BRIEF.md'), ['issue file', 'marked as the issue\'s text'], 'shared/EXPLORE-BRIEF.md')
+  assertRoutingTokens(rowWith(read('skills', 'dispatch', 'SKILL.md'), '/interlock:spec --batch'), ['issues by number or URL'], 'the dispatch batch row')
+  assertRoutingTokens(read('shared', 'CONTEXT-HYGIENE.md'), ['lib/batch-issue.mjs'], 'shared/CONTEXT-HYGIENE.md')
+})
+
+const ISSUE_LINES = [
+  'BATCH ISSUES NOT READ:', 'BATCH ISSUES: not available in this CLI', 'ISSUE NOT READ:', 'ISSUE FILE MISSING:', 'ISSUE TEXT REMOVED:',
+  'ISSUE BODY CUT:', 'ISSUE CONFIDENTIAL:', 'ISSUE FILES NOT IGNORED BY GIT:', 'ISSUE BLOCKED OUTSIDE THE BATCH:', 'ISSUE BLOCKERS NOT READ:'
+]
+
+test('issue docs — docs/04 explains each new line, the missing brief and the issues that block each other', () => {
+  const text = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  const paragraphs = text.split(/\n\s*\n/)
+  const opening = line => paragraphs.find(p => p.startsWith(`**\`${line}`)) ?? null
+  for (const line of ISSUE_LINES) assert.ok(opening(line), `docs/04 has no paragraph that begins with **\`${line}`)
+  assertRoutingTokens(opening('BRIEF MISSING:'), ['issue file'], 'docs/04 BRIEF MISSING')
+  assertRoutingTokens(opening('BATCH PLAN INVALID:'), ['block each other'], 'docs/04 BATCH PLAN INVALID')
+})
+
+test('issue docs — docs/07 documents both verbs and docs/16 says what an older CLI answers', () => {
+  const cli = readFileSync(join(ROOT, 'docs', '07-cli-and-configuration.md'), 'utf8')
+  for (const token of ['interlock batch refs', 'interlock batch issue']) assert.ok(cli.includes(token), `docs/07 does not name ${token}`)
+  const upgrading = readFileSync(join(ROOT, 'docs', '16-upgrading.md'), 'utf8')
+  assert.ok(upgrading.includes('batch needs a verb'), 'docs/16 does not name `batch needs a verb`')
+})

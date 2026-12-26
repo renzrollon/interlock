@@ -56,7 +56,7 @@ The gap between `spec` and `ship` is deliberate. Never bridge it automatically �
 | Docs context too large, or the digest is stale | `/interlock:docs-digest` |
 | "How does X work?", "what breaks if I change Y?", tracing, comparing options | `/interlock:explore` |
 | "I want to build / fix X" — no change exists yet | `/interlock:spec` |
-| "Spec these several changes" / an epic document / a plan or list of changes that build on each other | `/interlock:spec --batch` — **advanced**. Writes every change in landing order, one gate each, stops at the checkpoint. It runs unattended for as long as its gates take, so say that with the route; one change, or a request that does not ask for several to be written in one run, stays `/interlock:spec` |
+| "Spec these several changes" / an epic document / a plan or list of changes that build on each other / several issues by number or URL | `/interlock:spec --batch` — **advanced**. Writes every change in landing order, one gate each, stops at the checkpoint. It runs unattended for as long as its gates take, so say that with the route; one change, or a request that does not ask for several to be written in one run, stays `/interlock:spec`. For issues, pass the references alone, with no other words |
 | A change exists with reviewed artifacts and unchecked tasks | `/interlock:ship <change>` — only if the user asked to ship, and this conversation has not already run ship for that change |
 | Leftover unchecked boxes of the change a ship workflow just returned from | Report them. Do not route to ship. |
 | Implementation done, diff needs review | `/interlock:review-code` |

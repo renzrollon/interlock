@@ -1,0 +1,167 @@
+{
+  "schema": "interlock.run-evidence/1",
+  "runId": "b61bec21-3353-4d1e-a84f-75c863ceaef7",
+  "change": "read-linked-issues-into-a-spec-batch",
+  "base": "50cc88719befc9787eb197afe948f4bb8feb4c6f",
+  "writtenAt": "2026-12-26T16:22:39.724Z",
+  "cliVersion": "1.27.0",
+  "review": false,
+  "strict": false,
+  "verify": {
+    "unit": {
+      "status": "green",
+      "exitCode": 0,
+      "counts": {
+        "total": 8225,
+        "passed": 8220,
+        "failed": 0,
+        "skipped": null
+      }
+    },
+    "typecheck": null,
+    "lint": null,
+    "build": null,
+    "e2e": null
+  },
+  "redProof": {
+    "red": 6,
+    "passes": 0,
+    "notShown": 0,
+    "couldNotRun": 0,
+    "unproven": 0
+  },
+  "paths": [
+    {
+      "path": "CHANGELOG.md",
+      "blob": "f90cc4b4fc714ea91955334dcf934c85f9d47176"
+    },
+    {
+      "path": "README.md",
+      "blob": "69aa6a3f850bac94d6c7dbae2d45e3e8f61de02b"
+    },
+    {
+      "path": "cli/interlock",
+      "blob": "2f648571518c89c6f6f2a5f4a0e93fa75141a8cd"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "blob": "8ee8fafa75c96a06f2ce7bdcc7082cd90ac23d99"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "blob": "332253bfb9a23a354b8bdd956357db6eae8b4685"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "blob": "354c4fb99f3c58b135ad40db200676967da9b754"
+    },
+    {
+      "path": "docs/11-the-indicators.md",
+      "blob": "142c4ac32b0bb9d2206bc13a39ca94de4d639ddf"
+    },
+    {
+      "path": "docs/16-upgrading.md",
+      "blob": "8df7907d44366ddbd4969436e7fc20ba41b2c3ea"
+    },
+    {
+      "path": "lib/batch-cli.mjs",
+      "blob": "9fbdd2877bd110e94020d5beb8be770794394d10"
+    },
+    {
+      "path": "lib/batch-issue.mjs",
+      "blob": "591427c919fe574488e23dfb5762e1aa27e8238f"
+    },
+    {
+      "path": "lib/batch.mjs",
+      "blob": "c2865fab2839202efa3106989a30f13d1d2b6df3"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "blob": "2e29de81391a0aae1755ef264017b66cb9b411d5"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "blob": "78db928ee172bba51c688b13b5daefc7e244ad01"
+    },
+    {
+      "path": "openspec/changes/read-linked-issues-into-a-spec-batch/.openspec.yaml",
+      "blob": "8c3ce8a7cbf61c581c43ed8450aa1ac2c732a64e"
+    },
+    {
+      "path": "openspec/changes/read-linked-issues-into-a-spec-batch/decisions.md",
+      "blob": "5c9d7938a9b30f374d654bdd933d3a68764e6133"
+    },
+    {
+      "path": "openspec/changes/read-linked-issues-into-a-spec-batch/design.md",
+      "blob": "6ad8802eee730f2e9b0fa92b6eec9c88c9b8b336"
+    },
+    {
+      "path": "openspec/changes/read-linked-issues-into-a-spec-batch/proposal.md",
+      "blob": "d27fc9c6cdc817b466f9604027ea42bd401de24e"
+    },
+    {
+      "path": "openspec/changes/read-linked-issues-into-a-spec-batch/specs/spec/batch-issues/spec.md",
+      "blob": "506b7c1ce2dad27629da36183659815bcac8a079"
+    },
+    {
+      "path": "openspec/changes/read-linked-issues-into-a-spec-batch/specs/spec/batch-run/spec.md",
+      "blob": "0e179da42dcadef2703692b2b5ab0891e670f862"
+    },
+    {
+      "path": "openspec/changes/read-linked-issues-into-a-spec-batch/tasks.md",
+      "blob": "90ae6e67a4b60c2785ef75968bb1404801441fcc"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "blob": "3f4a38cb7e312458eba492a99a645c16efae71dc"
+    },
+    {
+      "path": "shared/CONTEXT-HYGIENE.md",
+      "blob": "805eeaeba4fa30bde526fb97931d28e49db43f01"
+    },
+    {
+      "path": "shared/EXPLORE-BRIEF.md",
+      "blob": "8fbe359c3bdb19d337c786d443322eb863f0d261"
+    },
+    {
+      "path": "skills/dispatch/SKILL.md",
+      "blob": "76f56461b08bafce55078ad312099156960fe018"
+    },
+    {
+      "path": "skills/explore/SKILL.md",
+      "blob": "8950dc14796ac895b6d3d78c7603fb6b4ada837b"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "blob": "1d5f0ad2703fbd0342924d19de05772f5712d471"
+    },
+    {
+      "path": "skills/spec/batch.md",
+      "blob": "14cd03f37e2653cd0df5ca31415b65fdc84c6e72"
+    },
+    {
+      "path": "test/skills.test.mjs",
+      "blob": "ef9e000d3ae254e99c00a0f4a78bf24ed9393008"
+    },
+    {
+      "path": "test/spine/batch-cli.test.mjs",
+      "blob": "49a8b9c937d4360b5a84155fefefe7848f1013ec"
+    },
+    {
+      "path": "test/spine/batch-issue.test.mjs",
+      "blob": "03552ed93609d56061fc447498fc69065a97dd6b"
+    },
+    {
+      "path": "test/spine/batch.test.mjs",
+      "blob": "8e7de9bddf8dd169c73fdf7c4b1bd7ff85ab79a9"
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "blob": "693b2533a5349d239e1ad1ddaf0f35418ebedf0e"
+    },
+    {
+      "path": "test/spine/spec-meter.test.mjs",
+      "blob": "e7d9bc931c4cebf79411d070744968a10fd7ce95"
+    }
+  ]
+}

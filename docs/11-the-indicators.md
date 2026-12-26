@@ -213,6 +213,12 @@ written under the working root, not the state home, so a plan made in a worktree
 goes when the worktree is removed. Keep the worktree, or copy the plan into the
 repository you resume from, while an item is still deferred.
 
+A batch started from issues also writes one issue file for each under
+`.claude/handoff/issues/`, under the working root too. `interlock batch status`
+reads them back for its rows. They are safe to delete after the batch: a row
+then says `issue file not found` and nothing else changes. While an item is not
+yet written, keep its file, because the plan check asks for it.
+
 Three caveats worth knowing before choosing the commit side.
 
 **A run shipped from a linked worktree records into the main checkout.** Its

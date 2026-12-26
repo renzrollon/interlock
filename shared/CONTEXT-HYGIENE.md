@@ -36,7 +36,7 @@ Names are `SCREAMING_SNAKE_CASE`, enclosed in double brackets. No nesting, no ex
 
 3. **Unresolved placeholders stay visible.** Never silently substitute a plausible value. If `[[COMMENTER_EMAIL]]` reaches a tool call unresolved, halt and ask the user. Gap-filling is what this pattern exists to prevent.
 
-4. **Sanitize on ingress.** When a skill receives freeform user text that will be echoed downstream, redact obvious secrets to `[[SANITIZED_*]]` form immediately. Preserve the mapping in session state for later resolution.
+4. **Sanitize on ingress.** When a skill receives freeform user text that will be echoed downstream, redact obvious secrets to `[[SANITIZED_*]]` form immediately. Preserve the mapping in session state for later resolution. For the text of a forge issue this rule is code, `lib/batch-issue.mjs`, and it keeps no map: nothing that reads that text may use a redacted value later.
 
 5. **Never round-trip through the model.** A resolved value must go directly from the resolver to the tool argument. Do not paste it into a prompt the model reads first.
 

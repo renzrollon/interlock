@@ -2,9 +2,9 @@
 name: spec
 description: Take a rough intent to a reviewed, implementation-ready OpenSpec change — explore first, generate proposal, design, tasks and delta specs via the OpenSpec CLI, then gate them through an artifact review. Stops at the human checkpoint, having written nothing but specs. Use when starting a new feature, refactor, or bug fix.
 license: MIT
-compatibility: Requires the openspec CLI. Node.js >= 18 for the bundled interlock and interlock-graph CLIs.
-argument-hint: "[what you want to build] [--no-explore] [--brief <path>] [--continue] [--force-checkpoint] [--batch <plan or epic>] [--tdd] [--no-tdd] [--strict] [--lean] [--lens <a,b>]"
-allowed-tools: Bash(openspec *) Bash(interlock *) Bash(interlock-graph *) Read Write Glob Grep AskUserQuestion
+compatibility: Requires the openspec CLI. Node.js >= 18 for the bundled interlock and interlock-graph CLIs. A batch of named issues also needs gh or glab, signed in.
+argument-hint: "[what you want to build] [--no-explore] [--brief <path>] [--continue] [--force-checkpoint] [--batch <plan, epic or issues>] [--tdd] [--no-tdd] [--strict] [--lean] [--lens <a,b>]"
+allowed-tools: Bash(openspec *) Bash(interlock *) Bash(interlock-graph *) Bash(gh issue view *) Bash(glab issue view *) Read Write Glob Grep AskUserQuestion
 metadata:
   type: planning
   outputs:
@@ -29,7 +29,7 @@ This skill writes specifications. It does not write code. By default it does not
 | `--no-tdd` | Force standard implementation-first shape; no leading red section. Never relaxes a bug fix's repro-first task |
 | `--continue` | Advanced. After a clean artifact review, Read `${CLAUDE_SKILL_DIR}/continuity.md` — ask `interlock ready` whether the checkpoint may be skipped, and ship if it says yes |
 | `--continue --force-checkpoint` | Opt back out mid-flight. Always stops at the checkpoint, whatever readiness would have said |
-| `--batch <plan or epic>` | Advanced. Write several changes in landing order from one checked plan, one gate each and one hand-off. Read `${CLAUDE_SKILL_DIR}/batch.md`; a plan file given here is resumed. Never ships, so `--continue` is ignored |
+| `--batch <plan, epic or issues>` | Advanced. Write several changes in landing order from one checked plan, one gate each and one hand-off. Read `${CLAUDE_SKILL_DIR}/batch.md`; a plan file given here is resumed, and issues named by number or URL become one change each. Never ships, so `--continue` is ignored |
 | `--strict` | Pass to the artifact gate: one independent reviewer, routed by role, reads the artifacts in place of the session. The gate already reads at that depth for this skill; the flag makes it explicit |
 | `--lean` | Pass to the artifact gate: the session reads the artifacts itself and spawns nothing |
 | `--lens <a,b>` | Pass to the artifact gate: name the review lenses in place of the detected ones |

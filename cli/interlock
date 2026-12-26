@@ -201,7 +201,7 @@ import { reviewPolicySuggestCommand } from '../lib/review-policy-cli.mjs'
 import { checkpointCommand } from '../lib/checkpoint-cli.mjs'
 import { dependsCommand } from '../lib/depends-cli.mjs'
 import { agentsMdCommand } from '../lib/agents-md-cli.mjs'
-import { batchCommand } from '../lib/batch-cli.mjs'
+import { BATCH_USAGE, batchCommand } from '../lib/batch-cli.mjs'
 import { runLogFollow } from '../lib/run-follow-cli.mjs'
 import { runLogCriteria } from '../lib/run-criteria-cli.mjs'
 import { openspecCommand } from '../lib/openspec-cli.mjs'
@@ -507,15 +507,7 @@ Usage:
   interlock depends check <change> [--json] Say what each base is and whether the
                                             deltas lean on one not declared
   interlock depends order [--json]          List the active changes, bases first
-  interlock batch check <plan> [--resume] [--json]
-                                            Check a spec batch plan and print its
-                                            landing order; writes nothing
-  interlock batch status <plan> [--json]    Print the batch card, each item's
-                                            state read from the repository
-  interlock batch note <plan> <change> --brief <path>
-  interlock batch note <plan> <change> --defer "<reason>"
-  interlock batch note <plan> <change> --clear
-  interlock batch note <plan> --credit      Record one fact on the plan
+${BATCH_USAGE}
   interlock tasks tick [change] --ids <ids> Tick succeeded task checkboxes by id
   interlock tasks coverage [change]         Halt if classified.json omits an unchecked task
                   --classified <f>
