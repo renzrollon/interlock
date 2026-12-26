@@ -186,9 +186,8 @@ test('issue parse: a bare number takes its forge from the origin host, in each U
 const NOT_A_REFERENCE = /not an issue number or an issue URL/
 const REFUSED_REFS = [
   ['a pull request URL', 'https://github.com/o/r/pull/7', /pull request, not an issue/],
-  ['a merge request URL', 'https://gitlab.com/g/p/-/merge_requests/7', /merge request/],
-  // Design section 2 does not say which of the two reasons `!9` takes.
-  ['a merge request number', '!9', /merge request|not an issue number or an issue URL/],
+  ['a GitLab pull request URL', 'https://gitlab.com/g/p/-/merge_requests/7', /pull request, not an issue/],
+  ['a GitLab pull request number', '!9', /pull request, not an issue/],
   ['a word', 'banana', NOT_A_REFERENCE],
   ['zero', '0', NOT_A_REFERENCE],
   ['a URL with a user name', 'https://jo@github.com/o/r/issues/1', NOT_A_REFERENCE],
@@ -366,7 +365,7 @@ test('issue parse: GitLab refusals name the GitLab fields and quote no value', a
     ['no web_url', gl({ web_url: undefined }), /no web_url/],
     ['no state', gl({ state: undefined }), /no state/],
     ['no title', gl({ title: undefined }), /no title/],
-    ['a merge request', gl({ web_url: `https://gitlab.com/${MARK}/p/-/merge_requests/3` }), /(pull|merge) request, not an issue/],
+    ['a pull request', gl({ web_url: `https://gitlab.com/${MARK}/p/-/merge_requests/3` }), /pull request, not an issue/],
     ['a URL that is not an issue', gl({ web_url: `https://gitlab.com/${MARK}/p` }), NOT_ISSUE_URL],
     ['another number', gl({ iid: 4 }), NOT_ASKED],
     ['a closed issue', gl({ state: 'closed' }), NOT_OPEN]
@@ -671,6 +670,19 @@ test('issue parse: a comment that is never closed is removed to the end of the t
     const issue = await ghIssue({ body })
     assert.equal(issue.body, expected, name)
     assert.equal(issue.removed.comments, 1, name)
+  }
+})
+
+test('issue parse: an unclosed comment after another comment is removed to the end of the text', async () => {
+  // The page treats a line that starts with a comment as raw HTML, so it hides the second one too.
+  const cases = [
+    ['on the same line', '<!-- a --> word <!-- hidden\nmore words', `${COMMENT} word ${COMMENT}`],
+    ['on a later line', '<!-- a -->\nword <!-- hidden\nmore words', `${COMMENT}\nword ${COMMENT}`]
+  ]
+  for (const [name, body, expected] of cases) {
+    const issue = await ghIssue({ body })
+    assert.equal(issue.body, expected, name)
+    assert.equal(issue.removed.comments, 2, name)
   }
 })
 

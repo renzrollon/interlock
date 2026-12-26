@@ -147,7 +147,7 @@ In the title and the body the verb SHALL replace email addresses with `[[SANITIZ
 
 ### Requirement: Text a reader of the issue page cannot see SHALL be removed and counted
 
-The verb SHALL replace every HTML comment, one inside a code sample included, with `[[SANITIZED_COMMENT]]`, and SHALL remove control, bidirectional, zero-width and tag characters. A comment that is never closed SHALL be replaced to the end of the text, unless a letter comes before it on its line and no tag comes before it in the text: the page shows that one, and it SHALL be kept. It SHALL print the number of comments replaced on the `ISSUE TEXT REMOVED:` line.
+The verb SHALL replace every HTML comment, one inside a code sample included, with `[[SANITIZED_COMMENT]]`, and SHALL remove control, bidirectional, zero-width and tag characters. A comment that is never closed SHALL be replaced to the end of the text, unless a letter comes before it on its line and no tag or other comment comes before it in the text: the page shows that one, and it SHALL be kept. It SHALL print the number of comments replaced on the `ISSUE TEXT REMOVED:` line.
 
 #### Scenario: Happy path — an instruction hidden in a comment
 
