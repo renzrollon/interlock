@@ -497,7 +497,8 @@ Usage:
   interlock run-log criteria [--run <id>] [--change <name>] [--json]
                                             Count recorded runs against the run
                                             criteria; reads only, exit 0
-  interlock checkpoint [change] [--json]    Print the spec checkpoint card; reads
+  interlock checkpoint [change] [--read] [--json]
+                                            Print the spec checkpoint card; reads
                                             only, exit 0 when the change resolves
   interlock depends add <change> --on <base> --why "<why>" [--again]
                                             Record the change a change builds on;
@@ -1453,7 +1454,8 @@ const BOOLEAN_FLAGS = new Set([
   'markdown',
   // `merge-confidence --label-names`: print how to recognise the labels, and
   // assess nothing.
-  'label-names'
+  'label-names',
+  'read'
   // `--review`, `--handoff`, `--conformance` and `--strict` are deliberately
   // NOT here. `interlock ready --review <findings.json>` takes a value under
   // the same spelling, and making the name boolean everywhere would silently

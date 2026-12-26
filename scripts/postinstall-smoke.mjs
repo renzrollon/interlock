@@ -324,6 +324,7 @@ export const INVENTORY = [
   { bin: I, argv: ['note', 'match', CHANGE, '--json'], codes: [0], keys: ['rows'] },
   { bin: I, argv: ['note', 'derive', '--findings', '{in}/blocker.json', '--change', CHANGE, '--json'], codes: [0] },
   { bin: I, argv: ['checkpoint', CHANGE, '--json'], codes: [0], keys: ['change', 'artifacts', 'ledger', 'validate', 'gate', 'findings'], check: r => (stepOf(r).artifacts.length === 4 ? '' : 'not four artifacts') },
+  { bin: I, argv: ['checkpoint', CHANGE, '--read', '--json'], codes: [0], keys: ['reading', 'push'] },
   { bin: I, argv: ['notify', 'checkpoint', CHANGE], codes: [0], check: r => (/^checkpoint: .* nothing is sent$/m.test(r.stdout) ? '' : 'no local checkpoint line') },
   // What a change builds on. The fixture declares nothing, so the check and the order read; the
   // two writers are run on what they refuse (an entry for the change itself, a base never recorded),

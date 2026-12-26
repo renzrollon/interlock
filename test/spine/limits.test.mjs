@@ -1526,3 +1526,10 @@ test('issue plan — maxIssueFileBytes is published, and a file at every bound o
   const bytes = Buffer.byteLength(JSON.stringify(largest, null, 2) + '\n', 'utf8')
   assert.ok(bytes <= LIMITS.maxIssueFileBytes, `the largest file is ${bytes} bytes, over the ${LIMITS.maxIssueFileBytes}-byte cap`)
 })
+
+test('checkpoint reading caps — the four are published, printed by interlock limits, and emitted by --json', () => {
+  assertPublishedLimit('checkpointReadChars', 'checkpoint reading section chars \\(max\\)')
+  assertPublishedLimit('checkpointReadItemChars', 'checkpoint reading item chars kept \\(least\\)')
+  assertPublishedLimit('checkpointReadRows', 'checkpoint reading rows \\(max, per list\\)')
+  assertPublishedLimit('pushMessageChars', 'push message chars \\(max\\)')
+})

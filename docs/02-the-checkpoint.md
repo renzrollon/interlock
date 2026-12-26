@@ -76,6 +76,12 @@ Delta specs are the acceptance criteria. Each requirement should carry concrete 
 
 When the change builds on another, the card prints one `builds on:` row for each base, after the `validate:` line, saying whether the base is `open`, `built` or `landed` (or `state not read`, when its task list could not be read), whether its delta specs moved since this change recorded it, and why it was recorded; a finding that is not a base (an undeclared base, a cycle, an unreadable record) is a row of its own. A row that says `open` means the base still has tasks to do: build it first, or accept that this change is read against code that is not there yet. A row that says `missing` means the base is neither active nor archived, and one that says moved means the base's specs changed after you recorded it: re-read the base, then run the `interlock depends add` line the check prints with `--again`. `interlock depends order` lists which change can be built next. The rows are advice and the card gates nothing. The card `interlock checkpoint` prints carries these rows; the spec pane's card does not, because the pane reads no file.
 
+## Reading it from a phone
+
+A spec run closes with a reading of the change: the proposal's `Why` and `What Changes` in its own words, the choices made for you, what the review found, and how to answer. You can answer the checkpoint from that message without opening a file. To print it again, run `interlock checkpoint <change-name> --read`.
+
+The reading is shorter than the pass above, and it says what it cut. [**18 — From your phone**](./18-from-your-phone.md) is how to set the phone up and what stops a run started there.
+
 ## Two cheap machine checks
 
 Neither replaces reading, but both are fast and catch structural problems before you spend attention on content:

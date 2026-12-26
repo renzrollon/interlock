@@ -4,7 +4,7 @@ description: Take a rough intent to a reviewed, implementation-ready OpenSpec ch
 license: MIT
 compatibility: Requires the openspec CLI. Node.js >= 18 for the bundled interlock and interlock-graph CLIs. A batch of named issues also needs gh or glab, signed in.
 argument-hint: "[what you want to build] [--no-explore] [--brief <path>] [--continue] [--force-checkpoint] [--batch <plan, epic or issues>] [--tdd] [--no-tdd] [--strict] [--lean] [--lens <a,b>]"
-allowed-tools: Bash(openspec *) Bash(interlock *) Bash(interlock-graph *) Bash(gh issue view *) Bash(glab issue view *) Read Write Glob Grep AskUserQuestion
+allowed-tools: Bash(openspec *) Bash(interlock *) Bash(interlock-graph *) Bash(gh issue view *) Bash(glab issue view *) Read Write Glob Grep AskUserQuestion PushNotification
 metadata:
   type: planning
   outputs:
@@ -308,24 +308,11 @@ A clean gate credits `explore` and `spec` too; a blocker resets them. That is wh
 
 ## 6. Hand off to the human
 
-This is where the default run ends. Close with:
+This is where the default run ends.
 
-- Change name and artifact paths
-- What the change does, in two or three lines
-- Assumptions made and any pending clarifications
-- Task count, and the wave shape if it is obvious
-- The task shape, and — **when it is TDD** — that ship will run section 1's failing tests first, skip that wave's own check, and prove each of its test files once instead: a file that already passes is named in `LEADING TESTS ALREADY PASS`, and a passing test inside a failing file is not named. Ask the reviewer to confirm the leading tests actually fail against the current code, and name the *(guard)* tests, since a file holding only those is one a proof will report as passing; any other test that passes before the implementation exists pins nothing.
-- What the change builds on: each `BUILDS ON:` line of the check, or `builds on nothing`. After either stop of section 4, say that the check's lines replace the artifact review and no gate ran.
-- Anything the artifact review flagged below blocker severity. When the change was wide, the `CHANGE WIDE:` line and the epic of briefs split replace the review: no gate ran.
-- Journeys: `JOURNEYS: not reported by this CLI` when the validate JSON has no `journeys`; the `JOURNEYS NOT CHECKED:` line when `journeys.checked` is false; otherwise each `JOURNEY TOUCHED:` line of the validate output, `journeys: none touched` when there is none, or `journeys: none in this repository` when `journeys.present` is false.
-- The advisor tool: whether it was available to this session, or `not available in this session`, and the consults the session made, by its own account. The spec meter's advisor line is the record of that count.
-- Compound notes: how many `rows` matched, with `omitted` and `unreadable` when not 0, or the `note match` line's first output line when it failed
+If the user passed `--continue`, Read `${CLAUDE_SKILL_DIR}/continuity.md` and follow it. Do not print a spec `GOAL MET` line on that path — if readiness launches ship, `finish()` prints `GOAL MET: interlock ship`. A run it sends back to this checkpoint closes as the rest of this section says.
 
-Then say plainly: **review the spec, and run `/interlock:ship` when it looks right.**
-
-If the user passed `--continue`, Read `${CLAUDE_SKILL_DIR}/continuity.md` and follow it. Do not print a spec `GOAL MET` line on that path — if readiness launches ship, `finish()` prints `GOAL MET: interlock ship`.
-
-Without `--continue`, the run ended here. Before the card, ask the review policy whether its history now suggests a rule:
+Otherwise the run ended here. Before the card, ask the review policy whether its history now suggests a rule:
 
 ```bash
 interlock review-policy suggest --summary
@@ -341,6 +328,21 @@ interlock checkpoint "<change-name>"
 
 It prints the card; a non-zero exit is reported in one line and does not stop the hand-off. An `Unknown command` answer means an older `interlock` is first on PATH: say so in that line and name `interlock doctor`, whose `cli-version` row shows which one.
 
+Then ask for the reading, the change in its own files' words:
+
+```bash
+interlock checkpoint "<change-name>" --read
+```
+
+Keep its output for the closing message. The reading is that text as printed, without a last line that begins `push:`: do not shorten, reword or summarise it. On a non-zero exit print `READING NOT PRINTED: <first line of its output>`, name `interlock doctor` (an older `interlock` on PATH refuses the flag), skip the push and go on.
+
+**The push.** Look only at the last line of that output: a proposal may hold a line of its own that begins `push:`. When the last line begins `push:`, call the host's `PushNotification` tool one time, before the mark below, with that line's words after `push:` as the message and no others. With any other last line, call nothing and say nothing.
+
+- The session has no such tool, not even one it can load: print `PUSH NOT SENT: this session offers no push tool`.
+- The tool answers that nothing was sent: print `PUSH NOT SENT: <its reason>`, such as `config_off`, `user_present` or `no_transport`. For `config_off`, name the switch that turns it on: `Push when Claude decides` in `/config`.
+
+Never repeat the call, and go on to the mark whatever it answered.
+
 The checkpoint waits for a human, so mark it for the spec meter:
 
 ```bash
@@ -349,8 +351,29 @@ interlock notify checkpoint "<change-name>"
 
 It sends nothing: it prints one `checkpoint:` line and exits 0, so run it unconditionally and never branch on the result.
 
-Then print this greppable line so a session `/goal` can stop instead of wandering into implementation:
+Then write one closing message, the last of the run. It is what a person reads and answers, so everything they need is in it, in this order:
+
+1. `NOT REVIEWED IN THIS RUN: <reason>`, only when no artifact review of this run gave a verdict. The reason is the first line of what stopped it: `CHANGE WIDE:`, `GATE UNAVAILABLE:` with no verdict, the dependency check's or the journey check's own first line, or that the review wrote no findings file. The reading may show an earlier run's pass, and this line keeps the two apart. When the review gave a verdict, blocked or not, leave the line out: the message begins with the reading.
+2. The reading, as printed.
+3. What the reading does not carry, and nothing it already says:
+   - The task shape, and — **when it is TDD** — that ship will run section 1's failing tests first, skip that wave's own check, and prove each of its test files once instead: a file that already passes is named in `LEADING TESTS ALREADY PASS`, and a passing test inside a failing file is not named. Ask the reviewer to confirm the leading tests actually fail against the current code, and name the *(guard)* tests, since a file holding only those is one a proof will report as passing; any other test that passes before the implementation exists pins nothing.
+   - The wave shape, if it is obvious.
+   - When the change was wide, the epic of briefs split.
+   - Journeys: `JOURNEYS: not reported by this CLI` when the validate JSON has no `journeys`; the `JOURNEYS NOT CHECKED:` line when `journeys.checked` is false; otherwise each `JOURNEY TOUCHED:` line of the validate output, `journeys: none touched` when there is none, or `journeys: none in this repository` when `journeys.present` is false.
+   - The advisor tool: whether it was available to this session, or `not available in this session`, and the consults the session made, by its own account. The spec meter's advisor line is the record of that count.
+   - Compound notes: how many `rows` matched, with `omitted` and `unreadable` when not 0, or the `note match` line's first output line when it failed
+4. This greppable line, on a line of its own, so a session `/goal` can stop instead of wandering into implementation:
 
 `GOAL MET: interlock spec stopped at the checkpoint.`
+
+Only when `READING NOT PRINTED:` was printed, write these in place of the reading. Never write them beside it:
+
+- Change name and artifact paths
+- What the change does, in two or three lines
+- Assumptions made and any pending clarifications
+- Task count
+- What the change builds on: each `BUILDS ON:` line of the check, or `builds on nothing`. After either stop of section 4, say that the check's lines replace the artifact review and no gate ran.
+- Anything the artifact review flagged below blocker severity. When the change was wide, the `CHANGE WIDE:` line and the epic of briefs split replace the review: no gate ran.
+- How to answer: **review the spec, and run `/interlock:ship` when it looks right.**
 
 Do not run ship. Do not offer to "just start on the first task". The checkpoint is the point. Do not call `/goal` from this skill — a `/goal` does not skip the checkpoint and does not start ship. Continuity's only opt-in skip is `--continue` plus `interlock ready`.

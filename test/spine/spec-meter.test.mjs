@@ -778,6 +778,8 @@ const UNREAD_BY_NAME = [
   'openspec validate "<name>"',
   'openspec --version',
   'interlock checkpoint "<change-name>"',
+  // read-the-checkpoint-from-a-phone design §5: the reading is relayed in the closing message, not metered.
+  'interlock checkpoint "<change-name>" --read',
   // brief-and-record-the-artifact-gate design §1: the routing line now forwards the
   // caller and the depth, and the brief line is relayed, not metered.
   'interlock routing artifact-reviewer [--caller spec] [--depth <strict|lean>] --json',

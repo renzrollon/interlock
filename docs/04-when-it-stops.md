@@ -439,7 +439,37 @@ The query's stdout and exit code are what they would be without it. It is the sa
 
 No longer raised. Interlock has sent no push of its own since 1.15.0 (change `remove-the-push-notification`; the meter's local notification request to the engine is separate), so a current close never carries this banner or a `push:` row about delivery. The section stays for a reader of an older trajectory: before 1.15.0, a close called with `--notify` and a configured topic posted one message to an ntfy server, and a failed post was a `PUSH FAILED: <reason>` banner that never moved the exit code.
 
-A close from a driver older than the CLI on PATH may still pass `--notify`. Through 1.15.x the close accepted it and printed one summary row, `push: removed — interlock sends no notifications`; from 1.16.0 it is an unknown flag and exits 2 before the close runs, so that run stays open and its stage marker stays until the close is run without it. To be reached while away from the terminal, use Claude Code's [Remote Control](https://code.claude.com/docs/en/remote-control) push.
+A close from a driver older than the CLI on PATH may still pass `--notify`. Through 1.15.x the close accepted it and printed one summary row, `push: removed — interlock sends no notifications`; from 1.16.0 it is an unknown flag and exits 2 before the close runs, so that run stays open and its stage marker stays until the close is run without it. To be reached while away from the terminal, use Claude Code's [Remote Control](https://code.claude.com/docs/en/remote-control) push. The push that `/interlock:spec` asks Claude Code to send at its checkpoint is a different thing, and it prints [`PUSH NOT SENT`](#push-not-sent) when nothing went out.
+
+### `READING NOT PRINTED`
+
+`/interlock:spec` asked for the reading of the change, `interlock checkpoint <change> --read`, and the command failed. The line carries the first line of its output. The usual cause is an `interlock` on `PATH` that is older than the plugin and refuses `--read`. The run is not stopped: it goes on to the checkpoint and writes its own summary in place of the reading.
+
+Run `interlock doctor`, bring the CLI to the plugin's version ([Upgrading](./16-upgrading.md#a-newer-plugin-on-an-older-cli)), then run `interlock checkpoint <change> --read` for the reading. No push is asked for when there was no reading.
+
+### `PUSH NOT SENT`
+
+Remote Control was connected, so `/interlock:spec` tried to send one push at its checkpoint through Claude Code's own push tool, and nothing went out. The run does not try again and is not stopped. The reading is in the conversation whether or not a push arrived.
+
+| Reason | What it means | What to do |
+|---|---|---|
+| `config_off` | Pushes that Claude decides to send are off | Turn on `Push when Claude decides` in `/config` |
+| `user_present` | Claude Code saw you at the computer, so it sent nothing to the phone | Nothing: read the message where you are |
+| `no_transport` | There was no way to reach a device | Run `/remote-control` again and open the Claude app on the phone. A process that only inherited the connection variable also answers this |
+| `this session offers no push tool` | The session has no push tool to call | Read the conversation on the phone; ask for `tell me when it ends` in your request |
+
+[18 — From your phone](./18-from-your-phone.md#the-two-push-switches) has the two switches.
+
+### `NOT REVIEWED IN THIS RUN`
+
+The first line of a spec run's last message when no artifact review of that run gave a verdict. The reading below it can still show `gate: passed`: that verdict is from an earlier run, and the `findings file:` line names which. The change as it stands now may not have been read by any reviewer.
+
+The reason on the line says why:
+
+- `CHANGE WIDE:` the change is too wide for one review. Split it as the run proposes, or run `/interlock:review-artifacts <change>` yourself.
+- `GATE UNAVAILABLE:` the review could not record a verdict. Run `interlock doctor`, then `/interlock:review-artifacts <change>`.
+- The first line of the dependency check or of a journey check: the run stopped before the review. Fix what it names, then run `/interlock:review-artifacts <change>`.
+- A review that wrote no findings file: run `/interlock:review-artifacts <change>`.
 
 ### `TRAJECTORY APPEND FAILED`
 

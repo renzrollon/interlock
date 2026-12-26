@@ -315,7 +315,7 @@ Interlock makes no network request of its own and reads no credential. The plugi
   - The vendor CLIs a run spawns inherit the environment, as any child process does.
 - **What it reads on your machine.** `interlock doctor`, the session-start check and `interlock run start` read Claude Code's settings files: managed, user (`~/.claude/settings.json`), project and local. They use only `permissions`, `promptCacheTtl`, `subagentPromptCacheTtl` and `advisorModel`, so they can say whether a run would stop on a prompt. No other key or value is used, printed or sent.
 - **What it runs on your machine.** `interlock verify exec` runs the command it is passed, which the loop takes from the commands in `.claude/testing/profile.json`; the coverage baseline runs that profile's coverage command. Both run through a shell (`/bin/sh` on macOS and Linux) in your environment, with the variables that profile's `unit.env` or `e2e.env` gives a value set over it. Whatever those commands send is theirs, not Interlock's.
-- **Being reached while away.** Interlock sends no push of its own. On a Claude Code that supports mods, the meter asks the engine for a local notification on a halt, a close, a first quiet stretch and a checkpoint. Claude Code's [Remote Control](https://code.claude.com/docs/en/remote-control) can push to your phone when a long task finishes or a session needs you, with nothing configured in Interlock.
+- **Being reached while away.** Interlock sends no push of its own. On a Claude Code that supports mods, the meter asks the engine for a local notification on a halt, a close, a first quiet stretch and a checkpoint. Claude Code's [Remote Control](https://code.claude.com/docs/en/remote-control) can push to your phone when a long task finishes or a session needs you, with nothing configured in Interlock. A `/interlock:spec` run closes with a reading of the change that you can answer from the phone, and while Remote Control is connected it asks Claude Code's own push tool for one push that names the change. [From your phone](docs/18-from-your-phone.md) is the guide.
 
 **The CLIs on their own** · [CLI and configuration](docs/07-cli-and-configuration.md)
 
@@ -361,6 +361,7 @@ Start with **[01 — The first hour](docs/01-first-hour.md)**, and keep [04 — 
 | [15 — Merge confidence](docs/15-merge-confidence.md) | What the `MERGE` / `HUMAN` / `BLOCK` verdict reads, signal by signal, and how it reaches a pull request or a CI job |
 | [16 — Upgrading](docs/16-upgrading.md) | What an upgrade keeps, what a resume across versions does, and how to keep the CLI at the plugin's version |
 | [17 — Reviewing a teammate's pull request](docs/17-reviewing-a-teammates-pull-request.md) | `review-code --pr`: what it writes, what it never does, the weights, and what has not been exercised |
+| [18 — From your phone](docs/18-from-your-phone.md) | Remote Control and Claude Duet: setup, the two push switches, answering the checkpoint, and what stops a run |
 </details>
 
 ## Development

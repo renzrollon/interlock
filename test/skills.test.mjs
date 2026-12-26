@@ -5298,3 +5298,85 @@ test('issue docs — docs/07 documents both verbs and docs/16 says what an older
   const upgrading = readFileSync(join(ROOT, 'docs', '16-upgrading.md'), 'utf8')
   assert.ok(upgrading.includes('batch needs a verb'), 'docs/16 does not name `batch needs a verb`')
 })
+
+// --- the closing message (change `read-the-checkpoint-from-a-phone`, spec `checkpoint-reading`) ---
+// Tokens and order, never sentences.
+
+const READ_LINE = /^interlock checkpoint "<change-name>" --read$/m
+
+function specHandOff() {
+  const text = readFileSync(join(SKILLS_DIR, 'spec', 'SKILL.md'), 'utf8')
+  const section = text.slice(text.indexOf('## 6. Hand off to the human'))
+  const read = section.search(READ_LINE)
+  const mark = section.indexOf('interlock notify checkpoint')
+  return { text, section, read, mark }
+}
+
+/** From the reading's line to the checkpoint mark: the reading step and the push step. */
+function readStep() {
+  const { section, read, mark } = specHandOff()
+  assert.ok(read !== -1 && read < mark, 'skills/spec/SKILL.md §6 has no `--read` line before the checkpoint mark')
+  return section.slice(read, mark)
+}
+
+function notReviewedParagraph() {
+  const paragraph = specHandOff().section.split(/\n[ \t]*\n/).find(p => p.includes('NOT REVIEWED IN THIS RUN:'))
+  assert.ok(paragraph, 'skills/spec/SKILL.md §6 has no paragraph with `NOT REVIEWED IN THIS RUN:`')
+  return paragraph
+}
+
+test('Close, happy path — the reading is asked for between the card and the mark', () => {
+  const { section, read, mark } = specHandOff()
+  const card = section.search(/^interlock checkpoint "<change-name>"$/m)
+  assert.ok(card !== -1 && card < read && read < mark, 'the order is card, reading, mark')
+  for (const token of ['as printed', 'GOAL MET']) {
+    assert.ok(section.slice(read).includes(token), `the closing message no longer says ${token}`)
+  }
+  const refused = section.indexOf('READING NOT PRINTED:')
+  assert.ok(refused !== -1 && section.indexOf('- What the change builds on:') > refused, 'the summary list is what to write when the reading was not printed')
+})
+
+test('Close, failure — an older CLI refuses the flag', () => {
+  const step = readStep()
+  for (const token of ['READING NOT PRINTED:', 'interlock doctor']) {
+    assert.ok(step.includes(token), `the reading step no longer says ${token}`)
+  }
+})
+
+test('Unreviewed, happy path — a reviewed run begins with the reading', () => {
+  assert.match(notReviewedParagraph(), /begins with the reading/i)
+})
+
+test('Unreviewed, failure — a wide change after an earlier pass is not shown as reviewed', () => {
+  const paragraph = notReviewedParagraph()
+  for (const token of ['CHANGE WIDE:', 'GATE UNAVAILABLE:', 'dependency', 'journey']) {
+    assert.ok(paragraph.includes(token), `the NOT REVIEWED paragraph no longer names ${token}`)
+  }
+})
+
+test('Elsewhere, edge case — a continuity run with no findings file ends at the checkpoint', () => {
+  const continuity = readFileSync(join(SKILLS_DIR, 'spec', 'continuity.md'), 'utf8')
+  const sent = continuity.split(/\n[ \t]*\n/).find(p => p.includes('wrote no findings file'))
+  assert.ok(sent && sent.includes('§6'), 'continuity.md no longer sends that run to section 6')
+  assert.match(notReviewedParagraph(), /findings file/)
+})
+
+test('Push, happy path — one call with the printed words', () => {
+  const step = readStep()
+  for (const token of ['PushNotification', 'push:', 'last line', 'one time']) {
+    assert.ok(step.includes(token), `the push step no longer says ${token}`)
+  }
+  const fm = parseFrontmatter(specHandOff().text)
+  assert.match(fm.values['allowed-tools'] || '', /\bPushNotification\b/)
+})
+
+test('Push, failure — a push that did not go out is said with its reason', () => {
+  const step = readStep()
+  for (const token of ['PUSH NOT SENT:', 'config_off', '/config']) {
+    assert.ok(step.includes(token), `the push step no longer says ${token}`)
+  }
+})
+
+test('Push, edge case — a session with no push tool says so one time', () => {
+  assert.ok(readStep().includes('offers no push tool'), 'the push step no longer covers a session with no push tool')
+})

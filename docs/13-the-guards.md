@@ -89,6 +89,8 @@ The launch guard ships in two forms, over one rule.
 
 **The one way they read differently.** The settings form counts every `UserPromptSubmit` whose text does not begin with `<task-notification>` as a person, so a peer's message, a `SendMessage` delivery, a scheduled trigger or a channel message re-arms it. The in-process form counts none of them. On a host that loads the module the stricter reading decides first, so it is the effective rule there; below the mods floor the settings reading stands. Both agree on the completion wake and on every prompt you type.
 
+Which origin a message from Claude Duet carries is not known, so this page does not say which of the two forms counts it as a person ([18](./18-from-your-phone.md#what-claude-duet-can-and-cannot-do)).
+
 **The hole is shared.** A prompt typed and queued during the run still re-arms one launch, and that hole is named, not closed, in both forms: the engine stamps a queued prompt `composer` exactly as it stamps one typed at an idle prompt.
 
 **Retiring the settings registrations waits on the plugin's version floor.** The four registrations stay until the floor the plugin documents reaches the mods floor. Removing them sooner would leave every older host, a Desktop engine below 2.1.292 included, with the prose alone. That is not this change.

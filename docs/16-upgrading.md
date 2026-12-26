@@ -140,7 +140,7 @@ A coverage baseline an earlier release recorded does not say which `unit.env` it
 
 ## A newer plugin on an older CLI
 
-The artifact gate's newer skill lines mostly degrade aloud against an older `interlock`, and nothing stops. The last row does not: an older CLI passes it through silently.
+The newer lines of the spec and artifact-review skills mostly degrade aloud against an older `interlock`, and nothing stops. The last row does not: an older CLI passes it through silently.
 
 | Skill line | Older CLI answers | What the skill does |
 |---|---|---|
@@ -149,6 +149,7 @@ The artifact gate's newer skill lines mostly degrade aloud against an older `int
 | `interlock validate <change> --json` | no `wording` field | prints `WORDING: not reported by this CLI` and continues |
 | `interlock batch check <plan> --json` (`/interlock:spec --batch`) | `Unknown command` | prints `BATCH: not available in this CLI` and stops before anything is written |
 | `interlock batch refs ...` (`/interlock:spec --batch <issue>...`) | `batch needs a verb` | prints `BATCH ISSUES: not available in this CLI` and stops before anything is written |
+| `interlock checkpoint <change> --read` (`/interlock:spec`'s hand-off) | unknown flag, exit 2 | prints `READING NOT PRINTED:` with its first line, names `interlock doctor`, writes its own summary, and goes on to the checkpoint |
 | a blocker with no `line` or `passage` | the blocker stands | an older CLI does not report it under `malformed` |
 
 Records already written with `findings`, and snapshots already on disk, stay readable by an older CLI, which ignores both.
