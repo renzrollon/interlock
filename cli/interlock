@@ -2127,9 +2127,9 @@ function linkedWorktreesInside(root, porcelain) {
  * - The index is seeded from HEAD, so a tracked-but-ignored file keeps its
  *   committed content instead of dropping out of the tree.
  * - Interlock's run state and every linked worktree inside the root are left
- *   out. Staged, a worktree becomes an embedded-repository entry; a lane's
- *   checkout holds an empty directory there; and the fold reads that as a
- *   deletion of a sibling lane's worktree.
+ *   out: a lane would check one out as an empty directory, which the fold reads
+ *   as a deletion. Git fails on an exclude for an ignored path, and adds
+ *   nothing new from one, so none is passed for it.
  * - A tree identical to HEAD's returns HEAD itself and creates no object.
  *
  * @param {string} root
@@ -2151,15 +2151,11 @@ function snapshotTree(root, change) {
       }).trim()
 
     git(['read-tree', 'HEAD'])
-    const worktrees = linkedWorktreesInside(root, git(['worktree', 'list', '--porcelain']))
-    git([
-      'add',
-      '-A',
-      '--',
-      '.',
-      ':(exclude).claude/ship',
-      ...worktrees.map(rel => `:(exclude,literal)${rel}`)
-    ])
+    const kept = path => spawnSync('git', ['check-ignore', '-q', '--no-index', '--', path], { cwd: root }).status !== 0
+    const worktrees = linkedWorktreesInside(root, git(['worktree', 'list', '--porcelain'])).filter(kept)
+    const out = worktrees.map(rel => `:(exclude,literal)${rel}`)
+    if (kept('.claude/ship')) out.push(':(exclude).claude/ship')
+    git(['add', '-A', '--', '.', ...out])
     const tree = git(['write-tree'])
     const head = git(['rev-parse', 'HEAD'])
     if (tree === git(['rev-parse', 'HEAD^{tree}'])) return head || null
