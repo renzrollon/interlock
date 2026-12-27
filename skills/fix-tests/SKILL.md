@@ -42,7 +42,9 @@ Persist the profile and mirror it into the `## Testing` block of the first instr
 
 ## 2. Run and baseline
 
-Run the unit command under the permissions already granted to this project. This skill does not pre-approve a shell. Record `total`, `passed`, `failed`, `skipped` — this is the baseline that step 6 asserts against.
+Run the unit command, with the profile's `unit.env` set, under the permissions already granted to this project. This skill does not pre-approve a shell. Record `total`, `passed`, `failed`, `skipped` — this is the baseline that step 6 asserts against.
+
+Every run of the unit command in this skill takes `unit.env`, partial ones included: this one, the flake check, the re-run of the affected tests and the full re-run. An `--e2e` run takes `e2e.env`. A run without it is another suite: when a variable unlocks tests, the last total comes out lower than the baseline and step 6 reverts a good fix.
 
 Split failures into:
 

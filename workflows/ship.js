@@ -299,6 +299,16 @@ const {
   mode
 } = parseInvocation(typeof args === 'undefined' ? undefined : args)
 
+// What this script knows of its own `run start`, for a close that has no run behind
+// it: `none` before it is called, `unanswered` until a step comes back, then nothing.
+// The CLI decides what follows (`lib/close-unstarted.mjs`): without it the run on
+// disk, which is an earlier ship's, answers for this one.
+let runStart = 'none'
+// What this driver asked of a close. One that was asked for a halt, and was never sent the plain
+// close of a finished run, cannot be answered with a completed run: such an answer is another
+// run's, from an older CLI or a second ship in this checkout, and is not printed as this one's.
+let haltAsked = ''
+let closeAsked = false
 let steps = 0
 let resolvedChange = changeArg || '(unresolved)'
 // Why the last relay produced no step, when it did not. A relay's copy that
@@ -470,6 +480,8 @@ function readCopy(relayed) {
 async function cli(argv, results, extraWrites = []) {
   const label = `cli-${++steps}`
   const subcommand = argv.slice(0, 2).join(' ')
+  if (isClose(argv) && argv[2] === '--halt') haltAsked = String(argv[3])
+  else if (isClose(argv)) closeAsked = true
   const answers = Number.isInteger(lastSeq) ? lastSeq : null
   const writes = [...(results === undefined ? [] : [{ path: RESULTS, value: results }]), ...extraWrites].map(w =>
     answers === null ? w : { path: w.path, value: { answers, value: w.value } }
@@ -500,10 +512,12 @@ async function cli(argv, results, extraWrites = []) {
     const read = await readRecord(`${label} · recover`, record)
     const seq = read.step && Number.isInteger(read.step.seq) ? read.step.seq : null
     if (seq !== null && (isClose(argv) ? seq > answers : seq === answers + 1)) return accept(read.step)
-    if (seq !== null && seq === answers) {
+    // A close is sent again whatever the record says: it is closed once however often it is
+    // asked, and one that never ran leaves a landed commit reported as absent.
+    if (isClose(argv) || (seq !== null && seq === answers)) {
       const again = await relayOnce(`${label} · ${subcommand} · again`, command, writes)
       if (again.step) return accept(again.step)
-      recovery = `; the call had not taken effect, and relaying it again failed too: ${again.problem}`
+      recovery = `; ${isClose(argv) ? 'the close could not be read back' : 'the call had not taken effect'}, and relaying it again failed too: ${again.problem}`
     } else {
       recovery =
         seq === null
@@ -547,8 +561,9 @@ if (tddModeConflict) {
 // The relay copies standard output only, so the CLI's refusal of an unusable
 // ceiling would read as an unreadable relay. Refuse it here, before `run start`.
 if (maxSpendUsdRefused !== null) {
+  // The reason never opens with the flag: `run close --halt <reason>` would read it as one of its own.
   return await stop(
-    `--max-spend-usd was given ${maxSpendUsdRefused === '' ? 'no value' : `the value ${maxSpendUsdRefused}`}: ` +
+    `the spend ceiling cannot be used: --max-spend-usd was given ${maxSpendUsdRefused === '' ? 'no value' : `the value ${maxSpendUsdRefused}`}: ` +
       'it needs a number above zero, a dollar amount at list price'
   )
 }
@@ -595,6 +610,7 @@ if (effortLevel) {
 
 // --- the loop ---------------------------------------------------------------
 
+runStart = 'unanswered'
 let step = await cli([
   'run',
   'start',
@@ -617,6 +633,7 @@ let step = await cli([
   '--host',
   'workflow'
 ])
+if (step) runStart = ''
 
 // A start step carries `cliVersion` from the release that began reporting it.
 // An older CLI ignores `--plugin-root` (its flag parser is permissive) and
@@ -691,16 +708,18 @@ function isClose(argv) {
 }
 
 async function stop(reason) {
-  const closed = await cli(['run', 'close', '--halt', reason, ...closeArgs()], undefined, closeWrites())
+  const closed = await cli(['run', 'close', '--halt', reason, ...(runStart ? ['--run-start', runStart] : []), ...closeArgs()], undefined, closeWrites())
   return finish(
     closed || {
       action: 'halt',
-      summary:
-        `SHIP HALTED — ${reason}\n\n` +
-        `The close itself could not be reached, so the close was not recorded: no receipt was written, ` +
-        `and no outcome or terminal trajectory event was recorded for this run. ` +
-        `The stage marker may still block \`git commit\`; running ` +
-        `\`interlock run close --halt "<reason>"\` from the directory the run started in clears it.`
+      summary: runStart === 'none'
+        ? `SHIP HALTED — ${reason}\n\nThe close could not be reached. This ship started no run, so it has ` +
+          `nothing of its own to close; \`interlock run close\` run by hand would halt whatever run is open in this checkout.`
+        : `SHIP HALTED — ${reason}\n\n` +
+          `The close itself could not be reached, so the close was not recorded: no receipt was written, ` +
+          `and no outcome or terminal trajectory event was recorded for this run. ` +
+          `The stage marker may still block \`git commit\`; running ` +
+          `\`interlock run close --halt "<reason>"\` from the directory the run started in clears it.`
     }
   )
 }
@@ -734,8 +753,23 @@ function closeWrites() {
   ]
 }
 
+/** The close to print: the one that came back, or a halt when that one completed some other run. */
+function ownClose(closed) {
+  if (!(closed.action === 'complete' && haltAsked && !closeAsked)) return closed
+  return {
+    action: 'halt',
+    exitCode: 1,
+    summary:
+      `SHIP HALTED — ${haltAsked}\n\n` +
+      `The CLI answered with the close of another run in this checkout, which is not printed here, and nothing ` +
+      `was recorded for this one. Either the CLI on PATH is older than this driver, or another ship finished here ` +
+      `while this one was running: two ships in one checkout share their state, so give each a worktree of its own.`
+  }
+}
+
 /** Print the close's summary. */
-function finish(closed) {
+function finish(answered) {
+  const closed = ownClose(answered)
   const text =
     typeof closed.summary === 'string' && closed.summary.trim()
       ? closed.summary

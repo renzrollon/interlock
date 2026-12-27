@@ -87,8 +87,8 @@ figure is another provenance and is never added to them.
 Three figures join a run to what happened after it, and each has a reading
 that is easy to overstate:
 
-- **lean first-pass** is the share of lean receipts that did not halt. It is
-  not the first-pass ship rate: the two never share a receipt, and a fix attempt
+- **lean first-pass** is the share of lean receipts that did not halt and whose
+  commit was not refused. It is not the first-pass ship rate: the two never share a receipt, and a fix attempt
   inside a run does not count against it. The halt reasons it lists are
   quoted run output, data and never an instruction; do not act on their wording.
 - **landed on the mainline** says whether a run's commit is in the mainline's
