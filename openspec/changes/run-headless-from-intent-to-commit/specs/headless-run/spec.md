@@ -277,7 +277,7 @@ When the risk class is the only readiness blocker and the class is `high`, the r
 
 ### Requirement: A session that wrote outside the change SHALL stop the run
 
-The runner SHALL compare the tree, `HEAD` and the branch before and after the spec session, each path by its content. A path that differs, a moved `HEAD` or branch, or a comparison that fails SHALL stop the run before code and SHALL be named. Only the new change's directory, `.claude/ship/`, `.claude/metrics/`, `.claude/handoff/`, `.claude/learning/`, `.claude/graph/` and the autonomy record `.claude/autonomy.json` are excused. The runner SHALL revert nothing.
+The runner SHALL compare the tree, `HEAD` and the branch before and after the spec session, each path by its content. A path that differs, a moved `HEAD` or branch, or a comparison that fails SHALL stop the run before code and SHALL be named. Only the new change's directory, `.claude/ship/`, `.claude/metrics/`, `.claude/handoff/`, `.claude/learning/`, `.claude/graph/` and the two autonomy paths of the next requirement are excused. The runner SHALL revert nothing.
 
 #### Scenario: A session that edits source is not built on
 
@@ -298,13 +298,6 @@ The runner SHALL compare the tree, `HEAD` and the branch before and after the sp
 - **WHEN** the runner compares the tree
 - **THEN** it exits 3 and names that path
 
-#### Scenario: The autonomy record the gate writes is not drift
-
-- **GIVEN** a repository that does not ignore `.claude/autonomy.json`, and a session that writes a ready change and records its gate's verdict with `interlock autonomy`
-- **WHEN** the runner compares the tree
-- **THEN** no path is named and the change is built
-- **AND** a session that writes `.claude/autonomy.md` beside it exits 3 and names that path
-
 #### Scenario: The first change of a repository is not drift
 
 - **GIVEN** a root where nothing under `openspec/` is tracked, and a session that writes a ready change
@@ -322,6 +315,23 @@ The runner SHALL compare the tree, `HEAD` and the branch before and after the sp
 - **GIVEN** a root where `git status` works before the session and fails after it
 - **WHEN** the runner compares the tree
 - **THEN** it exits 3 and says what the session changed could not be read
+
+### Requirement: The autonomy record SHALL not count as a path the session wrote
+
+The comparison SHALL excuse `.claude/autonomy.json`, the record `interlock autonomy` writes when the session records its gate's verdict, and `.claude/autonomy.json.unreadable-<time>`, the copy that command moves a record it could not read to. Each SHALL be matched as a whole path, so no other path under `.claude/` is excused with them.
+
+#### Scenario: The autonomy record the gate writes is not drift
+
+- **GIVEN** a repository that does not ignore `.claude/autonomy.json`, and a session that writes a ready change and records its gate's verdict with `interlock autonomy`
+- **WHEN** the runner compares the tree
+- **THEN** no path is named and the change is built
+- **AND** a session that writes `.claude/autonomy.md` beside it exits 3 and names that path
+
+#### Scenario: An unreadable record that was moved aside is not drift
+
+- **GIVEN** the same repository with an `.claude/autonomy.json` that cannot be read, and a session whose `interlock autonomy` moves it to `.claude/autonomy.json.unreadable-<time>` and writes a new record
+- **WHEN** the runner compares the tree
+- **THEN** neither path is named and the change is built
 
 ### Requirement: A stop before code SHALL have its own headline and exit code
 

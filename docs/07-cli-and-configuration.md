@@ -543,7 +543,7 @@ GitHub's blocker list needs `gh` 2.94.0 or later. An older `gh` answers `Unknown
 The cleaning, of the title and the body:
 
 - Every HTML comment is replaced, also one inside a code sample, because a person reading the issue page does not see a hidden one. A comment that is never closed is replaced to the end of the text, unless the page shows it.
-- In the body, a Markdown link reference definition on one line loses what it hides, and is counted as a comment. One that points nowhere (`[//]: # (text)`, `[comment]: <> (text)`) is replaced whole. Any other keeps its label and address and has its title replaced. An issue's title is not read this way.
+- In the body, a Markdown link reference definition on one line loses what it hides, and is counted as a comment. One that points nowhere (`[//]: # (text)`, `[comment]: <> (text)`) is replaced whole. Any other keeps its label and address and has its title replaced. One inside a quote or a list item (`> [//]: # (text)`, `- [//]: # (text)`, or indented under a list item) is read the same way, and its indent and markers stay. An issue's title is not read this way.
 - Characters a page draws as nothing are removed: control, bidirectional and zero-width characters, variation selectors, the invisible fillers and joiners, and tag characters. An emoji keeps its picture.
 - Private-key blocks, authorization headers (the scheme word and the value after it, whatever the scheme), bearer and basic values, values with a known key prefix, other long runs of mixed letters and digits, and email addresses are replaced. A commit id stays where its context says it is one.
 - Then the body is cut at the `spec batch: issue body kept` row of `interlock limits`.
