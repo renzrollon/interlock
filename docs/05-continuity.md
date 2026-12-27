@@ -56,10 +56,12 @@ In plain language, with the flavour of the failure each one prevents.
 
 Two escape hatches, both deliberately greppable rather than clever:
 
-- A scenario no task names by title is covered by writing **`covered by task 4`** under it.
+- A scenario no task names by title is covered by writing **`covered by task 4`** under it. The number must be a task or a section `tasks.md` holds. A title counts on the task's own checkbox line only.
 - A task may keep a vague phrase when it also states what done means: **`acceptance: …`**.
 
 Warnings from the artifact review are reported and do **not** block. Blockers always do. A journeys check that failed, or that could not read one of its sources, is a `JOURNEYS_CHECK_INCOMPLETE` warning carrying the `JOURNEYS NOT CHECKED:` or `JOURNEY UNREAD:` line: it does not block either, because that check fails open ([04](./04-when-it-stops.md#journeys-not-checked-and-journey-unread)).
+
+A change that `/interlock:spec` wrote from an issue is not asked about at all. Strangers can write an issue's text, so such a run ends at the checkpoint and prints [`CONTINUE IGNORED`](./04-when-it-stops.md#continue-ignored).
 
 Some things are listed as skipped rather than passed, which is the point of listing them: whether this is the right change, whether a bug fix carries real repro evidence, whether the invariant sweep enumerated every consumer. Those are the human's jobs, and continuity does not pretend to have done them.
 
@@ -116,6 +118,54 @@ Reasonable: a docs change, a test-only change, a narrow flag on an existing comm
 Not reasonable: anything you would have actually read. The first change in an unfamiliar area, anything where you are unsure the request was understood, anything where being wrong is expensive to undo. Those are exactly the cases where the ten minutes pays, and no gate can tell the difference from artifacts alone — because the artifacts are the thing that might be confidently wrong.
 
 If you find yourself passing `--continue` by habit, that is the signal to stop passing it.
+
+## The headless run
+
+`interlock-run --intent <text> --host claude` (or `--intent-file <path>`) takes an intent and waits for nobody. One spec session runs `/interlock:spec --headless`, then code decides from files whether the change is built: `interlock ready`, `openspec validate`, the width of the change, the gate's findings and snapshot, and a comparison of the tree before and after. Nothing the session prints decides anything. The build is today's ship loop, filed as a `continue` run.
+
+It ends in one of four ways:
+
+| Ending | Exit | What is left |
+|---|---|---|
+| A commit | `0` | The run's close, with every open row and every default under `CHOICES MADE FOR YOU:` |
+| A stop before any code is written | `3` | The change, and [the cause with one remedy](./04-when-it-stops.md#headless-stopped-before-code) |
+| A halt before a run started, such as a signal during the spec session | `1` | `SHIP HALTED`, and what is known of the session. There is no run to close |
+| A halt during the build | `1` | The run's own halt and resume card, as for any ship |
+
+An invocation that cannot be started exits `2` and spends nothing. That includes a repository with no valid test profile, no `openspec` or no git author, because such a run could only end after its whole spec was paid for.
+
+**Say what to build.** The session takes a default where it would ask you, so say what matters.
+
+- For a feature, say what a user does and sees, and what must not change.
+- For a bug fix, which is something that should work today and does not, the intent must hold the log output or error message and a way to reproduce it. Without both the run writes no change and exits `3`.
+- An intent that needs more than one change is written as one and then stopped for its width. Give one part at a time.
+
+**What it accepts.**
+
+- **The intent is trusted input.** The session runs with tool prompts approved. Do not pass it text that nobody read, such as the body of an issue or the payload of a webhook. For the same reason an issue that the intent names, as in `implement #42`, is not read: say in the intent what to build. `/interlock:spec` reads one for you, and stops for your read, with `--continue` too.
+- **A root takes one headless run at a time**, and no named ship beside it. Give each a git worktree of its own.
+- **`--allow-high-risk`** accepts a change classified `high` when that is its only blocker. It never accepts `critical`, a class that could not be established, an open `needs_human` row or any second blocker.
+- **A scenario no task covers stops the run**, as it does for `--continue`.
+- **The host needs a user that is not root.** Claude Code refuses to run with tool prompts approved as root, so in a container run it as another user. The stop then carries the host's own words under `host said:`.
+
+**What it costs.** `--max-spend-usd` is given to the spec session as its own budget, where the installed Claude Code has `--max-budget-usd`, and the session is then counted: a ceiling already reached halts before the first batch. The count takes the larger of the session's list price and the host's own total. A session can pass the figure by one model response and by what its running subagents still spend, because the host compares after each response.
+
+**What you see while it runs.** The runner prints the session's id when it starts it, then one line every five minutes until it ends, which is at most its timeout (90 minutes by default). `claude --resume <id>` opens the session afterwards.
+
+**What the comparison cannot see.** It holds the tree before the session to the tree after it, so it does not see:
+
+- a path git ignores, apart from what a build obeys, which is read whether git ignores it or not: the test profile, the settings files, the agent instructions from this directory up to the top of the checkout, and what can be loaded or run in the plugin directories under `.claude/`. A log or a cache that a tool keeps in one of those directories is not compared, and neither is an ignored instruction file further down, such as `lib/CLAUDE.local.md`
+- git's own directory, `.git/`, with its hooks and its settings
+- what changed in the directories the session writes to by design: `.claude/ship/`, `.claude/metrics/`, `.claude/handoff/`, `.claude/learning/`, `.claude/graph/` and Claude Code's own `.claude/.cc-writes/`
+- anything outside this repository: the home directory, another checkout, a remote, what an MCP server did
+- who made a change. A person or a program that writes beside the session stops the run too
+- a process the session left behind that writes after the comparison was made
+
+**What it does not show.**
+
+- **The session writes its own findings**, as it does under `--continue`. Code checks that the findings are new, within the bound and of the text that is built, not that the review was good. The `ARTIFACT REVIEW:` line says who read the change.
+- **Tests cannot show whether a default was a good one.** They run a fake binary and show the mechanism only. Read `CHOICES MADE FOR YOU:` before you push.
+- **The path is experimental** until a live run of real length is on record.
 
 ## Next
 

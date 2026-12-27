@@ -158,3 +158,19 @@ test('the real trajectory renders to a flowchart with packets on the edge into w
   }
   assert.ok(!lines.some(line => /\bstyle\b|classDef|\bclass |linkStyle|:::/.test(line)), lines.join('\n'))
 })
+
+test('spec session: its agent result is drawn as the spec session, not as a result with no spawn', () => {
+  const record = {
+    type: 'agent-result',
+    seq: 27,
+    label: 'spec-session',
+    kind: 'spec-session',
+    source: 'envelope',
+    servedModels: ['claude-opus-5-6']
+  }
+  const lines = drawRunBoard(run({ records: [...RECORDS, record] }), WIDE)
+  const spec = lines.filter(line => /^\s*(\[\d+\]\s+)?spec session\b/.test(line))
+  assert.equal(spec.length, 1, lines.join('\n'))
+  assert.ok(spec[0].includes('spec session · claude-opus-5-6 · recorded'), spec[0])
+  assert.ok(!lines.some(line => line.includes('no spawn to join')), lines.join('\n'))
+})

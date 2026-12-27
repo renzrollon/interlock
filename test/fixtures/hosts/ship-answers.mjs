@@ -21,6 +21,7 @@
 // exists before the planner has run, so a repository seeded with the real file
 // would start every run with no classification at all.
 
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 
@@ -268,6 +269,28 @@ export function reviewFiles() {
 }
 
 /**
+ * The commit step's answer. Without a mode it claims a commit nobody made.
+ * `real` commits the whole tree and returns its id; `refused` is git saying no.
+ *
+ * @param {string} text the commit briefing
+ * @param {string|null} mode `real`, `refused` or null
+ */
+function commitAnswer(text, mode) {
+  if (!mode) return { ok: true, sha: 'fixture' }
+  if (mode === 'refused') return { ok: false, detail: 'Author identity unknown' }
+  if (mode !== 'real') return { ok: false, detail: `fixture commit: unknown mode ${mode}` }
+  const change = (/^Commit change "([^"]+)"/m.exec(text) || [null, 'change'])[1]
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  try {
+    git('add', '-A')
+    git('-c', 'commit.gpgsign=false', 'commit', '-q', '-m', `feat: build ${change}`)
+    return { ok: true, sha: git('rev-parse', 'HEAD').trim() }
+  } catch (err) {
+    return { ok: false, detail: String(err.stderr || err.message).trim() }
+  }
+}
+
+/**
  * The result one step's briefing asks for.
  *
  * @param {string} text the assembled briefing this spawn received
@@ -283,9 +306,11 @@ export function reviewFiles() {
  *   but every vendor CLI takes it as a flag — so a fixture that only read the
  *   prompt would answer a one-task lane with the many-task shape and every lane
  *   would fail for a reason that has nothing to do with the code under test.
+ * @param {string|null} [opts.commit] how the commit step answers: `real`, `refused`,
+ *   or omitted for a claimed commit.
  * @returns {object}
  */
-export function shipAnswer(text, { writePath = 'README.md', perLane = false, schema = null } = {}) {
+export function shipAnswer(text, { writePath = 'README.md', perLane = false, schema = null, commit = null } = {}) {
   const requires = key =>
     schema && Array.isArray(schema.required)
       ? schema.required.includes(key)
@@ -301,7 +326,7 @@ export function shipAnswer(text, { writePath = 'README.md', perLane = false, sch
   if (/Produce the handoff artifacts/.test(text)) {
     return { ok: true, manualTestPlan: false, skipReason: 'backend only', scenariosChecked: 0 }
   }
-  if (/^Commit change /m.test(text)) return { ok: true, sha: 'fixture' }
+  if (/^Commit change /m.test(text)) return commitAnswer(text, commit)
   if (/classified\.json/.test(text)) return plannerAnswer()
   // The red proof, told by its exec lines: a verify agent that records to a file of its own.
   if (/^\s*interlock verify exec --kind unit --record /m.test(text)) return redProofAnswer(text)

@@ -183,3 +183,37 @@ test('the ledger contract tells an agent to mark a default the way the close rea
   assert.ok(contract.includes(CHOICES_HEADLINE))
   assert.equal(choices([row('D1', { evidence: 'default: x, as src/a.ts:4' })]).rows[0].rank, 'default')
 })
+
+test('a run nobody watched lists every open row and every default, whatever the cap', () => {
+  const byDefault = { evidence: 'default: headless run, nobody was asked' }
+  const many = Array.from({ length: LIMITS.closeChoiceRows + 5 }, (_, i) => row(`D${i + 1}`, byDefault))
+  const cited = [row('D90', { evidence: 'src/a.ts:4' }), row('D91', { evidence: 'src/a.ts:5' })]
+  const read = choices([...cited, ...many, row('D99', { class: 'needs_human', resolution: '—' })])
+  const watched = choiceLines(read)
+  assert.equal(watched.length, 1 + LIMITS.closeChoiceRows + 1)
+  assert.match(watched.at(-1), /^ {2}and \d+ more in that file$/)
+
+  const alone = choiceLines(read, 'decisions.md', { everyDefault: true })
+  assert.match(alone[1], /^ {2}D99 still open/)
+  assert.equal(alone.filter(l => / by default/.test(l)).length, many.length)
+  // What the repository answered is still held to the cap, and the cut is said.
+  assert.equal(alone.filter(l => / from the repository/.test(l)).length, 0)
+  assert.equal(alone.at(-1), '  and 2 more in that file')
+  // Under the cap the two read alike.
+  const few = choices([row('D1', byDefault), ...cited])
+  assert.deepEqual(choiceLines(few, 'decisions.md', { everyDefault: true }), choiceLines(few))
+})
+
+test('a row the audit refuses is marked, one a person answered as well', () => {
+  const ledger = parseLedger(serializeLedger('demo', [
+    row('D1', { evidence: 'default: nobody was asked' }),
+    row('D2', { resolution: 'B', evidence: 'human decision 2026-12-27' }),
+    row('D3', { evidence: 'src/a.ts:4' })
+  ]))
+  // What `readLedger` finds when design.md names D1 alone.
+  for (const r of ledger.rows) r.valid = r.id === 'D1'
+  const lines = choiceLines(choicesOf(ledger, { exists: () => true }))
+  assert.match(lines[0], /\(1 more settled by a person, D2 \(row not valid\)\)/)
+  assert.match(lines.find(l => l.startsWith('  D3')), /^ {2}D3 from the repository \(row not valid\): /)
+  assert.match(lines.find(l => l.startsWith('  D1')), /^ {2}D1 by default: /)
+})

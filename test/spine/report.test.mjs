@@ -4123,3 +4123,29 @@ test('diffMatchesPlan leaves a run’s evidence record out of both sides, counts
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('spend: a headless run says what its spec session cost, and its rows are not results with no host figure', () => {
+  const dir = root()
+  try {
+    const spec = (model, usage, over = {}) => {
+      const { agentId, ...rest } = agentResult('x', model, usage)
+      return { ...rest, label: 'spec-session', kind: 'spec-session', source: 'envelope', ...over }
+    }
+    spendRun(dir, 'run-headless', [
+      spec('claude-opus-5-5', { inputTokens: 1_000_000 }, { hostCostUsd: 14.5 }),
+      spec('claude-sonnet-5-5', { outputTokens: 1_000_000 }),
+      { ...SONNET_MILLION_OUT(), hostCostUsd: 10 }
+    ])
+    spendRun(dir, 'run-named', [{ ...OPUS_MILLION_IN(), hostCostUsd: 4 }])
+    const s = spendOf(dir)
+    const headless = s.perRun.find(r => r.runId === 'run-headless')
+    assert.equal(headless.usd.value, 24)
+    assert.equal(headless.specSessionUsd, 14)
+    assert.equal(Object.hasOwn(s.perRun.find(r => r.runId === 'run-named'), 'specSessionUsd'), false)
+    assert.equal(s.hostCostUsd.value, 28.5)
+    assert.equal(s.hostCostUsd.observedOf, 3)
+    assert.equal(s.hostCostUsd.notObserved, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

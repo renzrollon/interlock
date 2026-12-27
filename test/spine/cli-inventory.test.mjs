@@ -498,7 +498,8 @@ test('checkpoint and run-log follow are known subcommands, accept their flags, a
   assert.match(checkSegments([seg('checkpoint --bogus')], table)[0], /--bogus is not accepted for "checkpoint"/)
   assert.match(checkSegments([seg('run-log follow --bogus')], table)[0], /--bogus is not accepted for "run-log follow"/)
   assert.deepEqual(flags.mod.SUBCOMMAND_FLAGS['run-log follow'], ['format', 'run'])
-  assert.deepEqual(flags.mod.SUBCOMMAND_FLAGS.checkpoint, [])
+  // spec/checkpoint-reading: `--read` prints the change's own words.
+  assert.deepEqual(flags.mod.SUBCOMMAND_FLAGS.checkpoint, ['read'])
   for (const argv of [['checkpoint'], ['run-log', 'follow']]) {
     assert.ok(
       smoke.mod.INVENTORY.some(entry => entry.bin === 'interlock' && argv.every((word, i) => entry.argv[i] === word)),

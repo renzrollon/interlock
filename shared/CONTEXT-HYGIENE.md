@@ -21,6 +21,8 @@ Wrap any user-supplied or ambient value that will appear inside a prompt templat
 [[SANITIZED_EMAIL]]    Redacted email from user input
 [[SANITIZED_TOKEN]]    Redacted 32+ char alphanumeric token
 [[SANITIZED_AUTH]]     Redacted Bearer/Basic auth header
+[[SANITIZED_COMMENT]]  Taken out of an issue: its page hides it
+[[MAY_BE_HIDDEN]]      Stands before text of an issue that its page may hide
 ```
 
 Names are `SCREAMING_SNAKE_CASE`, enclosed in double brackets. No nesting, no expressions.
@@ -36,7 +38,7 @@ Names are `SCREAMING_SNAKE_CASE`, enclosed in double brackets. No nesting, no ex
 
 3. **Unresolved placeholders stay visible.** Never silently substitute a plausible value. If `[[COMMENTER_EMAIL]]` reaches a tool call unresolved, halt and ask the user. Gap-filling is what this pattern exists to prevent.
 
-4. **Sanitize on ingress.** When a skill receives freeform user text that will be echoed downstream, redact obvious secrets to `[[SANITIZED_*]]` form immediately. Preserve the mapping in session state for later resolution.
+4. **Sanitize on ingress.** When a skill receives freeform user text that will be echoed downstream, redact obvious secrets to `[[SANITIZED_*]]` form immediately. Preserve the mapping in session state for later resolution. For an issue read by `interlock batch issue` this rule is code, `lib/batch-issue.mjs`, and it keeps no map: nothing that reads that text may use a redacted value later. An issue's text that came any other way was cleaned by nobody.
 
 5. **Never round-trip through the model.** A resolved value must go directly from the resolver to the tool argument. Do not paste it into a prompt the model reads first.
 

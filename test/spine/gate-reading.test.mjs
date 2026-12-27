@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { readArtifactGate } from '../../lib/gate-reading.mjs'
+import { LIMITS } from '../../lib/limits.mjs'
 
 const IS_ROOT = typeof process.getuid === 'function' && process.getuid() === 0
 
@@ -275,4 +276,42 @@ test('B2: a findings file that links out of the repository is not followed: it r
   writeFileSync(join(inside, 'kept.json'), record([blocker('openspec/changes/alpha/design.md', 'b')]))
   symlinkSync(join(inside, 'kept.json'), metrics(inside, 'alpha', '20261101-080000'))
   assert.equal(readArtifactGate(inside, 'alpha').reading, 'blocked')
+})
+
+// --- `listed` (change `read-the-checkpoint-from-a-phone`, spec `checkpoint-reading`) ---
+
+test('listed holds the blockers, then the rejected findings, then the warnings, and no suggestion', () => {
+  const dir = root()
+  const long = 'word '.repeat(60).trim()
+  writeFileSync(
+    metrics(dir, 'alpha', '20261101-080000'),
+    record([
+      finding({ severity: 'warning', file: 'a.md', title: 'first\n  warning' }),
+      finding({ severity: 'suggestion', file: 'a.md', title: 'a suggestion' }),
+      finding({ severity: 'blocker', file: 'b.md', title: 'uncited, so rejected' }),
+      blocker('z.md', 'a blocker'),
+      finding({ severity: 'warning', title: long }),
+      finding({ severity: 'warning', file: 'c.md' })
+    ])
+  )
+  const r = readArtifactGate(dir, 'alpha')
+  assert.deepEqual(
+    r.listed.map(f => f.severity),
+    ['blocker', 'malformed', 'warning', 'warning', 'warning']
+  )
+  assert.deepEqual(
+    r.listed.slice(0, 4).map(f => f.title),
+    ['a blocker', 'uncited, so rejected', 'first warning', null]
+  )
+  const cut = r.listed[4].title
+  assert.ok(cut.endsWith('…') && cut.length <= LIMITS.closeChoiceCellChars, cut)
+})
+
+test('listed is an empty list in every state that has no counts', () => {
+  const dir = root()
+  assert.deepEqual(readArtifactGate(dir, 'alpha').listed, [])
+  writeFileSync(metrics(dir, 'alpha', '20261101-080000'), '{ not json')
+  assert.deepEqual(readArtifactGate(dir, 'alpha').listed, [])
+  writeFileSync(metrics(dir, 'alpha', '20261101-090000'), '{}')
+  assert.deepEqual(readArtifactGate(dir, 'alpha').listed, [])
 })

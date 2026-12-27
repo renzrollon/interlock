@@ -4783,3 +4783,23 @@ test('informational signals — the delivery page’s recipe runs interlock evid
   assert.match(page, /not (?:a claim|that) a suite passed|no claim that a suite passed|does not (?:claim|say) that a suite passed/i)
   assert.match(page, /merge base/i)
 })
+
+test('a headless build needs a person to read it, and a named run and an older record do not say so', () => {
+  const input = fixture('all-observable-green')
+  assert.equal(signalOf(assessMergeConfidence(input), 'run.integrity').band, 'green', 'precondition')
+  input.run = { ...input.run, headless: true }
+  const result = assessMergeConfidence(input)
+  const entry = signalOf(result, 'run.integrity')
+  assert.equal(entry.band, 'amber')
+  assert.equal(entry.kind, 'person')
+  assert.match(entry.reason, /nobody read it before its code was written/)
+  assert.equal(result.verdict, 'HUMAN')
+  // A recorded degradation is still named first.
+  input.run = { ...input.run, leftoverTasks: 2 }
+  assert.match(signalOf(assessMergeConfidence(input), 'run.integrity').reason, /^the run degraded: 2 task/)
+  for (const headless of [false, undefined, 'yes']) {
+    const other = fixture('all-observable-green')
+    other.run = { ...other.run, headless }
+    assert.equal(signalOf(assessMergeConfidence(other), 'run.integrity').band, 'green', String(headless))
+  }
+})

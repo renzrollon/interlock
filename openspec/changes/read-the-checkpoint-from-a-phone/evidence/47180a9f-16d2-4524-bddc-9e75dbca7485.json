@@ -1,0 +1,191 @@
+{
+  "schema": "interlock.run-evidence/1",
+  "runId": "47180a9f-16d2-4524-bddc-9e75dbca7485",
+  "change": "read-the-checkpoint-from-a-phone",
+  "base": "f403380335560e2530c9cede2ac48c54131a7653",
+  "writtenAt": "2026-12-26T17:00:18.988Z",
+  "cliVersion": "1.27.0",
+  "review": false,
+  "strict": false,
+  "verify": {
+    "unit": {
+      "status": "green",
+      "exitCode": 0,
+      "counts": {
+        "total": 8277,
+        "passed": 8272,
+        "failed": 0,
+        "skipped": null
+      }
+    },
+    "typecheck": null,
+    "lint": null,
+    "build": null,
+    "e2e": null
+  },
+  "redProof": {
+    "red": 4,
+    "passes": 1,
+    "notShown": 0,
+    "couldNotRun": 0,
+    "unproven": 0
+  },
+  "paths": [
+    {
+      "path": "CHANGELOG.md",
+      "blob": "e9bedd3130dd49ef6781160ea2d60bb25148e202"
+    },
+    {
+      "path": "README.md",
+      "blob": "79f82d30184669f0689917ae13c79a58b5e214b3"
+    },
+    {
+      "path": "cli/interlock",
+      "blob": "85a02efb80d60843e6fb2e22fa642aa8ec8d57eb"
+    },
+    {
+      "path": "docs/02-the-checkpoint.md",
+      "blob": "e3623ef6df9c7d0e4fd8ed01990c24a31e8ab599"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "blob": "2e80dd2fe452603fe2ad9c48ea7a6da443f68f11"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "blob": "5a21bdbd0e95cf1d1e2d5d30b5b327ed6240e16e"
+    },
+    {
+      "path": "docs/13-the-guards.md",
+      "blob": "d2b27a1337db2fd0fe0540540a560ab967f38b1b"
+    },
+    {
+      "path": "docs/16-upgrading.md",
+      "blob": "2804b026123d10031c788dc2cb3cd79e46f4f157"
+    },
+    {
+      "path": "docs/18-from-your-phone.md",
+      "blob": "ee1687a042b2e80015309732566232809cb9a790"
+    },
+    {
+      "path": "lib/batch-issue.mjs",
+      "blob": "45660ca613f06bcf38aad2011f72012e4a98dd92"
+    },
+    {
+      "path": "lib/checkpoint-cli.mjs",
+      "blob": "7522417ae38f3acf1a0718e0686b2abdf0862e93"
+    },
+    {
+      "path": "lib/checkpoint-reading.mjs",
+      "blob": "634e3edc74760d4a6f0c7c8e964bf037434197ee"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "blob": "8afcdb734dff6d4ca36e91003cffd59f27b3ceaf"
+    },
+    {
+      "path": "lib/gate-reading.mjs",
+      "blob": "d64273a8f69b81c57cda5e8a3645a1f64f51b03a"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "blob": "e30ca094b5bf1a494cf20e12c79bad0d26c4cb11"
+    },
+    {
+      "path": "openspec/changes/read-linked-issues-into-a-spec-batch/decisions.md",
+      "blob": "6fe5deb3e1ae5b353b63a5f55f29aa6e77900515"
+    },
+    {
+      "path": "openspec/changes/read-linked-issues-into-a-spec-batch/design.md",
+      "blob": "67517bfa3904dddee38829d20eb951b25671e5e9"
+    },
+    {
+      "path": "openspec/changes/read-linked-issues-into-a-spec-batch/specs/spec/batch-issues/spec.md",
+      "blob": "28472595556c50790b4c081fba5760171c657ab7"
+    },
+    {
+      "path": "openspec/changes/read-the-checkpoint-from-a-phone/.openspec.yaml",
+      "blob": "c947bfa9d374ce9c418a8728b7491772a399a8d2"
+    },
+    {
+      "path": "openspec/changes/read-the-checkpoint-from-a-phone/decisions.md",
+      "blob": "dfd9e6ce02f66f3c610fd420a1333c33f61cdc2f"
+    },
+    {
+      "path": "openspec/changes/read-the-checkpoint-from-a-phone/design.md",
+      "blob": "ec94a6d0e88eaee971405f3711cb86e4bc3b415d"
+    },
+    {
+      "path": "openspec/changes/read-the-checkpoint-from-a-phone/proposal.md",
+      "blob": "9b18975c58dc621a56c4d88345a320de143b5542"
+    },
+    {
+      "path": "openspec/changes/read-the-checkpoint-from-a-phone/specs/remote-control/spec.md",
+      "blob": "6d7f1dc47d57e92b535483d1bb4c059760f33f37"
+    },
+    {
+      "path": "openspec/changes/read-the-checkpoint-from-a-phone/specs/spec/checkpoint-reading/spec.md",
+      "blob": "d7f28762de86eede52ac7247da10e6ea2ec8bcd0"
+    },
+    {
+      "path": "openspec/changes/read-the-checkpoint-from-a-phone/tasks.md",
+      "blob": "15c7b1ce8f1ed256dab26faabfa7f9e54744c12c"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "blob": "c6ecb16eba298f01e610ddbd7f3c5340bee5c37e"
+    },
+    {
+      "path": "skills/dispatch/SKILL.md",
+      "blob": "59f22acb9a20836e3e8f399e8b4a26eebd806df3"
+    },
+    {
+      "path": "skills/ship/SKILL.md",
+      "blob": "949a65816272a315acdc3ef0399db7d62f3aba91"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "blob": "682c30e128ae09364f2e3d25048c41cae4f9ac7c"
+    },
+    {
+      "path": "skills/spec/continuity.md",
+      "blob": "920a810b63b449037178f284fdbd82f0a914e2d5"
+    },
+    {
+      "path": "test/skills.test.mjs",
+      "blob": "039f210722ab67bfaeadac3b4a3a18ec15591b4a"
+    },
+    {
+      "path": "test/spine/batch-issue.test.mjs",
+      "blob": "e99f5fb5ad968d66d51fe7b400cb28f0f9260be6"
+    },
+    {
+      "path": "test/spine/checkpoint-cli.test.mjs",
+      "blob": "19fef36689a1fef43d380ad04801bc6f5337183a"
+    },
+    {
+      "path": "test/spine/checkpoint-reading.test.mjs",
+      "blob": "c98e68a2c9c70f44db7c226c2580e43ef337b9f8"
+    },
+    {
+      "path": "test/spine/cli-inventory.test.mjs",
+      "blob": "9fee582918bd56f61c4c118f398c69124b07dded"
+    },
+    {
+      "path": "test/spine/gate-reading.test.mjs",
+      "blob": "f74ce84f1dde3130eb8d1af1618a9bfc6d41455f"
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "blob": "86c417d9f0ddde39dde29f72a056cf1972ace530"
+    },
+    {
+      "path": "test/spine/remote-control.test.mjs",
+      "blob": "1a068747080f6cce8c6a16950c3984d107f2d9e3"
+    },
+    {
+      "path": "test/spine/spec-meter.test.mjs",
+      "blob": "1e491be3c1400da119cfacac829cdf1b4d514d37"
+    }
+  ]
+}

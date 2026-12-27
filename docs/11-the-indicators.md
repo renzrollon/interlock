@@ -203,7 +203,11 @@ a person to read once, in this checkout, and nothing reads either back. A halt
 card also carries the absolute `cwd` the close ran in, so committing one leaks a
 local path into a shared history for no gain.
 
-One file there is the exception: a spec batch plan,
+Two kinds of file there are the exception, because `interlock batch` reads them
+back. An issue file, `issues/<host>/<repository>/<number>.json`, is the cleaned
+text of an issue a batch or a spec run was named by. It holds other people's
+words, so keep it out of git; a resumed batch reads the issue again. The other
+is a spec batch plan,
 `batch-<slug>-<stamp>.json`, which `/interlock:spec --batch` writes. It holds
 each item's brief path, the deferrals the run noted and the batch's one-time
 credit, `interlock batch` reads it back on every resume, and its path is the
@@ -212,6 +216,12 @@ the run's `BATCH PLAN:` line and in the `batch_plan` field of each brief. It is
 written under the working root, not the state home, so a plan made in a worktree
 goes when the worktree is removed. Keep the worktree, or copy the plan into the
 repository you resume from, while an item is still deferred.
+
+A batch started from issues also writes one issue file for each under
+`.claude/handoff/issues/`, under the working root too. `interlock batch status`
+reads them back for its rows. They are safe to delete after the batch: a row
+then says `issue file not found` and nothing else changes. While an item is not
+yet written, keep its file, because the plan check asks for it.
 
 Three caveats worth knowing before choosing the commit side.
 
@@ -517,6 +527,13 @@ The dollars are an estimate at list price, from the table named on the `price ta
 row of `interlock limits`, applied when the report runs. They are
 never what a run was charged. A host's own cost figure is another provenance and
 is never added to them. The figure gates nothing.
+
+A [headless run](./05-continuity.md#the-headless-run) also records the session
+that wrote its change, as the kind `spec-session`, one row per model. Its entry
+under `spend.perRun` carries `specSessionUsd`, the part of the run's dollars that
+is that session's, so a run that had one is not read against a named run that had
+none. The host gives one total for the whole session, on its first row, and the
+other rows are not counted as results the host gave no figure for.
 
 `--json` carries one entry per run under `spend.perRun`, capped at the newest
 runs by recorded start time; the cap is the `report per-run spend list cap` row

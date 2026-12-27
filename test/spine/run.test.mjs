@@ -37,6 +37,7 @@ import { EFFORT, LIMITS, REVIEW_DEPTH } from '../../lib/limits.mjs'
 import * as limitsModule from '../../lib/limits.mjs'
 import * as wavesModule from '../../lib/waves.mjs'
 import { findingId } from '../../lib/findings.mjs'
+import { serializeLedger } from '../../lib/ledger.mjs'
 import { resolveRouting } from '../../lib/routing.mjs'
 import { RED_SECTION_MARKER } from '../../lib/artifacts.mjs'
 import { SHIP_BANNER_PREFIXES, recordBase } from '../../lib/depends.mjs'
@@ -91,6 +92,9 @@ function repo(name = 'add-thing', over = {}) {
   const base = `openspec/changes/${name}`
   file(root, `${base}/proposal.md`, '# Add thing\n\nWhy: because.\n')
   file(root, `${base}/design.md`, '# Design\n\nD1: use the existing helper.\n')
+  // An empty ledger: every builder made from this one starts runs with no
+  // `OPEN DECISIONS:` banner.
+  file(root, `${base}/decisions.md`, serializeLedger(name, []))
   file(
     root,
     `${base}/tasks.md`,
@@ -3025,6 +3029,61 @@ test('the run state and a linked worktree inside the root stay out of the snapsh
       /^160000 /m,
       'an embedded-repository entry would check out as an empty directory the fold reads as a deletion'
     )
+  } finally {
+    cleanup(root)
+  }
+})
+
+// Git exits 1 on an exclude that names a path it ignores, and the run then
+// halted before its first lane in every repository that ignores its run state.
+for (const [what, rules] of [
+  ['the run state', '.claude/ship/\n'],
+  ['all of .claude', '.claude\n'],
+  ['the run state and the directory of a linked worktree', '.claude/ship/\n.trees/\n'],
+  ['what is inside the run state', '.claude/ship/*\n']
+]) {
+  test(`a repository that ignores ${what} still gets its snapshot`, () => {
+    const { root, change, head } = isolatedRepo(TWO_ISOLATED_LANES)
+    try {
+      file(root, '.gitignore', rules)
+      git(root, ['worktree', 'add', '--detach', '.trees/other', 'HEAD'])
+      file(root, 'lib/a.mjs', 'export const a = "uncommitted"\n')
+      file(root, 'lib/new.mjs', 'export const fresh = true\n')
+      const batch = startWithHost(root, change, 'qwen', { worktree: 'driver' }, ['--isolate-waves'], TWO_ISOLATED_LANES)
+      assert.equal(batch.action, 'run-batch', `the capture halted: ${batch.reason}`)
+      assert.notEqual(batch.mergeBase, head)
+      const listed = git(root, ['ls-tree', '-r', '-t', '--name-only', batch.mergeBase]).split('\n')
+      assert.ok(listed.includes('lib/new.mjs'), 'the untracked, non-ignored file is in the snapshot')
+      assert.equal(git(root, ['show', `${batch.mergeBase}:lib/a.mjs`]), 'export const a = "uncommitted"')
+      assert.deepEqual(
+        listed.filter(path => path.startsWith('.claude') || path.startsWith('.trees')),
+        [],
+        'neither the run state nor the other worktree is in the snapshot'
+      )
+      forkLanes(root, batch)
+      for (const s of batch.spawns) {
+        assert.ok(existsSync(join(root, s.worktree.path, 'lib/new.mjs')), `${s.label} sees the untracked file`)
+      }
+    } finally {
+      cleanup(root)
+    }
+  })
+}
+
+test('a run state that was committed once and is ignored now does not stop the snapshot', () => {
+  const { root, change, head } = isolatedRepo(TWO_ISOLATED_LANES)
+  try {
+    file(root, '.claude/ship/old.json', '{}\n')
+    git(root, ['add', '-A'])
+    git(root, ['commit', '-qm', 'an old run'])
+    file(root, '.gitignore', '.claude/ship/\n')
+    file(root, 'lib/new.mjs', 'export const fresh = true\n')
+    const batch = startWithHost(root, change, 'qwen', { worktree: 'driver' }, ['--isolate-waves'], TWO_ISOLATED_LANES)
+    assert.equal(batch.action, 'run-batch', `the capture halted: ${batch.reason}`)
+    assert.notEqual(batch.mergeBase, head)
+    const listed = git(root, ['ls-tree', '-r', '--name-only', batch.mergeBase]).split('\n')
+    assert.ok(listed.includes('lib/new.mjs'))
+    assert.deepEqual(listed.filter(path => path.startsWith('.claude/ship')), ['.claude/ship/old.json'])
   } finally {
     cleanup(root)
   }

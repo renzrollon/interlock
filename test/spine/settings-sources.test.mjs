@@ -87,13 +87,13 @@ test('readAdvisorConfig does not echo a secret from a file that fails to parse',
 const STATIC_FROM = /(?:^|\n)\s*(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g
 
 /** Every repo file reachable from `entry` through relative static import/export-from specifiers. */
-function importClosure(entry) {
+function importClosure(entry, skip = []) {
   const seen = new Set()
   const bare = new Set()
   const queue = [resolve(entry)]
   while (queue.length) {
     const file = queue.pop()
-    if (seen.has(file)) continue
+    if (seen.has(file) || skip.includes(file)) continue
     seen.add(file)
     const source = readFileSync(file, 'utf8')
     for (const m of source.matchAll(STATIC_FROM)) {
@@ -111,7 +111,20 @@ function importClosure(entry) {
 }
 
 test('the runner\'s whole import closure holds no policy module and no bare specifier', () => {
-  const { files, bare } = importClosure(join(ROOT, 'cli', 'interlock-run'))
+  // One declared exception (spec headless-run, design D10): the headless phase's
+  // decisions, and its reads of the root, use a published bound and the gate's
+  // findings, before any run exists. What they reach is checked on its own below.
+  const headless = ['headless.mjs', 'headless-root.mjs'].map(name => resolve(ROOT, 'lib', name))
+  const { files, bare } = importClosure(join(ROOT, 'cli', 'interlock-run'), headless)
+  for (const entry of headless) {
+    const phase = importClosure(entry)
+    assert.deepEqual(phase.bare, [], `${relative(ROOT, entry)} reaches a non-builtin, non-relative import`)
+    assert.deepEqual(
+      phase.files.filter(f => ['doctor', 'run', 'waves'].some(name => f === join('lib', `${name}.mjs`))),
+      [],
+      `${relative(ROOT, entry)} reaches the loop`
+    )
+  }
   assert.ok(files.length > 3, `failed to walk the runner's imports: ${files}`)
   assert.ok(files.includes(join('lib', 'host', 'advisor-banners.mjs')), 'the walk reaches the advisor banners')
   assert.ok(files.includes(join('lib', 'settings-sources.mjs')), 'and the shared settings reader')

@@ -748,7 +748,13 @@ test('the advisor-consults line is drawn from the first entry on, and never as n
 
 // --- the skill-lines pin (D10) ----------------------------------------------
 
-const SKILL_FILES = ['skills/spec/SKILL.md', 'skills/review-artifacts/SKILL.md', 'skills/spec/continuity.md', 'skills/spec/batch.md']
+const SKILL_FILES = [
+  'skills/spec/SKILL.md',
+  'skills/review-artifacts/SKILL.md',
+  'skills/spec/continuity.md',
+  'skills/spec/batch.md',
+  'skills/spec/headless.md'
+]
 
 /** Every fenced line in a skill that begins `openspec ` or `interlock `, with its line number. */
 function fencedCommandLines(file) {
@@ -778,6 +784,8 @@ const UNREAD_BY_NAME = [
   'openspec validate "<name>"',
   'openspec --version',
   'interlock checkpoint "<change-name>"',
+  // read-the-checkpoint-from-a-phone design §5: the reading is relayed in the closing message, not metered.
+  'interlock checkpoint "<change-name>" --read',
   // brief-and-record-the-artifact-gate design §1: the routing line now forwards the
   // caller and the depth, and the brief line is relayed, not metered.
   'interlock routing artifact-reviewer [--caller spec] [--depth <strict|lean>] --json',
@@ -796,6 +804,9 @@ const UNREAD_BY_NAME = [
   'interlock batch note <plan> <change> --brief <path>',
   'interlock batch note <plan> <change> --defer "<reason>"',
   'interlock batch note <plan> --credit',
+  // read-linked-issues-into-a-spec-batch design §8: the read of the named issues, before the
+  // plan is drafted. The meter reads no field of it; it sits alone in its fence.
+  "interlock batch refs '<ref>' '<ref>' --json",
   // the base declaration batch.md fences for a `writing` item; the meter reads no field of it.
   'interlock depends add "<name>" --on "<base>" --why "<one line>"',
   // record-the-tier-and-lane-a-change-would-take: the spec record line; the meter reads nothing from it.
@@ -812,6 +823,11 @@ test('the batch lines are fenced in skills/spec/batch.md and in no other skill f
   assert.deepEqual(elsewhere.map(l => `${l.file}:${l.n}: ${l.line}`), [], 'a batch line is fenced outside the batch procedure')
   const own = new Set(fencedCommandLines('skills/spec/batch.md').filter(isBatch).map(l => l.line))
   for (const line of UNREAD_BY_NAME.filter(l => l.startsWith('interlock batch '))) assert.ok(own.has(line), `batch.md no longer fences: ${line}`)
+})
+
+test('issue prose — the refs line is fenced in batch.md', () => {
+  const lines = fencedCommandLines('skills/spec/batch.md').map(l => l.line)
+  assert.ok(lines.includes("interlock batch refs '<ref>' '<ref>' --json"), 'batch.md fences the refs line')
 })
 
 test('every fenced openspec and interlock line in the three skills is one the meter classifies or names as unread', () => {

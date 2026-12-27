@@ -19,6 +19,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { delimiter, join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EFFORT } from '../lib/limits.mjs'
+import { serializeLedger } from '../lib/ledger.mjs'
 import { assembleDimensionPrompt } from '../lib/prompts/review-dimension.mjs'
 import { laneTitle } from '../lib/lane.mjs'
 import { SHIP_BANNER_PREFIXES } from '../lib/depends.mjs'
@@ -753,6 +754,7 @@ function acpShipRepo({ tasks = [{ id: '1.1', tier: 2, model: 'sonnet', path: 'RE
   }
   put(`${base}/proposal.md`, '# Add thing\n\nWhy: because.\n')
   put(`${base}/design.md`, '# Design\n\nD1: keep it small.\n')
+  put(`${base}/decisions.md`, serializeLedger(change, []))
   put(
     `${base}/tasks.md`,
     `# Tasks\n\n${tasks.map(t => `- [ ] ${t.id} Note it in ${t.path}`).join('\n')}\n`
@@ -910,6 +912,7 @@ function runnerRepo({
   }
   put(`${base}/proposal.md`, '# Add thing\n\nWhy: because.\n')
   put(`${base}/design.md`, '# Design\n\nD1: keep it small.\n')
+  put(`${base}/decisions.md`, serializeLedger(change, []))
   const ids = tiers.map((_, i) => `1.${i + 1}`)
   const names = paths.map(p => p[0])
   put(`${base}/tasks.md`, `# Tasks\n\n${ids.map((id, i) => `- [ ] ${id} Write ${names[i]}`).join('\n')}\n`)
@@ -2302,15 +2305,21 @@ test('the runner and ship.js drive the same interlock subcommands', () => {
   for (const host of [fromScript, fromDriver]) {
     assert.ok(host.has('run'), 'both hosts must drive the run program')
   }
-  // Neither host invokes anything but the run family. The Workflow script used
-  // to reach for `review`, `review-policy`, `remediate`, `autonomy`, `surface`
-  // and `conformance` from inside its inline tail; `emit-strict-tail-from-cli`
-  // made every one of those a decision the run program takes in-process, so
-  // this list is empty on BOTH drivers and there is no allowance left.
-  for (const [name, invoked] of [['ship.js', fromScript], ['the runner', fromDriver]]) {
+  // Neither host invokes anything but the run family inside the loop. The
+  // Workflow script used to reach for `review`, `review-policy`, `remediate`,
+  // `autonomy`, `surface` and `conformance` from inside its inline tail;
+  // `emit-strict-tail-from-cli` made every one of those a decision the run
+  // program takes in-process. The one allowance is the runner's headless phase,
+  // before any run exists (spec headless-run, "Code SHALL decide whether the
+  // change is built"; design D10, D16): it asks `ready`, and `validate` for a
+  // stop's width lines. ship.js has no such phase.
+  for (const [name, invoked, beforeARun] of [
+    ['ship.js', fromScript, []],
+    ['the runner', fromDriver, ['ready', 'validate']]
+  ]) {
     assert.deepEqual(
-      [...invoked].filter(sub => sub !== 'run'),
-      [],
+      [...invoked].filter(sub => sub !== 'run').sort(),
+      beforeARun,
       `${name} invokes a subcommand outside the run family: ${[...invoked].join(', ')}`
     )
   }
@@ -2332,7 +2341,13 @@ test('the runner holds no second copy of the halt rules', () => {
     assert.ok(
       specifier.startsWith('node:') ||
         /^\.\.\/lib\/host(\/|\.)/.test(specifier) ||
-        specifier === '../lib/version.mjs',
+        specifier === '../lib/version.mjs' ||
+        // spec headless-run, design D10 and D26: the pure decisions of the
+        // phase before `run start`, its reads of the root, and the reader of
+        // the files a gate judged.
+        specifier === '../lib/headless.mjs' ||
+        specifier === '../lib/headless-root.mjs' ||
+        specifier === '../lib/artifact-snapshot.mjs',
       `the runner may only import node builtins, the host port and the version reader, not ${specifier}`
     )
   }
@@ -5588,10 +5603,17 @@ test('mcp docs: docs/06 carries the measured figures with digit boundaries and i
   assert.ok(!docs.includes('system/MCP schemas'), 'docs/06 still names system/MCP schemas')
 })
 
-test('mcp docs: the site says a declaration of nine capabilities, in the brief and in the page', () => {
+test('mcp docs: the site says how many capabilities an adapter declares, in the brief and in the page', async () => {
+  // Counted off the registry, so the next capability fails here by name.
+  const { CAPABILITY_KEYS } = await import('../lib/host/registry.mjs')
+  const words = ['seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
+  const now = words[CAPABILITY_KEYS.length - 7]
+  assert.ok(now, `no word for ${CAPABILITY_KEYS.length} capabilities: extend this list`)
   for (const rel of ['site/DESIGN-PROMPT.md', 'site/Run.dc.html']) {
     const text = readFileSync(join(ROOT, rel), 'utf8')
-    assert.ok(text.includes('declaration of nine capabilities'), `${rel} does not say nine`)
-    assert.ok(!text.includes('declaration of eight capabilities'), `${rel} still says eight`)
+    assert.ok(text.includes(`declaration of ${now} capabilities`), `${rel} does not say ${now}`)
+    for (const old of words.filter(word => word !== now)) {
+      assert.doesNotMatch(text, new RegExp(`\\b${old} capabilit`, 'i'), `${rel} still says ${old}`)
+    }
   }
 })

@@ -58,7 +58,6 @@ import {
   checkSequence,
   isCloseReplay,
   isRefusal,
-  locateInput,
   readManifest,
   relayStep,
   runClassified,
@@ -78,10 +77,11 @@ import {
 } from '../lib/run.mjs'
 import { startRefused } from '../lib/run.mjs'
 import { RUN_START_VALUES } from '../lib/close-unstarted.mjs'
+import { headlessAtWork } from '../lib/headless-root.mjs'
 import { cliVersion } from '../lib/version.mjs'
 import { drawPlanBoard, drawPlanMermaid } from '../lib/draw-plan.mjs'
 import { drawRunBoard, drawRunMermaid } from '../lib/draw-run.mjs'
-import { explicitStateHome, resolveStateHome } from '../lib/state-home.mjs'
+import { explicitStateHome, locateInput, resolveStateHome } from '../lib/state-home.mjs'
 import { probeClaudeEffort, probeClaudeVersion } from '../lib/host/claude-cli.mjs'
 import { observeClaudeEnv, runtimeSlotsOf } from '../lib/host/claude-env.mjs'
 import { classifySurface } from '../lib/surface.mjs'
@@ -201,7 +201,7 @@ import { reviewPolicySuggestCommand } from '../lib/review-policy-cli.mjs'
 import { checkpointCommand } from '../lib/checkpoint-cli.mjs'
 import { dependsCommand } from '../lib/depends-cli.mjs'
 import { agentsMdCommand } from '../lib/agents-md-cli.mjs'
-import { batchCommand } from '../lib/batch-cli.mjs'
+import { BATCH_USAGE, batchCommand } from '../lib/batch-cli.mjs'
 import { runLogFollow } from '../lib/run-follow-cli.mjs'
 import { runLogCriteria } from '../lib/run-criteria-cli.mjs'
 import { openspecCommand } from '../lib/openspec-cli.mjs'
@@ -326,6 +326,7 @@ Usage:
                       [--tdd|--no-tdd]       (--tdd/--no-tdd override the task
                                              shape read from tasks.md)
                       [--max-spend-usd <n>]
+                      [--spec-session <file>]
   interlock run classified --classified <f>  subcommand returns one step record
   interlock run record-batch --results <f>   (interlock.run-step/1): the agents
   interlock run judge --context <ctx> --results <f>
@@ -497,7 +498,8 @@ Usage:
   interlock run-log criteria [--run <id>] [--change <name>] [--json]
                                             Count recorded runs against the run
                                             criteria; reads only, exit 0
-  interlock checkpoint [change] [--json]    Print the spec checkpoint card; reads
+  interlock checkpoint [change] [--read] [--json]
+                                            Print the spec checkpoint card; reads
                                             only, exit 0 when the change resolves
   interlock depends add <change> --on <base> --why "<why>" [--again]
                                             Record the change a change builds on;
@@ -507,15 +509,7 @@ Usage:
   interlock depends check <change> [--json] Say what each base is and whether the
                                             deltas lean on one not declared
   interlock depends order [--json]          List the active changes, bases first
-  interlock batch check <plan> [--resume] [--json]
-                                            Check a spec batch plan and print its
-                                            landing order; writes nothing
-  interlock batch status <plan> [--json]    Print the batch card, each item's
-                                            state read from the repository
-  interlock batch note <plan> <change> --brief <path>
-  interlock batch note <plan> <change> --defer "<reason>"
-  interlock batch note <plan> <change> --clear
-  interlock batch note <plan> --credit      Record one fact on the plan
+${BATCH_USAGE}
   interlock tasks tick [change] --ids <ids> Tick succeeded task checkboxes by id
   interlock tasks coverage [change]         Halt if classified.json omits an unchecked task
                   --classified <f>
@@ -1461,7 +1455,8 @@ const BOOLEAN_FLAGS = new Set([
   'markdown',
   // `merge-confidence --label-names`: print how to recognise the labels, and
   // assess nothing.
-  'label-names'
+  'label-names',
+  'read'
   // `--review`, `--handoff`, `--conformance` and `--strict` are deliberately
   // NOT here. `interlock ready --review <findings.json>` takes a value under
   // the same spelling, and making the name boolean everywhere would silently
@@ -2132,9 +2127,9 @@ function linkedWorktreesInside(root, porcelain) {
  * - The index is seeded from HEAD, so a tracked-but-ignored file keeps its
  *   committed content instead of dropping out of the tree.
  * - Interlock's run state and every linked worktree inside the root are left
- *   out. Staged, a worktree becomes an embedded-repository entry; a lane's
- *   checkout holds an empty directory there; and the fold reads that as a
- *   deletion of a sibling lane's worktree.
+ *   out: a lane would check one out as an empty directory, which the fold reads
+ *   as a deletion. Git fails on an exclude for an ignored path, and adds
+ *   nothing new from one, so none is passed for it.
  * - A tree identical to HEAD's returns HEAD itself and creates no object.
  *
  * @param {string} root
@@ -2156,15 +2151,11 @@ function snapshotTree(root, change) {
       }).trim()
 
     git(['read-tree', 'HEAD'])
-    const worktrees = linkedWorktreesInside(root, git(['worktree', 'list', '--porcelain']))
-    git([
-      'add',
-      '-A',
-      '--',
-      '.',
-      ':(exclude).claude/ship',
-      ...worktrees.map(rel => `:(exclude,literal)${rel}`)
-    ])
+    const kept = path => spawnSync('git', ['check-ignore', '-q', '--no-index', '--', path], { cwd: root }).status !== 0
+    const worktrees = linkedWorktreesInside(root, git(['worktree', 'list', '--porcelain'])).filter(kept)
+    const out = worktrees.map(rel => `:(exclude,literal)${rel}`)
+    if (kept('.claude/ship')) out.push(':(exclude).claude/ship')
+    git(['add', '-A', '--', '.', ...out])
     const tree = git(['write-tree'])
     const head = git(['rev-parse', 'HEAD'])
     if (tree === git(['rev-parse', 'HEAD^{tree}'])) return head || null
@@ -4593,8 +4584,10 @@ async function main() {
         // no close and keeps no copy, because the run on disk is another one.
         const requested = requestedName(positional.slice(1), flags)
         const resolved = resolveChange(root, requested)
-        if (resolved.error) {
-          const step = startRefused(root,
+        // The headless runner's own start names its session; any other waits for it.
+        const busy = flags['spec-session'] === undefined ? headlessAtWork(root) : null
+        if (resolved.error || busy) {
+          const step = startRefused(root, busy ||
             `validate failed: ${resolved.error}${
               Array.isArray(resolved.candidates) && resolved.candidates.length
                 ? ` (candidates: ${resolved.candidates.join(', ')})`
@@ -4658,6 +4651,7 @@ async function main() {
           // Forwarded as given; `runStart` compares it with the CLI's own version.
           pluginRoot: typeof flags['plugin-root'] === 'string' ? flags['plugin-root'] : undefined,
           stateHome: startStateHome(root, flags),
+          specSession: flags['spec-session'],
           flags: {
             applyOnly: flags['apply-only'] === true,
             noCommit: flags['no-commit'] === true,

@@ -99,6 +99,13 @@ owns the product: what a user sees, not which function. A ship run's close
 prints those rows right after the open ones, under `CHOICES MADE FOR YOU:`,
 because they are the choices an owner is most likely to change.
 
+In a `--headless` run, which can ask nobody, a question settled by default is
+an `agent_resolved` row whose evidence begins
+`default: headless run, nobody was asked`. A batch asks nobody either, but a
+person reads its hand-off, so there the row stays `needs_human`. A question with no safe default,
+where every option removes stored data, widens who can reach something or
+costs money, stays `needs_human`. Neither is a third class.
+
 Good evidence is a pointer someone else can follow:
 
 - `lib/session.ts:42` — the existing helper

@@ -164,7 +164,7 @@ Two commands take a change to a tested commit, and you read the spec between the
 | `ship --solo` · `ship --waves` | Forces the plan shape the classifier would otherwise choose |
 | `ship --tdd` | Runs the change's failing-test section first |
 | `spec --continue` | Skips the checkpoint when the readiness gate passes. [Continuity](docs/05-continuity.md) says what that cannot catch |
-| `spec --batch` | Writes several changes from one checked plan, in the order they build on each other, one gate each, and stops at the checkpoint. It never ships |
+| `spec --batch` | Writes several changes from one checked plan, drafted from an epic, a list or named GitHub and GitLab issues, in the order they build on each other, one gate each, and stops at the checkpoint. It never ships |
 
 **Commands you can run any time, on their own**
 
@@ -299,6 +299,7 @@ npm install --location=global @fission-ai/openspec@2.0.0
 
 - `interlock-run` drives the same loop over the Claude Code CLI, any [Agent Client Protocol (ACP)](https://agentclientprotocol.com) agent, OpenAI Codex or Qwen Code.
 - You start it yourself. No slash command does, and `/interlock:ship` never falls back to it.
+- `interlock-run --intent "<what to build>" --host claude` writes the spec, then builds and commits it, or exits `3` before any code ([the headless run](docs/05-continuity.md#the-headless-run), experimental).
 - Two caveats, both bannered by the runner:
   - **Billing.** `claude -p`, the Agent SDK and ACP are the usage Anthropic flagged for separate metered credit. The Workflow runtime behind `/interlock:ship` is the exempted path.
   - **Model tiers.** Codex and Qwen need the planner's model tiers mapped with `INTERLOCK_MODEL_MAP`. An unmapped tier is bannered, never silently run on your default.
@@ -311,11 +312,12 @@ Interlock makes no network request of its own and reads no credential. The plugi
 
 - **Requests that belong to other tools.** What each of these sends is its own:
   - `/interlock:settle` has the model run `gh`, `glab` and `git fetch` under your own sign-in.
+  - `/interlock:spec` has the model run `gh issue view` or `glab issue view` under your own sign-in, for an issue you name and no other.
   - `interlock openspec provision` runs `npm` to install the pinned OpenSpec from the npm registry when none is on your PATH.
   - The vendor CLIs a run spawns inherit the environment, as any child process does.
 - **What it reads on your machine.** `interlock doctor`, the session-start check and `interlock run start` read Claude Code's settings files: managed, user (`~/.claude/settings.json`), project and local. They use only `permissions`, `promptCacheTtl`, `subagentPromptCacheTtl` and `advisorModel`, so they can say whether a run would stop on a prompt. No other key or value is used, printed or sent.
 - **What it runs on your machine.** `interlock verify exec` runs the command it is passed, which the loop takes from the commands in `.claude/testing/profile.json`; the coverage baseline runs that profile's coverage command. Both run through a shell (`/bin/sh` on macOS and Linux) in your environment, with the variables that profile's `unit.env` or `e2e.env` gives a value set over it. Whatever those commands send is theirs, not Interlock's.
-- **Being reached while away.** Interlock sends no push of its own. On a Claude Code that supports mods, the meter asks the engine for a local notification on a halt, a close, a first quiet stretch and a checkpoint. Claude Code's [Remote Control](https://code.claude.com/docs/en/remote-control) can push to your phone when a long task finishes or a session needs you, with nothing configured in Interlock.
+- **Being reached while away.** Interlock sends no push of its own. On a Claude Code that supports mods, the meter asks the engine for a local notification on a halt, a close, a first quiet stretch and a checkpoint. Claude Code's [Remote Control](https://code.claude.com/docs/en/remote-control) can push to your phone when a long task finishes or a session needs you, with nothing configured in Interlock. A `/interlock:spec` run closes with a reading of the change that you can answer from the phone, and while Remote Control is connected it asks Claude Code's own push tool for one push that names the change. [From your phone](docs/18-from-your-phone.md) is the guide.
 
 **The CLIs on their own** · [CLI and configuration](docs/07-cli-and-configuration.md)
 
@@ -361,6 +363,7 @@ Start with **[01 — The first hour](docs/01-first-hour.md)**, and keep [04 — 
 | [15 — Merge confidence](docs/15-merge-confidence.md) | What the `MERGE` / `HUMAN` / `BLOCK` verdict reads, signal by signal, and how it reaches a pull request or a CI job |
 | [16 — Upgrading](docs/16-upgrading.md) | What an upgrade keeps, what a resume across versions does, and how to keep the CLI at the plugin's version |
 | [17 — Reviewing a teammate's pull request](docs/17-reviewing-a-teammates-pull-request.md) | `review-code --pr`: what it writes, what it never does, the weights, and what has not been exercised |
+| [18 — From your phone](docs/18-from-your-phone.md) | Remote Control and Claude Duet: setup, the two push switches, answering the checkpoint, and what stops a run |
 </details>
 
 ## Development

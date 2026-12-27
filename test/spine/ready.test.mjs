@@ -1,5 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
@@ -947,4 +948,71 @@ test('a repository whose journeys all read carries no journeys warning', () => {
   const r = assess()
   assert.equal(r.ready, true, formatReadiness(r))
   assert.deepEqual(r.warnings, [])
+})
+
+// --- what a caller that maps scenarios reads, and where the profile is -----------
+
+const scenarios = (n, body = '') =>
+  ['## ADDED Requirements', '', '### Requirement: Widget list', '',
+    ...Array.from({ length: n }, (_, i) => `#### Scenario: Case number ${i + 1}\n\n- **WHEN** x\n- **THEN** y\n${body}`)].join('\n')
+const unmappedOf = r => r.blockers.find(b => b.code === 'SCENARIO_UNMAPPED')
+
+test('a long list of unmapped scenarios says that it is cut, and the whole list is beside it', () => {
+  makeChange({ 'specs/widget/spec.md': scenarios(12) })
+  const b = unmappedOf(assessReadiness(tmp, CHANGE, { findings: [] }))
+  assert.match(b.message, /^12 of 12 scenario/)
+  assert.equal(b.evidence.length, 11)
+  assert.equal(b.evidence[10], 'and 2 more')
+  assert.equal(b.unmapped.length, 12)
+  assert.match(b.unmapped[11], /Case number 12/)
+  makeChange({ 'specs/widget/spec.md': scenarios(10) })
+  const whole = unmappedOf(assessReadiness(tmp, CHANGE, { findings: [] }))
+  assert.equal(whole.evidence.length, 10)
+  assert.ok(!whole.evidence.some(line => /more$/.test(line)))
+})
+
+test('a scenario is covered by a task there is, a section there is, and by no other number', () => {
+  const covered = line => {
+    makeChange({ 'specs/widget/spec.md': scenarios(1, `\n${line}\n`) })
+    return unmappedOf(assessReadiness(tmp, CHANGE, { findings: [] }))
+  }
+  for (const line of ['covered by task 1.1', 'Covered by tasks 1.1, 1.2.', 'covered by task 1', 'covered by task: 1.2', 'covered by task 99, 1.1']) {
+    assert.equal(covered(line), undefined, line)
+  }
+  for (const line of ['covered by task 99', 'covered by task 1.3', 'covered by task 2', 'covered by task 1.10']) {
+    const b = covered(line)
+    assert.ok(b, line)
+    assert.match(b.evidence[0], /— it says "covered by task [\d.]+", and tasks\.md has no such task$/, line)
+  }
+  // The marker's numbers end with its line: the list after it says nothing about tasks.
+  const listed = covered('covered by task 99\n\n1. Open the page')
+  assert.match(listed.evidence[0], /it says "covered by task 99", and tasks\.md has no such task$/)
+  assert.equal(covered('covered by task\n1.1'), undefined, 'a marker that wraps before its number')
+  // A section counts by its own number when its tasks repeat none, and only when it holds a task.
+  const sections = '# Tasks\n\n## 1. Build\n\n- [ ] 1.1 Add it\n\n## 2. Verify\n\n- [ ] Run the tests\n\n## 3. Notes\n\nNothing here.\n'
+  for (const [line, holds] of [['covered by task 2', true], ['covered by task 3', false]]) {
+    makeChange({ 'tasks.md': sections, 'specs/widget/spec.md': scenarios(1, `\n${line}\n`) })
+    assert.equal(unmappedOf(assessReadiness(tmp, CHANGE, { findings: [] })) === undefined, holds, line)
+  }
+  // A task list with no ids leaves nothing to judge a number by.
+  makeChange({ 'tasks.md': '# Tasks\n\n- [ ] Add the widget renderer\n', 'specs/widget/spec.md': scenarios(1, '\ncovered by task 3\n') })
+  assert.equal(unmappedOf(assessReadiness(tmp, CHANGE, { findings: [] })), undefined)
+})
+
+test('a linked worktree with no profile of its own is judged on the main checkout, as run start uses it', () => {
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=T', '-c', 'user.email=t@e.x', ...args], { cwd, stdio: 'pipe' })
+  makeChange()
+  writeFileSync(join(tmp, '.gitignore'), '.claude/\n')
+  git(tmp, 'init', '-q')
+  git(tmp, 'add', '-A')
+  git(tmp, 'commit', '-qm', 'seed')
+  const linked = join(tmp, 'linked')
+  git(tmp, 'worktree', 'add', '-q', '--detach', linked)
+  const check = () => assessReadiness(linked, CHANGE, { findings: [] }).checks.find(c => c.id === 'runtime.test-profile')
+  assert.equal(check().status, 'pass')
+  assert.match(check().detail, /in the main checkout/)
+  writeFileSync(join(tmp, TEST_PROFILE_PATH), 'not json')
+  assert.equal(check().status, 'fail')
+  rmSync(join(tmp, TEST_PROFILE_PATH))
+  assert.equal(check().status, 'fail')
 })

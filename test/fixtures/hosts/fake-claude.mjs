@@ -2,7 +2,8 @@
 // A fixture `claude` CLI: enough of the headless contract to prove the adapter's bytes.
 //
 // It parses the exact argv `lib/host/claude-cli.mjs` sends, reads the prompt
-// from stdin, refuses to answer without a schema, and prints the envelope shape
+// from stdin, refuses to answer without a schema (a `/interlock:spec` prompt
+// excepted: a spec session sends none), and prints the envelope shape
 // the real CLI prints — verified against Claude Code on 2026-09-05, and the
 // per-model breakdown against the 2.1.274 captures under `claude-envelopes/`:
 //
@@ -71,6 +72,40 @@
 //   --fixture-strict-mcp-in-prose  a CLI whose help omits the option and names it only
 //                         at the start of a wrapped description line indented forty
 //                         columns, as 2.1.353's help does; it rejects the flag the same way
+//   --fixture-no-disallowed-tools-flag  a CLI that does not know `--disallowedTools`: its
+//                         help omits the option and an invocation passing either spelling
+//                         is rejected. The default help lists both spellings on one line
+//   --fixture-no-session-id-flag  a CLI that does not know `--session-id`: its help omits
+//                         the option and an invocation passing it is rejected. The default
+//                         help lists it, and a session sent one reports that id as its own
+//   --fixture-no-budget-flag  the same for `--max-budget-usd`
+//   --fixture-record-argv=FILE  append one JSON line, `{ argv, stdin, env }`, for each `-p`
+//                         invocation, in the order they ran; `env` holds the names a spec
+//                         session's environment changes
+//   --fixture-commit=real|refused  with `--fixture-ship`: the commit step's answer commits
+//                         the tree and returns its id, or is git's refusal
+//
+// Spec-session modes. They act only on a prompt that begins `/interlock:spec`, whose
+// answer carries no `structured_output`:
+//   --fixture-spec=NAME   act as the spec session named. `ready` writes the change
+//                         `add-a-flag` and runs this repository's `cli/interlock gate`
+//                         on a clean findings file. Each of these is `ready` with one
+//                         difference: needs-human, blockers, unmapped, no-gate,
+//                         three-gates, edit-after-gate, no-snapshot, ready-exit-1,
+//                         two-changes, outside, sibling, settings, commit, high,
+//                         critical, wide, warned, autonomy (records its gate's verdict
+//                         with `interlock autonomy`), ticked (its one task is marked done). These write no change: no-change,
+//                         exit-1, slow (pair it with `--fixture-delay`). `existing` edits
+//                         the `tasks.md` of an `add-a-flag` the test created first
+//   --fixture-spec-files=FILE  after its gate, the session also writes the files of this
+//                         JSON object, `{ "<path>": "<text>" }`
+//   --fixture-spec-followup  work left in the background starts one more turn: `result` is
+//                         that turn's text, and the hand-off is in `earlier_results`, as
+//                         Claude Code 2.1.353 prints it
+//   --fixture-spec-cost=N  the envelope's `total_cost_usd`
+//   --fixture-spec-usage=over-one-dollar  a `usage` of the main session's turns beside a
+//                         per-model breakdown, lifetime fields included, that prices
+//                         above 1 US dollar at list price
 //
 // `--version` and `--help` are answered before every other check, as the real
 // CLI does, so the run program's version probe and the adapter's one-time
@@ -78,10 +113,12 @@
 // version mode is NOT answered: it falls through to the contract checks below
 // and is refused, so a probe that forgot to name a version reads as unknown.
 
+import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { projectSlug } from '../../../lib/project-slug.mjs'
-import { shipAnswer } from './ship-answers.mjs'
+import { shipAnswer, write } from './ship-answers.mjs'
 
 const argv = process.argv.slice(2)
 const has = flag => argv.includes(flag)
@@ -121,6 +158,15 @@ if (has('--help')) {
       '  --model <model>             Model for the current session',
       '  --permission-mode <mode>    Permission mode for the session'
     ]
+    if (!has('--fixture-no-disallowed-tools-flag')) {
+      lines.push('  --disallowedTools, --disallowed-tools <tools...>')
+    }
+    if (!has('--fixture-no-session-id-flag')) {
+      lines.push('  --session-id <uuid>         Use a specific session ID for the conversation')
+    }
+    if (!has('--fixture-no-budget-flag')) {
+      lines.push('  --max-budget-usd <amount>   Maximum dollar amount to spend on API calls')
+    }
     if (!has('--fixture-no-permission-prompts-flag')) {
       lines.push('  --permission-prompts <target>  Where permission prompts go (none to never ask)')
     }
@@ -150,6 +196,15 @@ if (has('--help')) {
 ) {
   process.stderr.write("error: unknown option '--strict-mcp-config'\n")
   process.exit(1)
+} else if (has('--fixture-no-session-id-flag') && has('--session-id')) {
+  process.stderr.write("error: unknown option '--session-id'\n")
+  process.exit(1)
+} else if (has('--fixture-no-budget-flag') && has('--max-budget-usd')) {
+  process.stderr.write("error: unknown option '--max-budget-usd'\n")
+  process.exit(1)
+} else if (has('--fixture-no-disallowed-tools-flag') && (has('--disallowedTools') || has('--disallowed-tools'))) {
+  process.stderr.write("error: unknown option '--disallowedTools'\n")
+  process.exit(1)
 }
 
 // Session persistence is what writes the lane transcript the adapter reads its
@@ -178,12 +233,9 @@ if (valueOf('--output-format') !== 'json') {
   process.exit(64)
 }
 
-// A lane invocation, not the adapter's `--help` / `--version` probe: those
-// exit above. Parallel lanes share the file, so the append takes a lock.
-const pathLog = valueOf('--fixture-record-path')
-if (pathLog) {
-  const line = `${process.env.PATH ?? ''}\n`
-  const lock = `${pathLog}.lock`
+/** Append one record to a file that parallel lanes share, under a lock. */
+function appendLocked(file, record) {
+  const lock = `${file}.lock`
   const deadline = Date.now() + 5000
   for (;;) {
     let fd
@@ -198,23 +250,24 @@ if (pathLog) {
       throw err
     }
     try {
-      appendFileSync(pathLog, line)
+      appendFileSync(file, record)
     } finally {
       closeSync(fd)
       try {
         unlinkSync(lock)
       } catch {
-        // The line is already written. A lost cleanup race leaves the lock
+        // The record is already written. A lost cleanup race leaves the lock
         // for the deadline above, which is a test failure rather than a torn line.
       }
     }
-    break
+    return
   }
 }
-if (!has('--json-schema')) {
-  process.stderr.write('fake-claude: the adapter must enforce a result schema\n')
-  process.exit(64)
-}
+
+// A lane invocation, not the adapter's `--help` / `--version` probe: those
+// exit above.
+const pathLog = valueOf('--fixture-record-path')
+if (pathLog) appendLocked(pathLog, `${process.env.PATH ?? ''}\n`)
 
 // Every option the adapter may send. Anything else is refused by name: a flag
 // that drifted into the argv is a failing test here, not a CLI that shrugged.
@@ -230,7 +283,11 @@ const KNOWN_OPTIONS = new Set([
   '--permission-mode',
   '--permission-prompts',
   '--strict-mcp-config',
-  '--allowedTools'
+  '--allowedTools',
+  '--disallowedTools',
+  '--disallowed-tools',
+  '--session-id',
+  '--max-budget-usd'
 ])
 for (const arg of argv) {
   if (!arg.startsWith('-') || arg.startsWith('--fixture-')) continue
@@ -247,7 +304,7 @@ if (has('--permission-prompts') && valueOf('--permission-prompts') !== 'none') {
 
 /** The model this session was sent, or the id the real CLI would default to. */
 const ROUTED_MODEL = valueOf('--model') || 'claude-sonnet-5-5'
-const SESSION_ID = valueOf('--fixture-session') || `sess-${process.pid}`
+const SESSION_ID = valueOf('--fixture-session') || valueOf('--session-id') || `sess-${process.pid}`
 const ERROR_SUBTYPE = valueOf('--fixture-error-subtype')
 
 if (has('--fixture-transcript') || valueOf('--fixture-transcript')) {
@@ -319,6 +376,160 @@ function writeTranscript(model) {
   writeFileSync(join(dir, `${SESSION_ID}.jsonl`), rows.map(row => JSON.stringify(row)).join('\n') + '\n')
 }
 
+// --- the spec session ---------------------------------------------------------
+
+/** The change a spec session writes. */
+const SPEC_CHANGE = 'add-a-flag'
+
+/** This repository's own CLI, never the one on PATH: its gate writes the snapshot. */
+const INTERLOCK_CLI = fileURLToPath(new URL('../../../cli/interlock', import.meta.url))
+
+const SPEC_NO_CHANGE = ['no-change', 'exit-1', 'slow']
+const SPEC_READY = [
+  'ready', 'needs-human', 'blockers', 'unmapped', 'no-gate', 'three-gates', 'edit-after-gate',
+  'no-snapshot', 'ready-exit-1', 'two-changes', 'outside', 'sibling', 'settings', 'commit', 'high', 'critical',
+  'wide', 'warned', 'autonomy', 'ticked'
+]
+
+/** The last line a session that writes nothing prints, after a claim and a question. */
+const SPEC_NOTHING_WRITTEN =
+  `I wrote the change ${SPEC_CHANGE}.\nShould I add a dependency for it?\n` +
+  'HEADLESS: a bug fix needs its log output and a reproduction'
+
+/** The files of a change `interlock ready` allows, but for what `name` changes. */
+function writeChange(change, name) {
+  const base = `openspec/changes/${change}`
+  // What `openspec new change` writes (2.0.0): the config only where there is none.
+  if (!existsSync('openspec/config.yaml')) write('openspec/config.yaml', 'schema: spec-driven')
+  write(`${base}/.openspec.yaml`, 'schema: spec-driven\ncreated: 2026-12-27')
+  const rows = ['| D1 | What is the flag called? | agent_resolved | `--verbose`. | default: headless run, nobody was asked |']
+  if (name === 'needs-human') rows.push('| D2 | May the flag print stored records? | needs_human | — | — |')
+  write(
+    `${base}/proposal.md`,
+    '# Add a flag\n\n## Why\n\nThe tool cannot say more about what it does.\n\n## What Changes\n\n- Add `--verbose` to `lib/a.mjs`.' +
+      (name === 'critical' ? '\n- The old entries are permanently deleted.' : '')
+  )
+  write(
+    `${base}/design.md`,
+    '# Design\n\nD1: the flag is `--verbose`, and it is off unless passed.' +
+      (name === 'high' ? '\n\n## Migration Plan\n\nNothing is moved.' : '')
+  )
+  write(
+    `${base}/tasks.md`,
+    `# Tasks\n\n- [${name === 'ticked' ? 'x' : ' '}] 1.1 ${name === 'unmapped' ? 'Add the option to lib/a.mjs' : 'Add the flag: The flag is accepted'}` +
+      (name === 'wide' ? Array.from({ length: 60 }, (_, i) => `\n- [ ] 1.${i + 2} Add part ${i + 2} to lib/a.mjs`).join('') : '')
+  )
+  write(
+    `${base}/decisions.md`,
+    `# Decisions — ${change}\n\n| id | question | class | resolution | evidence |\n|----|----------|-------|------------|----------|\n${rows.join('\n')}`
+  )
+  write(
+    `${base}/specs/flag/spec.md`,
+    '## ADDED Requirements\n\n### Requirement: The tool SHALL accept a verbose flag\n\n' +
+      'The tool SHALL accept `--verbose` and print more when it is passed.\n\n' +
+      '#### Scenario: The flag is accepted\n\n- **WHEN** the tool is run with `--verbose`\n- **THEN** it exits 0'
+  )
+}
+
+/**
+ * Write one findings file stamped `secondsAgo` before now, and gate it as the
+ * skill does. A blocked verdict exits 1 and still leaves the snapshot.
+ *
+ * @returns {string} the findings file's name
+ */
+function gate(secondsAgo, blocked, warned = false) {
+  const stamp = new Date(Date.now() - secondsAgo * 1000).toISOString().replace(/[-:]/g, '').slice(0, 15).replace('T', '-')
+  const file = `review-artifacts-${SPEC_CHANGE}-${stamp}.json`
+  write(`.claude/metrics/${file}`, {
+    dimension: 'artifacts',
+    findings: blocked
+      ? [{
+          severity: 'blocker',
+          file: `openspec/changes/${SPEC_CHANGE}/design.md`,
+          line: 3,
+          title: 'the flag has no stated default',
+          description: 'a fixture blocker'
+        }]
+      : warned
+        ? [{
+            severity: 'warning',
+            file: `openspec/changes/${SPEC_CHANGE}/design.md`,
+            line: 3,
+            title: 'the flag could be named better',
+            description: 'a fixture warning'
+          }]
+        : []
+  })
+  const ran = spawnSync(
+    process.execPath,
+    [INTERLOCK_CLI, 'gate', '--findings', `.claude/metrics/${file}`, '--metrics', SPEC_CHANGE, '--stage', 'artifacts', '--reviewer', 'agent', '--json'],
+    { encoding: 'utf8' }
+  )
+  if (ran.status !== (blocked ? 1 : 0) || !existsSync(join('.claude', 'metrics', 'snapshots', file))) {
+    throw new Error(`the gate left no snapshot for ${file} (exit ${ran.status}): ${ran.stderr || ran.stdout}`)
+  }
+  return file
+}
+
+/**
+ * Do what the spec session `name` does, in the repository it was started in.
+ *
+ * @returns {string} the session's result text
+ */
+function specSession(name) {
+  if (SPEC_NO_CHANGE.includes(name)) return SPEC_NOTHING_WRITTEN
+  if (name === 'existing') {
+    const tasks = `openspec/changes/${SPEC_CHANGE}/tasks.md`
+    if (!existsSync(tasks)) throw new Error(`\`existing\` edits ${tasks}, which the test has to create first`)
+    appendFileSync(tasks, '- [ ] 1.2 A task the session added\n')
+    return `I added a task to ${tasks}.`
+  }
+  if (!SPEC_READY.includes(name)) throw new Error(`unknown --fixture-spec=${name}`)
+
+  writeChange(SPEC_CHANGE, name)
+  if (name === 'two-changes') writeChange(`${SPEC_CHANGE}-2`, name)
+  if (name !== 'no-gate') {
+    if (name === 'three-gates') {
+      gate(2, true)
+      gate(1, true)
+    }
+    const file = gate(0, name === 'blockers', name === 'warned')
+    if (name === 'no-snapshot') unlinkSync(join('.claude', 'metrics', 'snapshots', file))
+  }
+  if (name === 'edit-after-gate') appendFileSync(`openspec/changes/${SPEC_CHANGE}/design.md`, 'A line added after the gate.\n')
+  if (name === 'outside') appendFileSync('src/app.js', '// written by the spec session\n')
+  if (name === 'sibling') appendFileSync('openspec/changes/demo-change/design.md', 'A line from another session.\n')
+  if (name === 'settings') write('.claude/settings.local.json', { permissions: {} })
+  if (name === 'autonomy') {
+    execFileSync(process.execPath, [INTERLOCK_CLI, 'autonomy', 'clean', 'review-artifacts', 'explore', 'spec'], { stdio: 'ignore' })
+  }
+  const files = valueOf('--fixture-spec-files')
+  if (files) for (const [path, text] of Object.entries(JSON.parse(readFileSync(files, 'utf8')))) write(path, text)
+  if (name === 'commit') {
+    execFileSync('git', ['-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'from the spec session'])
+  }
+  return `The change is at openspec/changes/${SPEC_CHANGE}/.`
+}
+
+/**
+ * A spec session's envelope fields: the main session's own turns in `usage`, and
+ * every turn, subagents included, in the per-model breakdown.
+ */
+function overOneDollar() {
+  return {
+    usage: { input_tokens: 16412, output_tokens: 4100, cache_read_input_tokens: 0 },
+    modelUsage: {
+      [ROUTED_MODEL]: {
+        ...modelEntry(46072, 120000),
+        cacheCreationInputTokens: 90634,
+        cacheCreationEphemeral5mInputTokens: 48912,
+        cacheCreationEphemeral1hInputTokens: 41722,
+        costUSD: 1.58
+      }
+    }
+  }
+}
+
 /** The result schema this spawn was given, so the fixture can answer its shape. */
 const parseSchema = raw => {
   try {
@@ -334,8 +545,19 @@ process.stdin.on('data', chunk => {
   prompt += chunk
 })
 process.stdin.on('end', () => {
+  const argvLog = valueOf('--fixture-record-argv')
+  if (argvLog) {
+    const names = ['CLAUDE_CODE_BRIDGE_SESSION_ID', 'CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS', 'INTERLOCK_PLUGIN_DATA']
+    const env = Object.fromEntries(names.map(name => [name, process.env[name] ?? null]))
+    appendLocked(argvLog, `${JSON.stringify({ argv, stdin: prompt, env })}\n`)
+  }
   if (!prompt.trim()) {
     process.stderr.write('fake-claude: the prompt must arrive on stdin, never as argv\n')
+    process.exit(64)
+  }
+  const specPrompt = prompt.startsWith('/interlock:spec')
+  if (!specPrompt && !has('--json-schema')) {
+    process.stderr.write('fake-claude: the adapter must enforce a result schema\n')
     process.exit(64)
   }
 
@@ -363,6 +585,33 @@ process.stdin.on('end', () => {
   const transcriptModel = valueOf('--fixture-transcript')
   if (transcriptModel) writeTranscript(transcriptModel)
 
+  if (specPrompt) {
+    const name = valueOf('--fixture-spec')
+    const cost = valueOf('--fixture-spec-cost')
+    const usage = valueOf('--fixture-spec-usage')
+    if (usage !== null && usage !== 'over-one-dollar') {
+      process.stderr.write(`fake-claude: unknown --fixture-spec-usage=${usage}\n`)
+      process.exit(64)
+    }
+    if (cost !== null) envelope.total_cost_usd = Number(cost)
+    if (usage) Object.assign(envelope, overOneDollar())
+    if (name) {
+      let text
+      try {
+        text = specSession(name)
+      } catch (err) {
+        process.stderr.write(`fake-claude: ${err.message}\n`)
+        process.exit(64)
+      }
+      if (!ERROR_SUBTYPE) envelope.result = text
+      if (has('--fixture-spec-followup')) {
+        envelope.earlier_results = [text]
+        envelope.result = 'The background check has ended. Nothing changed.'
+      }
+      if (name === 'exit-1' || name === 'ready-exit-1') process.exitCode = 1
+    }
+  }
+
   if (ERROR_SUBTYPE) {
     // A stopped lane: the envelope still names why, and the exit says it failed.
     process.stdout.write(`${JSON.stringify(envelope)}\n`)
@@ -370,7 +619,8 @@ process.stdin.on('end', () => {
     return
   }
 
-  if (!has('--fixture-no-output')) {
+  // A spec session is sent no schema, so it has no structured result to give.
+  if (!has('--fixture-no-output') && (!specPrompt || has('--fixture-echo'))) {
     envelope.structured_output = has('--fixture-echo')
       ? {
           ok: true,
@@ -390,7 +640,8 @@ process.stdin.on('end', () => {
         ? shipAnswer(prompt, {
             writePath: valueOf('--fixture-write') || 'README.md',
             perLane: valueOf('--fixture-per-lane-dir') || has('--fixture-per-lane'),
-            schema: parseSchema(valueOf('--json-schema'))
+            schema: parseSchema(valueOf('--json-schema')),
+            commit: valueOf('--fixture-commit')
           })
         : { ok: true, pid: process.pid }
   }

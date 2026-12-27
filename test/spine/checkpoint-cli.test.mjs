@@ -72,8 +72,13 @@ function fixture(name, { design = true, ledger = true, findings = true } = {}) {
   return { root, change }
 }
 
-function exec(args, cwd) {
-  const r = spawnSync(process.execPath, [BIN, ...args], { cwd, encoding: 'utf8', input: '' })
+// The session that runs the suite may be connected to Remote Control, so every
+// run removes the connection value unless the test gives one.
+function exec(args, cwd, bridge) {
+  const env = { ...process.env }
+  delete env.CLAUDE_CODE_BRIDGE_SESSION_ID
+  if (bridge !== undefined) env.CLAUDE_CODE_BRIDGE_SESSION_ID = bridge
+  const r = spawnSync(process.execPath, [BIN, ...args], { cwd, env, encoding: 'utf8', input: '' })
   assert.equal(r.error, undefined, `spawn failed: ${r.error && r.error.message}`)
   return { code: r.status, stdout: r.stdout, stderr: r.stderr }
 }
@@ -309,4 +314,180 @@ test('a moved base, a missing base and an undeclared base are each a row', () =>
   assert.ok(rows.some(l => /^builds on: alpha · built · moved \(specs\/gadget\/spec\.md\)/.test(l)), rows.join('\n'))
   assert.ok(rows.some(l => /^builds on: delta · missing · movement unknown/.test(l)), rows.join('\n'))
   assert.ok(rows.some(l => /^undeclared base: gamma \(gadget › Gadget colour\)/.test(l)), rows.join('\n'))
+})
+
+// --- the reading, `--read` (change `read-the-checkpoint-from-a-phone`, spec `checkpoint-reading`) ---
+
+const BRIDGE = 'session_9f3c1a7e5b'
+const SHIP = 'add-the-thing'
+const WHY = 'Sessions vanish on a restart, and people sign in twice.'
+const WHAT = '- Keep sessions in one store.\n- Say when a session ends.'
+const LAST =
+  "Only a person can say that this is the right change. An assistant passing this on shows it whole and sends back the person's words, not its own answer."
+const PUSH = `push: Interlock: ${SHIP} is waiting for you to read it`
+
+const lastLine = stdout => stdout.trimEnd().split('\n').at(-1)
+
+/** The file's fixture with a proposal that has both sections and one review with one warning. */
+function atCheckpoint({ what = WHAT } = {}) {
+  const made = fixture(SHIP, { findings: false })
+  writeFileSync(join(made.change, 'proposal.md'), `# Proposal\n\n## Why\n\n${WHY}\n\n## What Changes\n\n${what}\n\n## Impact\n\nNone.\n`)
+  writeFindings(made.root, SHIP, {
+    dimension: 'artifacts',
+    findings: [{ severity: 'warning', file: 'tasks.md', line: 1, title: 'A test has no owner', description: 'd' }]
+  })
+  return made
+}
+
+function writeFindings(root, name, body) {
+  const file = `.claude/metrics/review-artifacts-${name}-20261106-101500.json`
+  writeFileSync(join(root, file), typeof body === 'string' ? body : JSON.stringify(body))
+  return file
+}
+
+function reading(args, root, bridge) {
+  const r = exec(['checkpoint', ...args, '--root', root], tmp, bridge)
+  assert.equal(r.code, 0, r.stderr)
+  return r.stdout
+}
+
+test('Reading, happy path — a change at its checkpoint is one text in order', () => {
+  const { root } = atCheckpoint()
+  const home = mkdtempSync(join(tmp, 'home-'))
+  const before = { root: snapshot(root), home: snapshot(home) }
+  const out = reading([SHIP, '--read', '--state-home', home], root)
+  assert.deepEqual({ root: snapshot(root), home: snapshot(home) }, before, 'no file was created or changed')
+  const order = [
+    `**${SHIP}** is waiting for a person to read it.`,
+    '**Why**',
+    WHY,
+    '**What changes**',
+    WHAT,
+    '**Choices**',
+    'ledger: DECISIONS BLOCKING',
+    '- D3 still open',
+    '- D1 ',
+    '**Review before code**',
+    'gate: passed · blocker 0 · warning 1',
+    '- warning: A test has no owner',
+    '**Work**',
+    '2 of 2 task(s) remaining',
+    '- builds on: nothing declared',
+    '**To answer**',
+    `/interlock:ship ${SHIP}`,
+    LAST
+  ]
+  let at = -1
+  for (const part of order) {
+    const next = out.indexOf(part, at + 1)
+    assert.ok(next > at, `${part} stands in its place:\n${out}`)
+    at = next
+  }
+})
+
+test('Reading, failure — a change that does not resolve prints no reading', () => {
+  const { root } = atCheckpoint()
+  const r = exec(['checkpoint', 'nope', '--read', '--root', root], tmp)
+  assert.equal(r.code, 1, r.stderr)
+  assert.match(r.stderr, /"nope" not found/)
+  assert.match(r.stderr, new RegExp(SHIP))
+  assert.equal(r.stdout, '')
+})
+
+test('Reading, edge case — the flag may come before the name', () => {
+  const { root } = atCheckpoint()
+  assert.equal(reading(['--read', SHIP], root), reading([SHIP, '--read'], root))
+})
+
+test('Reading, edge case — the card without the flag is unchanged', () => {
+  const { root } = atCheckpoint()
+  const out = reading([SHIP], root, BRIDGE)
+  assert.ok(out.includes(`/interlock:ship ${SHIP}`), out)
+  assert.ok(!out.includes(WHY) && !out.includes('Keep sessions in one store'), out)
+  assert.doesNotMatch(out, /^push:/m)
+})
+
+test('Cut, failure — what is missing is named in its place', () => {
+  const bare = fixture(SHIP, { ledger: false, findings: false })
+  const out = reading([SHIP, '--read'], bare.root)
+  assert.ok(out.includes('proposal.md has no "## Why" section'), out)
+  assert.ok(out.includes('CHOICES MADE FOR YOU: not known') && out.includes('decisions.md'), out)
+  assert.ok(out.includes('no findings file is recorded'), out)
+  assert.ok(out.includes('No review is recorded for this change.'), out)
+
+  rmSync(join(bare.change, 'proposal.md'))
+  const without = reading([SHIP, '--read'], bare.root)
+  assert.match(without, /^proposal\.md was not read \(.+\)$/m)
+  assert.ok(!without.includes('has no "## Why"'), without)
+})
+
+test('Reading, edge case — a change over the width cap says so under the work, and the card does not change', () => {
+  const { root, change } = atCheckpoint()
+  const { maxChangeTasks } = JSON.parse(exec(['limits', '--json', '--root', root], tmp).stdout).limits ?? {}
+  const tasks = (Number(maxChangeTasks) || 200) + 1
+  writeFileSync(join(change, 'tasks.md'), `# Tasks\n\n## 1. Work\n\n${Array.from({ length: tasks }, (_, i) => `- [ ] 1.${i + 1} Do it`).join('\n')}\n`)
+  const out = reading([SHIP, '--read'], root)
+  const work = out.slice(out.indexOf('**Work**'), out.indexOf('**To answer**'))
+  assert.match(work, new RegExp(`^- CHANGE WIDE: ${tasks} tasks \\(max \\d+\\)$`, 'm'))
+  assert.doesNotMatch(reading([SHIP], root), /CHANGE WIDE/)
+})
+
+test('Findings, edge case — an earlier run\'s pass names its file', () => {
+  const { root, change } = atCheckpoint()
+  writeFileSync(join(change, 'proposal.md'), '# Proposal\n\n## Why\n\nEdited after the review.\n\n## What Changes\n\n- Something else.\n')
+  const lines = reading([SHIP, '--read'], root).split('\n')
+  const at = lines.findIndex(l => l.startsWith('gate: passed'))
+  assert.ok(at >= 0, lines.join('\n'))
+  assert.ok(lines[at + 1].startsWith(`findings file: .claude/metrics/review-artifacts-${SHIP}-20261106-101500.json`), lines[at + 1])
+  assert.ok(lines[at + 1].includes('an edit made after it was not reviewed'), lines[at + 1])
+})
+
+test('Answer, edge case — a findings file that cannot be judged', () => {
+  for (const body of [{ dimension: 'artifacts' }, '{ not json']) {
+    const { root } = atCheckpoint()
+    writeFindings(root, SHIP, body)
+    const out = reading([SHIP, '--read'], root)
+    const gate = out.split('\n').find(l => l.startsWith('gate: '))
+    const before = out.slice(out.indexOf('**To answer**'), out.indexOf(`/interlock:ship ${SHIP}`))
+    assert.ok(before.includes(`No verdict could be read: ${gate.slice('gate: '.length)}`), out)
+    assert.ok(before.includes(`/interlock:review-artifacts ${SHIP}`), before)
+  }
+})
+
+test('Push words, happy path — connected prints one line', () => {
+  const { root } = atCheckpoint()
+  const r = exec(['checkpoint', SHIP, '--read', '--root', root], tmp, BRIDGE)
+  assert.equal(r.code, 0, r.stderr)
+  assert.ok(r.stdout.endsWith(`${LAST}\n\n${PUSH}\n`), r.stdout)
+  assert.equal(r.stdout.split('\n').filter(l => l.startsWith('push:')).length, 1)
+  assert.ok(!`${r.stdout}${r.stderr}`.includes(BRIDGE), 'the connection value is never printed')
+})
+
+test('Push words, failure — not connected prints none', () => {
+  const { root } = atCheckpoint()
+  for (const bridge of [undefined, '', '  ']) {
+    const out = reading([SHIP, '--read'], root, bridge)
+    assert.equal(lastLine(out), LAST)
+    assert.doesNotMatch(out, /^push:/m)
+  }
+})
+
+test('Push words, edge case — a proposal line that begins `push:` is not the push', () => {
+  const { root } = atCheckpoint({ what: 'The hook prints:\npush: send this' })
+  const connected = reading([SHIP, '--read'], root, BRIDGE)
+  const not = reading([SHIP, '--read'], root)
+  for (const out of [connected, not]) assert.ok(out.split('\n').includes('push: send this'), out)
+  assert.equal(lastLine(connected), PUSH)
+  assert.equal(lastLine(not), LAST)
+})
+
+test('JSON, happy path — both fields beside the card\'s', () => {
+  const { root } = atCheckpoint()
+  const card = JSON.parse(reading([SHIP, '--json'], root, BRIDGE))
+  const { reading: text, push, ...rest } = JSON.parse(reading([SHIP, '--read', '--json'], root, BRIDGE))
+  assert.deepEqual(rest, card, "the card's fields, and no other")
+  assert.equal(typeof text, 'string')
+  assert.ok(text.includes(WHY) && !/^push:/m.test(text), text)
+  assert.equal(push, PUSH.slice('push: '.length))
+  assert.equal(JSON.parse(reading([SHIP, '--read', '--json'], root)).push, null)
 })

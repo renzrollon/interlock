@@ -163,6 +163,57 @@ It runs the whole loop, `--strict` and its pieces included: adversarial review, 
 
 Exit `0` is a terminal summary and `1` is a halt — or a run that finished and committed but could not write its own record. That third case is real and deliberate: when the close cannot append its `run-receipt` or terminal line, the summary still reads `SHIP COMPLETE`, because the run did complete, and the exit code still moves to `1`, because the run cannot be replayed. The [`TRAJECTORY APPEND FAILED`](#trajectory-append-failed) banner names which line was lost. Do not read a `1` as "the change was not shipped" without reading the banner block — check the commit. A run whose commit did not land exits `1` too, under [a headline of its own](#ship-not-committed-and-ship-commit-unknown). Exit `2` means the invocation could not be started at all — an unknown `--host`, the Workflow host id, or a host command that is missing or unusable — and nothing is written for a run that never happened: no manifest, no briefing, no trajectory event. Its banners are in [the soft continues](#runner-host-id-experimental-and-the-rest-of-the-runners-banners) below, and the README's fine print on other hosts says what it is for.
 
+A run started with an intent, `interlock-run --intent <text>` or `--intent-file <path>`, has a third ending. It exits `3` when code looked at what the spec session wrote and declined to build it: see [`HEADLESS STOPPED BEFORE CODE`](#headless-stopped-before-code).
+
+### `HEADLESS STOPPED BEFORE CODE`
+
+```
+HEADLESS STOPPED BEFORE CODE — <change | (no change)>
+  why: <cause>
+  ...
+  next: <one remedy>
+```
+
+A stop starts no run: there is no manifest, trajectory or stage marker, so `git commit` is not blocked, and nothing is reverted. The change the session wrote, if any, stays where it is. The stop lists each readiness blocker or open ledger row with its evidence, each blocker of the artifact review, the findings file, what the host recorded of the session (its id and cost, its own error, the tools it denied) and the runner's banners. The `session said:` line is the last thing the session wrote, which begins `HEADLESS:` and says what stopped it or what was missing. It decides nothing. Do what the `next:` line says.
+
+`<build>` below is `interlock-run <change> --host claude` with the other flags you passed, such as `--root` or `--no-commit`. `--allow-high-risk` is left out, because it goes with an intent only. `<again>` is `<build>` when the one new change on disk passed everything the runner checks, because a second session would be paid for and would leave a second copy of it. When nothing but its risk class stands against it, `read the change, then` comes before `<build>`. Otherwise `<again>` is `run the same command again`. The causes are looked for in this order, and the first that holds is printed.
+
+| `why:` | `next:` |
+|---|---|
+| `a ship run of <change> (<run id>, started <time>) is open in this checkout` | wait until it has ended, or close one that died with `interlock run close --halt "it died"`, then `<again>` |
+| `.claude/ship/run.json cannot be read (<reason>), so it is not known whether a ship run is open in this checkout` | delete that file once no ship run is at work here, then `<again>` |
+| `what changed during the spec session could not be read: <reason>` | look at `git status`, then `<again>` |
+| `HEAD moved during the spec session` | read the new commits with `git log`, then `<again>` |
+| `the branch changed during the spec session` | return to the branch you want, then `<again>` |
+| `paths outside the new change were changed during the spec session: <paths>` | see whose work they are, keep or undo them, then `<again>`. The comparison cannot tell the session from you or from another program |
+| `the spec session ended with exit code <n>`, `was ended at its timeout of <ms> ms`, `ended with no exit code`, or `the host marked the spec session as an error` | read the change, then `<build>`, when the change is complete; else read what it left, then run the same command again |
+| `no new change was written` | settle what the session said, then run the same command again; when it said nothing, make the intent say what to build first |
+| `more than one new change was written: <names>` | pick one, read it, then `<build>` with its name |
+| `the new change's directory has a name OpenSpec does not give: <name>` | rename or remove that directory, then run the same command again |
+| `the artifact gate ran <n> times and the bound allows <m>` | read the change, then `<build>` |
+| `the artifact review did not run` | run `/interlock:review-artifacts <change>`, then `<build>` |
+| `the change is not the text its gate read: <reason>` | run `/interlock:review-artifacts <change>`, then `<build>` |
+| `the change holds a file an agent would obey and no gate read: <paths>` | read or remove it, then `<build>` |
+| `<n> task(s) of the change are ticked as done, and nobody has built it` | untick them in `openspec/changes/<change>/tasks.md`, then `<build>`: a build skips a ticked task |
+| `readiness gave no answer` | run `interlock ready <change>`, then `<build>` |
+| `the change is classified critical` | read the change, then `<build>`: no flag lets a headless run build it |
+| `interlock ready does not allow it` | settle what blocks, then `<build>` |
+| `the change is classified high` | read the change, then `<build>`, or pass `--allow-high-risk` with the intent |
+| `openspec validate could not be run: <reason>` | run `openspec validate <change>`, then `<build>` |
+| `openspec validate does not accept the change` | fix what it names, run `/interlock:review-artifacts <change> --since <findings file>`, then `<build>`. A change it does not accept cannot be archived either |
+| `interlock validate gave no answer` | run `interlock validate <change>`, then `<build>` |
+| `the change is over the width cap` | split the change, then run one intent for each part |
+
+A change over the width cap prints its `CHANGE WIDE:` lines whatever the cause is, and the remedy is then always to split it. `width: not known, interlock validate gave no answer` stands in their place when the width could not be read.
+
+**Refused before the session starts.** A headless run that could not end in a tested commit exits `2` before anything is spent. The message says which it is: there is no test profile or it is not valid, `openspec` is not found or does not run, git has no author name and address (not asked with `--no-commit` or `--apply-only`), a ship run is open in this checkout, another headless run holds the lock, the root is no git repository or `git status` fails in it, `openspec/changes` or `.claude/metrics` cannot be read, or `.claude/ship` cannot be written.
+
+**A lock that was left.** A root takes one headless run at a time, from its first check to the end of its build. `.claude/ship/headless.lock` names the runner by its process id, its start time and its machine, and the spec session by its process id and session id. The runner removes the file when it ends, with two exceptions: it was killed, or it ended while its spec session may still be writing, which a halt says. The next headless run exits `2`, names the file and says which of the two processes is still running. Wait for one that is. When neither is, delete the file. No age makes it stale. While the runner itself is at work, a named ship in the same root halts with `a headless run is at work in this checkout`: wait for it, or ship in a git worktree of its own.
+
+A system gives the id of a process that ended to a later one, so the start is compared too. Where it cannot be read, the message says `When pid <n> is no interlock-run, that run was killed`: look at that process, then delete the file. A lock that was taken on another machine or in another container cannot be judged from here, and the message says so.
+
+**What is on record.** `.claude/ship/spec-session.json` is written on every ending. It holds the host's record of the session and, under `headless`, how the run ended, why, the change, the intent and the times. The session's id is printed when it starts, so `claude --resume <id>` opens it.
+
 `interlock-ship-acp <change>` still works: it prints a deprecation line on stderr and runs `interlock-run --host acp` with your arguments. It is removed in the next minor version.
 
 **The run stops halfway and waits for you.** Workflow agents inherit your own permission settings, so a command that is not allowlisted raises an approval prompt mid-run — which is exactly what a zero-touch run should never do, and the one interruption the runtime cannot prevent, since it is your setting being honoured. Run `interlock doctor` before a long run — it prints the derived `requiredCommands` list and the exact allow rules to add, rather than a fixed list this page would have to keep in sync. If you find a run sitting on a prompt, approve it and allowlist that command so the next run does not. The close counts the prompts a run met, so one you did not see happen is still named afterwards: [`PERMISSION PROMPTS DURING RUN`](#permission-prompts-during-run-and-auto-mode-denied-n-tool-calls).
@@ -330,7 +381,7 @@ The `interlock` your shell found is not the release the plugin is. `interlock ru
 
 These are lines of `/interlock:spec --batch`, which writes several changes in one run (see [07](./07-cli-and-configuration.md#several-changes-in-one-spec-run-interlock-batch)). None of them is a ship halt.
 
-**`BATCH PLAN INVALID: <problems>`** is `interlock batch check` refusing the plan, so nothing is written. Fix what it names, then run the check again. A plan that is outside the repository, is a link, or is longer than the published read cap is refused the same way by every verb.
+**`BATCH PLAN INVALID: <problems>`** is `interlock batch check` refusing the plan, so nothing is written. Fix what it names, then run the check again. One problem is not the session's to fix: two or more issues that block each other. A person says which goes first, either by unlinking one on the forge and reading that issue again, or by removing `issue` from the item that goes first; that item is then written from its `intent` and `source`. Either way, also take the other item out of the `after` of the item that goes first: the plan was drafted from the blockers, so it holds both edges, and with both left in the next check answers `cycle:`. Two cycles that share no item are named as two problems. A plan that is outside the repository, is a link, or is longer than the published read cap is refused the same way by every verb.
 
 **`BATCH: not available in this CLI`** means the `interlock` on `PATH` is older than the skill and has no `batch` verb. Nothing is written. `interlock doctor` names the copy the shell found in its `cli-version` row.
 
@@ -342,13 +393,41 @@ These are lines of `/interlock:spec --batch`, which writes several changes in on
 
 **`BATCH NOTE REFUSED: <problem>`** is `interlock batch note` changing nothing: a change the plan does not name, a brief that is not a file inside the repository or that another item already holds, an empty reason, a credit for a batch that is not all clean or is already credited. The plan is byte-identical. In the loop it ends the run with `BATCH STATE UNAVAILABLE:`; after the loop a refused credit is printed and the autonomy line is not run.
 
-**`BRIEF MISSING: <change>`** means the item has no explore brief it can read, so it is written from the plan's intent and source. The card's row says `no brief`, or `brief not found` or `brief outside the repository` when a recorded one is no longer a file there. It goes on.
+**`BRIEF MISSING: <change>`** means the item has no explore brief it can read, so it is written from the plan's intent and source, and from its issue file when the item names one. The card's row says `no brief`, or `brief not found` or `brief outside the repository` when a recorded one is no longer a file there. It goes on.
 
 **A `deferred` row** on the batch card is an item the run did not write, and the row ends with what clears it: settle the base it names and run the batch again with the same plan; put an item past the cap in a new plan; or, for a deferral the run noted (`no progress`, `depends refused`, `new change failed`, `not valid`, `stopped before its gate`, `gate wrote no findings file`, a missing log or reproduction), the `interlock batch note <plan> <change> --clear` line the row prints. The detail of a noted deferral is in the item's own block of the run's output.
 
 **An `unread` row** is an item one of whose inputs could not be read: the change directory, its ledger, its findings file, `.claude/metrics/` or the archive. The reason names the path and the error's code. It is never written over, never gated again and never counted clean; fix the input and run the batch again with the same plan.
 
 **`BATCH NEVER SHIPS: --continue ignored`** means `--continue` was given with `--batch`. A ship launch ends a spec run and several changes cannot be handed over at once, so the run goes on and stops at the checkpoint. Ship each change on its own, bases first.
+
+### Issues named as a batch's input
+
+`/interlock:spec --batch <issue>...` reads GitHub or GitLab issues you name and drafts one item for each (see [07](./07-cli-and-configuration.md#issues-as-a-batchs-input-interlock-batch-refs-and-issue)). These are its lines. None of them is a ship halt.
+
+**`BATCH ISSUES NOT READ: <why>`** stops the run before a plan is written. Either `#` and a number, or an issue URL, stands beside other words (name the references alone, with no other words), or no issue was read at all. Beside other words a bare number is no reference, so `briefs 6 and 7` is a request in words. In the second case the `ISSUE NOT READ:` lines above it say why.
+
+**`BATCH ISSUES: not available in this CLI`** means the `interlock` on `PATH` is older than the skill and cannot read issues. Nothing is written. `interlock doctor` names the copy the shell found in its `cli-version` row.
+
+**`ISSUE NOT READ: <reference> — <reason>`** drops that one issue and goes on with the rest. The reason is a fixed one: the reference is not an issue, the forge of `origin` is not known (give the issue's URL), the forge CLI failed or printed something else, the issue is not open, or its file was not written. When the forge CLI itself failed, its own message is printed beside the line; sign it in and run the batch again. The hand-off repeats these lines.
+
+**`ISSUE ON ANOTHER HOST: <reference> — it is read from <host>, and origin is on <host>`** means the URL you named is not on the host of `origin`. It is read all the same, because you named it. The forge CLI signs in there with what it holds for that host, so name only a host you trust.
+
+**`ISSUE FILE MISSING: <change> — <why>`** means the plan's item names an issue file that can no longer be used, so the change is written from its brief, `intent` and `source`. To use the issue again, read it again and run the batch with the plan file.
+
+**`ISSUE TEXT REMOVED: <reference> — <counts>`** says how many comments (HTML comments, and Markdown link reference definitions that hide text), email addresses, authorization headers and tokens were replaced in the title and body. It goes on. A count of nothing does not mean that the text holds nothing private: [07](./07-cli-and-configuration.md#issues-as-a-batchs-input-interlock-batch-refs-and-issue) says what is not caught.
+
+**`ISSUE TEXT MARKED: <reference> — <n> passage(s) the page may hide, each behind [[MAY_BE_HIDDEN]]`** means that the text holds something a page draws in one place and hides in another, such as `<? … ?>`, `<!WORD … >` or a footnote. In a code sample it is what you saw. Elsewhere you may not have seen it. Nothing was taken out: the run reads such a passage as evidence only in a code sample, and asks about anything else it says. Look at the issue's source on the forge when you did not expect the line.
+
+**`ISSUE BODY CUT: <reference> — <kept> of <full> characters kept`** means the body is longer than the `spec batch: issue body kept` row of `interlock limits` and only its start is in the file. Read the rest on the forge when you review the change. The hand-off repeats the line.
+
+**`ISSUE CONFIDENTIAL: <reference>`** means GitLab marks the issue confidential. It is read all the same. The change's name and its artifacts are committed, so check that they carry nothing the issue keeps private before you commit them.
+
+**`ISSUE FILES NOT IGNORED BY GIT: <what to add>`** means git would let `.claude/handoff/issues/` be committed, and those files hold other people's words. Add the entry to `.gitignore`. It goes on.
+
+**`ISSUE BLOCKED OUTSIDE THE BATCH: <change> — <urls>`** means the change's issue has an open blocker that no item of the plan holds. The plan still passes, and the hand-off repeats the line. When that issue already has a change, add the change's name to the item's `after` list and check the plan again: a blocker whose URL that change's `proposal.md` names is left out of the line. The run looks for the URL in the active changes' proposals and does this itself where it finds one. When it has none, spec it first, or decide that the change can be built without it. Do not name an issue again that has a change: it would get a second one.
+
+**`ISSUE BLOCKERS NOT READ: <changes>`** means the order of those items was not checked against all their blockers: no list was read (a GitLab issue, or an older `gh`), or some entries were not listed. Check their blockers on the forge and put any missing base in the item's `after` list. It goes on.
 
 ### `CLOSE ALREADY RECORDED`, `ORIGINAL CLOSE UNAVAILABLE` and `STAGE MARKER CLEARED`
 
@@ -415,7 +494,51 @@ The query's stdout and exit code are what they would be without it. It is the sa
 
 No longer raised. Interlock has sent no push of its own since 1.15.0 (change `remove-the-push-notification`; the meter's local notification request to the engine is separate), so a current close never carries this banner or a `push:` row about delivery. The section stays for a reader of an older trajectory: before 1.15.0, a close called with `--notify` and a configured topic posted one message to an ntfy server, and a failed post was a `PUSH FAILED: <reason>` banner that never moved the exit code.
 
-A close from a driver older than the CLI on PATH may still pass `--notify`. Through 1.15.x the close accepted it and printed one summary row, `push: removed — interlock sends no notifications`; from 1.16.0 it is an unknown flag and exits 2 before the close runs, so that run stays open and its stage marker stays until the close is run without it. To be reached while away from the terminal, use Claude Code's [Remote Control](https://code.claude.com/docs/en/remote-control) push.
+A close from a driver older than the CLI on PATH may still pass `--notify`. Through 1.15.x the close accepted it and printed one summary row, `push: removed — interlock sends no notifications`; from 1.16.0 it is an unknown flag and exits 2 before the close runs, so that run stays open and its stage marker stays until the close is run without it. To be reached while away from the terminal, use Claude Code's [Remote Control](https://code.claude.com/docs/en/remote-control) push. The push that `/interlock:spec` asks Claude Code to send at its checkpoint is a different thing, and it prints [`PUSH NOT SENT`](#push-not-sent) when nothing went out.
+
+### `READING NOT PRINTED`
+
+`/interlock:spec` asked for the reading of the change, `interlock checkpoint <change> --read`, and the command failed. The line carries the first line of its output. The usual cause is an `interlock` on `PATH` that is older than the plugin and refuses `--read`. The run is not stopped: it goes on to the checkpoint and writes its own summary in place of the reading.
+
+Run `interlock doctor`, bring the CLI to the plugin's version ([Upgrading](./16-upgrading.md#a-newer-plugin-on-an-older-cli)), then run `interlock checkpoint <change> --read` for the reading. No push is asked for when there was no reading.
+
+### `PUSH NOT SENT`
+
+Remote Control was connected, so `/interlock:spec` tried to send one push at its checkpoint through Claude Code's own push tool, and nothing went out. The run does not try again and is not stopped. The reading is in the conversation whether or not a push arrived.
+
+| Reason | What it means | What to do |
+|---|---|---|
+| `config_off` | Pushes that Claude decides to send are off | Turn on `Push when Claude decides` in `/config` |
+| `user_present` | Claude Code saw you at the computer, so it sent nothing to the phone | Nothing: read the message where you are |
+| `no_transport` | There was no way to reach a device | Run `/remote-control` again and open the Claude app on the phone. A process that only inherited the connection variable also answers this |
+| `this session offers no push tool` | The session has no push tool to call | Read the conversation on the phone; ask for `tell me when it ends` in your request |
+
+[18 — From your phone](./18-from-your-phone.md#the-two-push-switches) has the two switches.
+
+### `NOT REVIEWED IN THIS RUN`
+
+The first line of a spec run's last message when no artifact review of that run gave a verdict. The reading below it can still show `gate: passed`: that verdict is from an earlier run, and the `findings file:` line names which. The change as it stands now may not have been read by any reviewer.
+
+The reason on the line says why:
+
+- `CHANGE WIDE:` the change is too wide for one review. Split it as the run proposes, or run `/interlock:review-artifacts <change>` yourself.
+- `GATE UNAVAILABLE:` the review could not record a verdict. Run `interlock doctor`, then `/interlock:review-artifacts <change>`.
+- The first line of the dependency check or of a journey check: the run stopped before the review. Fix what it names, then run `/interlock:review-artifacts <change>`.
+- A review that wrote no findings file: run `/interlock:review-artifacts <change>`.
+
+### `CONTINUE IGNORED`
+
+`CONTINUE IGNORED: it did not come in the person's own message`. A message that another session, an agent or a channel sent carried `--continue`. The flag gives up your read of the change, so only your own message can ask for it. The run ends at the checkpoint: answer it there, or send `/interlock:spec --continue` yourself.
+
+`CONTINUE IGNORED: the change was written from an issue`. The run read an issue you named, and strangers can write an issue's text, so the change waits for your read whatever you passed. Read it, then send `/interlock:ship <change>`.
+
+### `HEADLESS FIX ROUNDS UNAVAILABLE`
+
+Printed inside a headless spec session. `interlock limits` gave no `headless gate fix rounds` row, so the session fixed nothing after a blocked review and the run stopped before code. The usual cause is an older `interlock` first on `PATH`: run `interlock doctor`.
+
+### `STRICT REVIEWER UNAVAILABLE` and `STRICT REVIEW UNREAD`
+
+Both are from the artifact review at the end of a spec run. The first means the separate reviewer could not be started; the line gives the reason. The second means it answered with no findings list. In both cases the session that wrote the artifacts reads them itself, and the review is recorded as read by the session. Run `/interlock:review-artifacts <change> --strict` when you want a second reader.
 
 ### `TRAJECTORY APPEND FAILED`
 
@@ -548,7 +671,7 @@ unset CLAUDE_CODE_EFFORT_LEVEL
 AGENT RETURNED NO RESULT: <label> — the runtime stopped it, the API failed, or a usage limit ended it; the step is recorded as failed
 ```
 
-The Workflow runtime's `agent()` returns nothing when you stop an agent mid-run, when the API fails in a way it cannot recover from, or when a usage limit ends the agent outside an interactive subscription session. The host was the cause, not the briefing, so this is no longer reported as `BRIEFING NOT ACKNOWLEDGED`. That banner now means only that an agent returned a result whose briefing hash was missing or wrong ([below](#briefing-not-acknowledged-and-briefing-ack-inexact)). Either way the lane's tasks are recorded as failed rather than trusted, and their boxes stay unticked for the next run. `interlock-run` has no such banner: its adapters already name a spawn that failed with the process's own exit code and stderr, and on `--host claude` the host's own reason — see [`LANE STOPPED BY HOST`](#lane-stopped-by-host-schema-result-missing-claude-and-tools-denied-in-lane).
+The Workflow runtime's `agent()` returns nothing when you stop an agent mid-run, when the API fails in a way it cannot recover from, or when a usage limit ends the agent outside an interactive subscription session. The host was the cause, not the briefing, so this is no longer reported as `BRIEFING NOT ACKNOWLEDGED`. That banner now means only that an agent returned a result whose briefing hash was missing or wrong ([below](#briefing-not-acknowledged-and-briefing-ack-inexact)). Either way the lane's tasks are recorded as failed rather than trusted, and their boxes stay unticked for the next run. `interlock-run` has no such banner: its adapters already name a spawn that failed with the process's own exit code and stderr, and on `--host claude` the host's own reason — see [`LANE STOPPED BY HOST`](#lane-stopped-by-host-schema-result-missing-claude-schema-result-recovered-claude-and-tools-denied-in-lane).
 
 ### `BRIEFING NOT ACKNOWLEDGED` and `BRIEFING ACK INEXACT`
 
@@ -611,10 +734,10 @@ When no agent was recorded with usage at all — the directory is absent because
 
 ### The spend ceiling halt
 
-`--max-spend-usd <n>` is opt-in: a run with no such flag has no ceiling and never halts for spend. With it, the run checks before each batch of implementer lanes (a `run-batch` or `test-wave` step) whether the dollars counted so far, at list price, have reached `<n>`. The comparison is `>=`. The unit is list-price US dollars, the figure the close's `spend:` line prints, not what the host billed.
+`--max-spend-usd <n>` is opt-in: a run with no such flag has no ceiling and never halts for spend. With it, the run checks before each batch of implementer lanes (a `run-batch` or `test-wave` step) whether the dollars counted so far, at list price, have reached `<n>`. The comparison is `>=`. The unit is list-price US dollars, the figure the close's `spend:` line prints, not what the host billed. One part can be the host's own figure: a headless run's spec session counts at the larger of its list price and the host's total for it.
 
 ```
-spend ceiling reached: <usd> USD counted at list price (<table id>) against --max-spend-usd <ceiling>[, <floorUsd> USD of it a standard-rate floor][; <notCounted> of <expected> agent results could not be counted, most for <leading cause>]; start the next run with a higher ceiling or none
+spend ceiling reached: <usd> USD counted at list price (<table id>) against --max-spend-usd <ceiling>[, <floorUsd> USD of it a standard-rate floor][, <n> USD of it the host's own figure for the spec session][; <notCounted> of <expected> agent results could not be counted, most for <leading cause>]; start the next run with a higher ceiling or none
 ```
 
 The halt comes before the batch, so that batch's tasks stay unticked and nothing already recorded is lost. Start the next run with a higher ceiling or none: it builds a new count from zero, reuses the stored plan narrowed to the unticked tasks, then verifies and commits. A run in force prints one note, `spend ceiling: <n> USD at list price, checked before each batch`, beside the `spend:` line at close; a run that prints no such note had no ceiling.
@@ -696,10 +819,50 @@ The rest are conditional, and each names one way this run is weaker than a run o
 | `CODEX LOGIN NOT INSPECTED (codex)` | `--host codex` when `codex login status` could not be run or its answer was not recognised | Which billing path the run spends is not known; the run goes on and this line is the disclosure. Run `codex login status` yourself. A custom `INTERLOCK_CODEX_COMMAND` that does not forward `login status` to codex lands here too, and is harmless: run `<your command> login status` to see what it answers. |
 | `HOOKS NOT IN FORCE (<host>)` | any host that declares `hooks: false` — `codex`, `qwen`, `acp` over anything but the `claude` binary, including a Claude ACP wrapper | This repository's `PreToolUse` guards are Claude Code's. Nothing stops a repair step from weakening a test on this host except the CLI's own unit-suite shrink check. A wrapper spends the subscription and still does not load these hooks. |
 | `TOKEN USAGE NOT REPORTED` | a host whose CLI returns no token accounting — `qwen`, `acp` | Every wave and the run total are recorded as `unknown`. Never as zero: a wave that ran agents did not spend nothing, so a zero there would be a silent, systematic error. |
-| `MCP IN REACH (<host>)` | any host whose `mcp` fact is `host-config`: `codex`, `qwen`, `acp` unless the adapter itself names the plugin's agent type, and `claude` where the plugin does not resolve and the configured servers were not kept from starting (`--strict-mcp-config` could not be confirmed, or the operator's command names `--mcp-config`) | A lane can call whatever MCP servers the host's own configuration loads, and Interlock passes it nothing that limits them. The line ends with the adapter's approval words on Qwen, ACP and Claude under `bypassPermissions`; a line without them does not mean a person is asked, and on Codex what happens to an MCP call that needs approval was not probed. |
+| `MCP IN REACH (<host>)` | any host whose `mcp` fact is `host-config`: `codex`, `qwen`, `acp` unless the adapter itself names the plugin's agent type, and `claude` where the plugin does not resolve and the configured servers were not kept from starting (`--strict-mcp-config` could not be confirmed, or the operator's command names `--mcp-config`) | A lane can call whatever MCP servers the host's own configuration loads, and Interlock passes it nothing that limits them. The line ends with the adapter's approval words on Qwen, ACP and Claude under `bypassPermissions`; a line without them does not mean a person is asked, and on Codex what happens to an MCP call that needs approval was not probed. A headless run can also print `MCP IN REACH (claude, spec session):`, for the spec session alone: it has no agent type, so nothing in the plugin denies it MCP tools, and it is raised when `--strict-mcp-config` is not passed or the command names `--mcp-config`. What such a call did is not seen by the tree comparison. |
 | `MCP REACH NOT DECLARED (<host>)` | a host object with no `mcp` fact the wording knows | What a lane can reach is not known. |
 
 The receipt records the host id, its billing path and its hook availability, so a run's terms can be read back later rather than reconstructed from which banners someone remembered to look at. The MCP fact is on the run manifest and in the summary, not in the receipt's host block.
+
+### `OPEN DECISIONS`
+
+At the start of any ship run and on its close: the change's decision ledger still has open rows, given as a count and their ids, or the ledger cannot be read. A row is open when it is `needs_human`, and also when `interlock ledger <change>` refuses it; those are marked `(row not valid)`, at the start and in the close's block alike. `not known` means that the change has no `decisions.md`, which every change written without `/interlock:spec` lacks, or none that can be read. It moves no exit code and stops nothing. Answer the open rows in `openspec/changes/<change>/decisions.md`; the close's `CHOICES MADE FOR YOU:` block shows their questions. No line prints when no row is open.
+
+### `SPEC SESSION NOT COUNTED`
+
+The run was handed a spec session's record that is missing, is not a JSON object, or holds no usage, so that session's spend is in neither the spend line nor the spend ceiling. The banner gives the reason. Read the session's cost in the `HEADLESS RUN:` line, and add it to the run's figure by hand.
+
+### `SPEC SESSION PARTLY COUNTED`
+
+The host reported no usage by model for the spec session, so its row holds the main session's turns only and leaves out its subagents. The spend ceiling counts the host's own total for the session instead, whenever that is the larger. The token figures stay low: use the host's own cost in `HEADLESS RUN:`.
+
+### `SPEC SESSION NOT HELD TO THE CEILING (claude)` and `SPEC SESSION NOT RECORDED`
+
+The first: `--max-spend-usd` was passed, and the installed CLI's help does not list `--max-budget-usd`, so the spec session could spend past the ceiling. The session is still counted before the first batch, and the run halts there when the ceiling is reached. Upgrade Claude Code.
+
+The second: the run ended before code and the runner could not write `.claude/ship/spec-session.json`. The line gives the reason. What the session cost is in the lines above it.
+
+### `HEADLESS RUN`
+
+`HEADLESS RUN: nobody read this change before it was built; spec session <id>, <n> USD by the host's own figure`. Raised on every headless build, which is filed as a `continue` run. Its `CHOICES MADE FOR YOU:` block lists every open row and every default, however many there are, and its merge confidence asks for a person ([`run.integrity`](./15-merge-confidence.md)). Read the change and that block before you push.
+
+### `ARTIFACT REVIEW`, `SPEC SESSION SAID` and `NOT READ BY THE GATE`
+
+What a headless run says of a spec that nobody read. `ARTIFACT REVIEW` and `NOT READ BY THE GATE` print on a stop and on a build. `SPEC SESSION SAID` prints on a build; a stop has the same words under `session said:`.
+
+| Line | What it means |
+|---|---|
+| `ARTIFACT REVIEW: <reader>; <n> blocker(s), <n> warning(s), <n> suggestion(s); <file>` | What the last artifact review counted, and whether a separate reviewer or the session that wrote the change did the reading. Open the file for the findings |
+| `SPEC SESSION SAID: <line>` | The session's own last line. `HEADLESS: nothing stopped it` is the usual one |
+| `NOT READ BY THE GATE: <n> file(s) in the change that no review reads: <paths>` | The session left files in the change's directory that are no artifact. The build goes on; look at them before you push. One that an agent would obey, such as a `CLAUDE.md`, stops the run instead |
+
+### `HIGH RISK ALLOWED`
+
+`--allow-high-risk` was passed and the change was classified `high`, which was its only readiness blocker. It is built. Review the diff with that in mind. A `critical` class, and a class that could not be established, still stop.
+
+### `ASK TOOL NOT DISALLOWED (claude)`
+
+The installed CLI's `--help` does not list `--disallowedTools`, so the spec session is started without it. A print-mode session offers no tool that asks, so nothing waits. What is lost is a backstop: the flag also keeps the session from starting a workflow or a schedule and from messaging another session. Upgrade Claude Code.
 
 ### `MODEL ROUTING UNAVAILABLE (<host>)`
 
@@ -1158,7 +1321,7 @@ The headline is the same line `interlock merge-confidence` prints first: the ver
 
 ### `CHOICES MADE FOR YOU`
 
-Not a degradation: the summary of every completed run carries it, after the merge confidence block. It lists the questions of the change that were settled without you, read from the change's [decision ledger](./05-continuity.md#the-decision-ledger), in the order the ledger can tell: first a question still open, which nobody answered and the run built anyway; then a default, which nothing in the repository settled; then what the repository answered. A row counts as answered by the repository only when its evidence cites a file that is in the tree, and a row whose evidence begins with `default:` is a default whoever else it names. A question a person settled is counted and not listed: the evidence names the person, or the resolution does with a date beside it. `interlock limits` publishes how many rows print and where a long one is cut; the headline names the file that holds them all.
+Not a degradation: the summary of every completed run carries it, after the merge confidence block. It lists the questions of the change that were settled without you, read from the change's [decision ledger](./05-continuity.md#the-decision-ledger), in the order the ledger can tell: first a question still open, which nobody answered and the run built anyway; then a default, which nothing in the repository settled; then what the repository answered. A row counts as answered by the repository only when its evidence cites a file that is in the tree, and a row whose evidence begins with `default:` is a default whoever else it names. A question a person settled is counted and not listed: the evidence names the person, or the resolution does with a date beside it. `(row not valid)` marks a row that `interlock ledger <change>` refuses, and that command says why. `interlock limits` publishes how many rows print and where a long one is cut; the headline names the file that holds them all.
 
 `not known` means the change has no `decisions.md`, or none that can be read. A halted run prints no such block.
 

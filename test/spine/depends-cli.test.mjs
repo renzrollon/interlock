@@ -443,6 +443,14 @@ test('check prints one BUILDS ON line for an open, unchanged base and exits 0', 
   assert.match(r.stdout, /^BUILDS ON: alpha \(open, 12 tasks remaining\) — modifies what alpha adds$/m)
 })
 
+test('the JSON of check names an open base in bases[].state, the field a headless spec run stops on', () => {
+  makeChange('alpha', { tasks: [0, 1] })
+  makeChange('beta')
+  declare('beta', 'alpha', 'needs alpha')
+  const { bases } = JSON.parse(interlock(['depends', 'check', 'beta', '--json']).stdout)
+  assert.deepEqual(bases.map(b => [b.change, b.state]), [['alpha', 'open']])
+})
+
 test('check on a change with no record prints nothing declared and exits 0; check reads --change like the positional', () => {
   makeChange('gamma')
   const r = interlock(['depends', 'check', 'gamma'])
