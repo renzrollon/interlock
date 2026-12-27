@@ -5,8 +5,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
-import { LIVE_URL, allTime, badge, formatCount, resolveBadge, windows } from '../scripts/npm-downloads.mjs'
+import { LIVE_URL, allTime, badge, formatCount, resolveBadge, svg, windows } from '../scripts/npm-downloads.mjs'
 
 const reply = body => ({ ok: true, status: 200, json: async () => body })
 const fail = status => ({ ok: false, status, json: async () => ({}) })
@@ -63,5 +64,24 @@ test('npm-downloads: with nothing to carry forward it writes nothing, names the 
   const r = await resolveBadge({ fetchImpl: stubNpm({ created: null }).fetchImpl, today: '2026-10-21' })
   assert.equal(r.doc, null)
   assert.match(r.warning, /no creation date/)
-  assert.match(r.warning, /badge shows an error until the next deploy/)
+  assert.match(r.warning, /badge is missing until the next deploy/)
+})
+
+test('npm-downloads: the SVG shows the count, grows with it, and escapes a carried-forward document', () => {
+  const width = s => Number(/^<svg [^>]*\bwidth="(\d+)"/.exec(s)[1])
+  const small = svg(badge(999))
+  assert.match(small, /aria-label="downloads: 999"/)
+  assert.match(small, />999<\/text>/)
+  assert.ok(width(svg(badge(1250000))) > width(small), 'a longer figure gets a wider badge')
+  const hostile = svg({ label: 'downloads', message: '"><script>x</script>', color: '"/><script>' })
+  assert.doesNotMatch(hostile, /<script/)
+})
+
+test('npm-downloads: the README shows the SVG the Pages deploy writes, and the deploy still writes the JSON', () => {
+  const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const workflow = read('.github/workflows/pages.yml')
+  assert.ok(read('README.md').includes(`(${LIVE_URL.replace(/json$/, 'svg')})`))
+  assert.match(workflow, /--svg site\/badges\/downloads\.svg/)
+  assert.match(workflow, /--out site\/badges\/downloads\.json/)
+  assert.match(workflow, /^ {2}schedule:\n {4}- cron: /m)
 })
