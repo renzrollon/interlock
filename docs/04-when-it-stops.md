@@ -163,6 +163,39 @@ It runs the whole loop, `--strict` and its pieces included: adversarial review, 
 
 Exit `0` is a terminal summary and `1` is a halt — or a run that finished and committed but could not write its own record. That third case is real and deliberate: when the close cannot append its `run-receipt` or terminal line, the summary still reads `SHIP COMPLETE`, because the run did complete, and the exit code still moves to `1`, because the run cannot be replayed. The [`TRAJECTORY APPEND FAILED`](#trajectory-append-failed) banner names which line was lost. Do not read a `1` as "the change was not shipped" without reading the banner block — check the commit. A run whose commit did not land exits `1` too, under [a headline of its own](#ship-not-committed-and-ship-commit-unknown). Exit `2` means the invocation could not be started at all — an unknown `--host`, the Workflow host id, or a host command that is missing or unusable — and nothing is written for a run that never happened: no manifest, no briefing, no trajectory event. Its banners are in [the soft continues](#runner-host-id-experimental-and-the-rest-of-the-runners-banners) below, and the README's fine print on other hosts says what it is for.
 
+A run started with an intent, `interlock-run --intent <text>` or `--intent-file <path>`, has a third ending. It exits `3` when code looked at what the spec session wrote and declined to build it: see [`HEADLESS STOPPED BEFORE CODE`](#headless-stopped-before-code).
+
+### `HEADLESS STOPPED BEFORE CODE`
+
+```
+HEADLESS STOPPED BEFORE CODE — <change | (no change)>
+  why: <cause>
+  ...
+  next: <one remedy>
+```
+
+A stop starts no run: there is no manifest, trajectory or stage marker, so `git commit` is not blocked, and nothing is reverted. The change the session wrote, if any, stays where it is. The stop lists each readiness blocker or open ledger row, the findings file, the session id and cost when the host reported them, and the runner's banners. The `session said:` line is the session's own words and decides nothing. Do what the `next:` line says. `<build>` below is `interlock-run <change> --host claude`.
+
+| `why:` | `next:` |
+|---|---|
+| `what the session changed could not be read: <reason>` | look at `git status`, then run the same command again |
+| `HEAD moved during the spec session` | read the new commits with `git log`, then run the same command again |
+| `the branch changed during the spec session` | return to the branch you want, then run the same command again |
+| `the spec session wrote outside its change: <paths>` | keep or undo those paths, then run the same command again |
+| `the spec session ended with exit code <n>`, `was ended at its timeout of <ms> ms`, `ended with no exit code`, or `the host marked the spec session as an error` | read what it left, then run the same command again |
+| `no new change was written` | make the intent say what to build, then run the same command again |
+| `more than one new change was written: <names>` | pick one, read it, then run `interlock-run <name> --host claude` |
+| `the artifact gate ran <n> times and the bound allows <m>` | read the change, then `<build>` |
+| `the artifact review did not run` | run `/interlock:review-artifacts <change>`, then `<build>` |
+| `the change is not the text its gate read: <reason>` | run `/interlock:review-artifacts <change>`, then `<build>` |
+| `readiness gave no answer` | run `interlock ready <change>`, then `<build>` |
+| `the change is classified high` | read the change, then `<build>`, or pass `--allow-high-risk` with the intent |
+| `interlock ready does not allow it` | settle what blocks, then `<build>` |
+
+A change that is also too wide prints its `CHANGE WIDE:` lines, and the remedy is to split it and run one intent for each part.
+
+**A lock that was left.** A root takes one headless run at a time, held by `.claude/ship/headless.lock`, which names the holder's process id and start time. A runner that was signalled or killed before its spec session returned leaves the lock, because that session may still be writing. Another headless run then exits `2` and names the file. Once no spec session is running in that root, delete the lock. No age makes it stale.
+
 `interlock-ship-acp <change>` still works: it prints a deprecation line on stderr and runs `interlock-run --host acp` with your arguments. It is removed in the next minor version.
 
 **The run stops halfway and waits for you.** Workflow agents inherit your own permission settings, so a command that is not allowlisted raises an approval prompt mid-run — which is exactly what a zero-touch run should never do, and the one interruption the runtime cannot prevent, since it is your setting being honoured. Run `interlock doctor` before a long run — it prints the derived `requiredCommands` list and the exact allow rules to add, rather than a fixed list this page would have to keep in sync. If you find a run sitting on a prompt, approve it and allowlist that command so the next run does not. The close counts the prompts a run met, so one you did not see happen is still named afterwards: [`PERMISSION PROMPTS DURING RUN`](#permission-prompts-during-run-and-auto-mode-denied-n-tool-calls).
@@ -750,10 +783,34 @@ The rest are conditional, and each names one way this run is weaker than a run o
 | `CODEX LOGIN NOT INSPECTED (codex)` | `--host codex` when `codex login status` could not be run or its answer was not recognised | Which billing path the run spends is not known; the run goes on and this line is the disclosure. Run `codex login status` yourself. A custom `INTERLOCK_CODEX_COMMAND` that does not forward `login status` to codex lands here too, and is harmless: run `<your command> login status` to see what it answers. |
 | `HOOKS NOT IN FORCE (<host>)` | any host that declares `hooks: false` — `codex`, `qwen`, `acp` over anything but the `claude` binary, including a Claude ACP wrapper | This repository's `PreToolUse` guards are Claude Code's. Nothing stops a repair step from weakening a test on this host except the CLI's own unit-suite shrink check. A wrapper spends the subscription and still does not load these hooks. |
 | `TOKEN USAGE NOT REPORTED` | a host whose CLI returns no token accounting — `qwen`, `acp` | Every wave and the run total are recorded as `unknown`. Never as zero: a wave that ran agents did not spend nothing, so a zero there would be a silent, systematic error. |
-| `MCP IN REACH (<host>)` | any host whose `mcp` fact is `host-config`: `codex`, `qwen`, `acp` unless the adapter itself names the plugin's agent type, and `claude` where the plugin does not resolve and the configured servers were not kept from starting (`--strict-mcp-config` could not be confirmed, or the operator's command names `--mcp-config`) | A lane can call whatever MCP servers the host's own configuration loads, and Interlock passes it nothing that limits them. The line ends with the adapter's approval words on Qwen, ACP and Claude under `bypassPermissions`; a line without them does not mean a person is asked, and on Codex what happens to an MCP call that needs approval was not probed. |
+| `MCP IN REACH (<host>)` | any host whose `mcp` fact is `host-config`: `codex`, `qwen`, `acp` unless the adapter itself names the plugin's agent type, and `claude` where the plugin does not resolve and the configured servers were not kept from starting (`--strict-mcp-config` could not be confirmed, or the operator's command names `--mcp-config`) | A lane can call whatever MCP servers the host's own configuration loads, and Interlock passes it nothing that limits them. The line ends with the adapter's approval words on Qwen, ACP and Claude under `bypassPermissions`; a line without them does not mean a person is asked, and on Codex what happens to an MCP call that needs approval was not probed. A headless run can also print `MCP IN REACH (claude, spec session):`, for the spec session alone: it has no agent type, so nothing in the plugin denies it MCP tools, and it is raised when `--strict-mcp-config` is not passed or the command names `--mcp-config`. What such a call did is not seen by the tree comparison. |
 | `MCP REACH NOT DECLARED (<host>)` | a host object with no `mcp` fact the wording knows | What a lane can reach is not known. |
 
 The receipt records the host id, its billing path and its hook availability, so a run's terms can be read back later rather than reconstructed from which banners someone remembered to look at. The MCP fact is on the run manifest and in the summary, not in the receipt's host block.
+
+### `OPEN DECISIONS`
+
+At the start of any ship run and on its close: the change's decision ledger still has open rows, given as a count and their ids, or is missing or unreadable, given as `not known` with the reason. It moves no exit code. Answer the rows in `openspec/changes/<change>/decisions.md`; the close's `CHOICES MADE FOR YOU:` block shows their questions. No line prints when no row is open.
+
+### `SPEC SESSION NOT COUNTED`
+
+The run was handed a spec session's record that is missing, is not a JSON object, or holds no usage, so that session's spend is in neither the spend line nor the spend ceiling. The banner gives the reason. Read the session's cost in the `HEADLESS RUN:` line, and add it to the run's figure by hand.
+
+### `SPEC SESSION PARTLY COUNTED`
+
+The host reported no usage by model for the spec session, so its row holds the main session's turns only and leaves out its subagents. Treat the spend figure as low, and use the host's own cost in `HEADLESS RUN:`.
+
+### `HEADLESS RUN`
+
+`HEADLESS RUN: nobody read this change before it was built; spec session <id>, <n> USD by the host's own figure`. Raised on every headless build, which is filed as a `continue` run. Read the change and the `CHOICES MADE FOR YOU:` block before you push.
+
+### `HIGH RISK ALLOWED`
+
+`--allow-high-risk` was passed and the change was classified `high`, which was its only readiness blocker. It is built. Review the diff with that in mind. A `critical` class, and a class that could not be established, still stop.
+
+### `ASK TOOL NOT DISALLOWED (claude)`
+
+The installed CLI's `--help` does not list `--disallowedTools`, so the spec session is started without it. A print-mode session offers no tool that asks, so this is a lost backstop and not a wait. Upgrade Claude Code.
 
 ### `MODEL ROUTING UNAVAILABLE (<host>)`
 

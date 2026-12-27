@@ -748,7 +748,13 @@ test('the advisor-consults line is drawn from the first entry on, and never as n
 
 // --- the skill-lines pin (D10) ----------------------------------------------
 
-const SKILL_FILES = ['skills/spec/SKILL.md', 'skills/review-artifacts/SKILL.md', 'skills/spec/continuity.md', 'skills/spec/batch.md']
+const SKILL_FILES = [
+  'skills/spec/SKILL.md',
+  'skills/review-artifacts/SKILL.md',
+  'skills/spec/continuity.md',
+  'skills/spec/batch.md',
+  'skills/spec/headless.md'
+]
 
 /** Every fenced line in a skill that begins `openspec ` or `interlock `, with its line number. */
 function fencedCommandLines(file) {

@@ -37,6 +37,7 @@ import {
 // four (`promote-interlock-run-with-host-adapters`, design D6).
 // `INTERLOCK_ACP_MODEL_MAP` is its `acp` entry and still parses, still throws,
 // and still names itself in the error.
+import { serializeLedger } from '../../lib/ledger.mjs'
 import { parseModelMap } from '../../lib/host/model-map.mjs'
 import { HOST_PORTS } from '../../lib/host.mjs'
 import { FIXTURE_CLASSIFIED_PATH } from '../fixtures/hosts/ship-answers.mjs'
@@ -633,6 +634,7 @@ function shipRepo() {
   }
   put(`${base}/proposal.md`, '# Add thing\n\nWhy: because.\n')
   put(`${base}/design.md`, '# Design\n\nD1: keep it small.\n')
+  put(`${base}/decisions.md`, serializeLedger(change, []))
   put(`${base}/tasks.md`, '# Tasks\n\n- [ ] 1.1 Note it in README.md\n')
   put('README.md', 'hello\n')
   // The fixture agent writes .claude/ship/classified.json from this seed when

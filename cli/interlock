@@ -326,6 +326,7 @@ Usage:
                       [--tdd|--no-tdd]       (--tdd/--no-tdd override the task
                                              shape read from tasks.md)
                       [--max-spend-usd <n>]
+                      [--spec-session <file>]
   interlock run classified --classified <f>  subcommand returns one step record
   interlock run record-batch --results <f>   (interlock.run-step/1): the agents
   interlock run judge --context <ctx> --results <f>
@@ -4652,6 +4653,7 @@ async function main() {
           // Forwarded as given; `runStart` compares it with the CLI's own version.
           pluginRoot: typeof flags['plugin-root'] === 'string' ? flags['plugin-root'] : undefined,
           stateHome: startStateHome(root, flags),
+          specSession: flags['spec-session'],
           flags: {
             applyOnly: flags['apply-only'] === true,
             noCommit: flags['no-commit'] === true,

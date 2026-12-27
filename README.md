@@ -299,6 +299,7 @@ npm install --location=global @fission-ai/openspec@2.0.0
 
 - `interlock-run` drives the same loop over the Claude Code CLI, any [Agent Client Protocol (ACP)](https://agentclientprotocol.com) agent, OpenAI Codex or Qwen Code.
 - You start it yourself. No slash command does, and `/interlock:ship` never falls back to it.
+- `interlock-run --intent "<what to build>" --host claude` writes the spec, then builds and commits it, or exits `3` before any code ([the headless run](docs/05-continuity.md#the-headless-run), experimental).
 - Two caveats, both bannered by the runner:
   - **Billing.** `claude -p`, the Agent SDK and ACP are the usage Anthropic flagged for separate metered credit. The Workflow runtime behind `/interlock:ship` is the exempted path.
   - **Model tiers.** Codex and Qwen need the planner's model tiers mapped with `INTERLOCK_MODEL_MAP`. An unmapped tier is bannered, never silently run on your default.

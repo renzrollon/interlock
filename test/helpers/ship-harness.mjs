@@ -38,6 +38,7 @@ import { basename, join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findingId } from '../../lib/findings.mjs'
 import { INTERLOCK_BIN, runCli as hostRunCli } from '../../lib/host.mjs'
+import { serializeLedger } from '../../lib/ledger.mjs'
 import { VERIFY_TIMINGS_PATH } from '../../lib/run.mjs'
 import { redProofAnswer, writeMeasured } from '../fixtures/hosts/ship-answers.mjs'
 
@@ -446,6 +447,9 @@ export function makeRepo(over = {}) {
   // from a name that resolves to nothing at all.
   if (!over.broken) file(`${base}/proposal.md`, '# Demo\n\nWhy: to have something to ship.\n')
   file(`${base}/design.md`, '# Design\n\nD1: keep it small.\n')
+  // An empty ledger, so a run raises no `OPEN DECISIONS:` banner. `ledger: false`
+  // leaves it out; a string is written in its place.
+  if (over.ledger !== false) file(`${base}/decisions.md`, over.ledger ?? serializeLedger(change, []))
   file(`${base}/tasks.md`, over.tasks ?? '# Tasks\n\n- [ ] 1.1 task 1.1\n')
   file('lib/a.mjs', 'export const a = 1\n')
   if (over.profile) file('.claude/testing/profile.json', over.profile)

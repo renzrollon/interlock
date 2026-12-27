@@ -47,6 +47,7 @@ import { MAX_AGENT_ERRORS, MAX_TEXT } from '../../lib/run-log.mjs'
 import { modelSubstitution } from '../../lib/run.mjs'
 import { FIXTURE_CLASSIFIED_PATH } from '../fixtures/hosts/ship-answers.mjs'
 import { projectSlug } from '../../lib/project-slug.mjs'
+import { serializeLedger } from '../../lib/ledger.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const FIXTURES = join(ROOT, 'test', 'fixtures', 'hosts')
@@ -435,6 +436,8 @@ const HOST_RECORD_KEYS = [
   'sessionId',
   'numTurns',
   'sessionModels',
+  // run-host-adapters: the host record carries the session's usage by model.
+  'sessionUsage',
   'hostCostUsd',
   'exitCode',
   'timedOut',
@@ -466,6 +469,11 @@ test('readClaudeEnvelope: the captured success envelope yields every host field,
     // Session-scoped: the host's internal haiku call sits beside the session's
     // own model on a one-turn run, so these keys are not the lane's model.
     sessionModels: ['bedrock.claude-haiku-4-5', 'bedrock.claude-sonnet-5'],
+    // The breakdown splits no cache creation by lifetime, so none is carried.
+    sessionUsage: [
+      { model: 'bedrock.claude-haiku-4-5', usage: { inputTokens: 1180, outputTokens: 501, cacheReadInputTokens: 41895 } },
+      { model: 'bedrock.claude-sonnet-5', usage: { inputTokens: 7231, outputTokens: 4692, cacheReadInputTokens: 116808 } }
+    ],
     hostCostUsd: 0.14365309999999998,
     exitCode: 0,
     timedOut: false,
@@ -506,6 +514,9 @@ test('readClaudeEnvelope: an error envelope on a non-zero exit carries its subty
     sessionId: CAPTURED_SESSION,
     numTurns: 2,
     sessionModels: ['bedrock.claude-sonnet-5'],
+    sessionUsage: [
+      { model: 'bedrock.claude-sonnet-5', usage: { inputTokens: 12, outputTokens: 64, cacheReadInputTokens: 0 } }
+    ],
     hostCostUsd: 0.0123,
     exitCode: 1,
     timedOut: false,
@@ -527,6 +538,7 @@ test('readClaudeEnvelope: a field the envelope omits is absent, never zero, fals
     sessionId: null,
     numTurns: null,
     sessionModels: null,
+    sessionUsage: null,
     hostCostUsd: null,
     exitCode: 0,
     timedOut: false,
@@ -755,28 +767,32 @@ const fixtureCommand = flags => [ADAPTERS[0].fixture, ...flags]
 const PROMPTS_BANNER =
   'PERMISSION PROMPTS NOT SUPPRESSED (claude): the installed CLI does not list --permission-prompts, so a lane that needs a person waits'
 
-test('probeHelpFlags answers effort, permission prompts and strict-mcp-config from one --help run', () => {
+test('probeHelpFlags answers effort, permission prompts, strict-mcp-config and disallowed tools from one --help run', () => {
   const probe = flags => probeHelpFlags(process.execPath, fixtureCommand(flags), { cwd: ROOT, env: {}, timeoutMs: 10000 })
   assert.deepEqual(probe([]), {
     effort: { capability: 'flag', reason: null },
     permissionPrompts: 'flag',
-    strictMcpConfig: 'flag'
+    strictMcpConfig: 'flag',
+    disallowedTools: 'flag'
   })
   assert.deepEqual(probe(['--fixture-no-permission-prompts-flag']), {
     effort: { capability: 'flag', reason: null },
     permissionPrompts: 'unsupported',
-    strictMcpConfig: 'flag'
+    strictMcpConfig: 'flag',
+    disallowedTools: 'flag'
   })
   assert.deepEqual(probe(['--fixture-no-effort-flag']), {
     effort: { capability: 'unsupported', reason: NO_FLAG_REASON },
     permissionPrompts: 'flag',
-    strictMcpConfig: 'flag'
+    strictMcpConfig: 'flag',
+    disallowedTools: 'flag'
   })
-  // A probe that cannot answer establishes none of the three flags.
+  // A probe that cannot answer establishes none of the four flags.
   assert.deepEqual(probe(['--fixture-help-fails']), {
     effort: { capability: 'unsupported', reason: PROBE_FAILED_REASON },
     permissionPrompts: 'unsupported',
-    strictMcpConfig: 'unsupported'
+    strictMcpConfig: 'unsupported',
+    disallowedTools: 'unsupported'
   })
   // probeClaudeEffort keeps its exported answer: the effort half alone.
   const command = flags => [process.execPath, ...fixtureCommand(flags)].join(' ')
@@ -915,7 +931,8 @@ test('strict-mcp-config: a help that omits the option, or names it only in wrapp
     assert.deepEqual(claudeProbe([flag]), {
       effort: { capability: 'flag', reason: null },
       permissionPrompts: 'flag',
-      strictMcpConfig: 'unsupported'
+      strictMcpConfig: 'unsupported',
+      disallowedTools: 'flag'
     }, flag)
   }
   assert.equal(claudeProbe(['--fixture-help-fails']).strictMcpConfig, 'unsupported')
@@ -1014,16 +1031,18 @@ test('strict-mcp-config: claudeObserved reports what each plugin, probe and oper
     assert.deepEqual(observed({ plugin: '/plugin', effort, strictMcpConfig, fixedArgs: ['--mcp-config', 'x.json'] }), { effort })
   }
   // No plugin, the flag, no operator server file: nothing is in reach.
-  assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig: 'flag', fixedArgs: [] }), { hooks: false, effort })
-  assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig: 'flag', fixedArgs: undefined }), { hooks: false, effort })
+  assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig: 'flag', fixedArgs: [] }), { hooks: false, specSession: false, effort })
+  assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig: 'flag', fixedArgs: undefined }), { hooks: false, specSession: false, effort })
   assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig: 'flag', fixedArgs: ['--mcp-configs'] }), {
     hooks: false,
+    specSession: false,
     effort
   })
   // The operator names a server file, in either spelling: the flag keeps it.
   for (const fixedArgs of [['--mcp-config', 'x.json'], ['--mcp-config=x.json']]) {
     assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig: 'flag', fixedArgs }), {
       hooks: false,
+      specSession: false,
       mcp: 'host-config',
       effort
     })
@@ -1032,6 +1051,7 @@ test('strict-mcp-config: claudeObserved reports what each plugin, probe and oper
   for (const strictMcpConfig of ['unsupported', undefined, null]) {
     assert.deepEqual(observed({ plugin: null, effort, strictMcpConfig, fixedArgs: [] }), {
       hooks: false,
+      specSession: false,
       mcp: 'host-config',
       effort
     })
@@ -1579,6 +1599,7 @@ function signalRepo() {
   put(`openspec/changes/${change}/proposal.md`, '# Add thing\n\nWhy: because.\n')
   put(`openspec/changes/${change}/design.md`, '# Design\n\nD1: keep it small.\n')
   put(`openspec/changes/${change}/tasks.md`, '# Tasks\n\n- [ ] 1.1 Write docs/a.md\n- [ ] 1.2 Write docs/b.md\n')
+  put(`openspec/changes/${change}/decisions.md`, serializeLedger(change, []))
   put('README.md', 'hello\n')
   put(FIXTURE_CLASSIFIED_PATH, {
     tasks: ['a', 'b'].map((name, i) => ({
@@ -2057,4 +2078,215 @@ test('#82258 end to end: with an older plugin\'s agent files the lost results ar
     run.cleanup()
     rmSync(agents, { recursive: true, force: true })
   }
+})
+
+// --- headless: what the claude adapter does for a spec session --------------------
+
+/**
+ * A command that prints `envelope` to any spawn, spawned once. Answers the
+ * spawn's host record, so a test reads it wherever the adapter builds it.
+ */
+async function hostSeenFor(envelope, extra = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'interlock-stub-envelope-'))
+  const stub = join(dir, 'stub-claude.mjs')
+  writeFileSync(
+    stub,
+    [
+      "if (process.argv.includes('--help')) process.exit(0)",
+      "process.stdin.resume()",
+      `process.stdin.on('end', () => process.stdout.write(${JSON.stringify(JSON.stringify(envelope) + '\n')}))`,
+      ''
+    ].join('\n')
+  )
+  try {
+    const events = []
+    const host = createClaudeHost({
+      command: [process.execPath, stub].join(' '),
+      cwd: dir,
+      env: {},
+      onEvent: e => events.push(e)
+    })
+    await host.spawn(request({ schema: undefined, ...extra }))
+    const done = events.find(e => e.type === 'spawn-done')
+    assert.ok(done, `no spawn-done: ${JSON.stringify(events)}`)
+    return done.host
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const successEnvelope = (fields = {}) => ({ type: 'result', subtype: 'success', is_error: false, result: 'done', ...fields })
+
+test('headless: a spawn that disallows a tool carries it on its argv', async () => {
+  const host = hosted(ADAPTERS[0], { fixtureFlags: ['--fixture-echo'] })
+  const sent = await host.spawn(request({ disallowedTools: ['AskUserQuestion'] }))
+  assert.ok(sent, 'the spawn returned')
+  const at = sent.argv.indexOf('--disallowedTools')
+  assert.notEqual(at, -1, JSON.stringify(sent.argv))
+  assert.equal(sent.argv[at + 1], 'AskUserQuestion')
+})
+
+test('headless: an option line with two spellings declares the option', () => {
+  const others = [
+    '  --effort <level>            Effort level for the current session',
+    '  --permission-prompts <target>  Where permission prompts go',
+    '  --strict-mcp-config         Only use MCP servers from --mcp-config'
+  ]
+  const read = lines => {
+    const { dir, stub } = stubHelp(lines)
+    try {
+      return probeHelpFlags(process.execPath, [stub], { cwd: ROOT, env: {}, timeoutMs: 10000 })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const without = read(others)
+  assert.equal(without.disallowedTools, 'unsupported')
+  const both = read(['  --disallowedTools, --disallowed-tools <tools...>', ...others])
+  assert.deepEqual(both, { ...without, disallowedTools: 'flag' })
+  assert.equal(both.effort.capability, 'flag')
+  assert.equal(both.permissionPrompts, 'flag')
+  assert.equal(both.strictMcpConfig, 'flag')
+})
+
+test('headless: a CLI without the disallowed-tools option is not sent it', async () => {
+  const host = hosted(ADAPTERS[0], { fixtureFlags: ['--fixture-no-disallowed-tools-flag', '--fixture-echo'] })
+  // The fixture refuses the flag, so a result IS half the assertion.
+  const sent = await host.spawn(request({ disallowedTools: ['AskUserQuestion'] }))
+  assert.ok(sent, 'the spawn returned')
+  assert.ok(!sent.argv.includes('--disallowedTools'))
+  assert.equal(claudeProbe(['--fixture-no-disallowed-tools-flag']).disallowedTools, 'unsupported')
+})
+
+test('headless: a lane spawn argv is unchanged when it disallows no tool', async () => {
+  const host = hosted(ADAPTERS[0], { fixtureFlags: ['--fixture-echo'] })
+  for (const extra of [{}, { disallowedTools: [] }]) {
+    const sent = await host.spawn(request(extra))
+    assert.ok(!sent.argv.includes('--disallowedTools'), JSON.stringify(sent.argv))
+  }
+  const opts = { model: null, permissionMode: 'bypassPermissions', plugin: '/plugin' }
+  assert.deepEqual(claudeArgs(request(), { ...opts, disallowedTools: 'flag' }), claudeArgs(request(), opts))
+})
+
+test('headless: the lines on what the host cannot hold follow the CLI and the operator command', () => {
+  const create = (flags, extra = '') =>
+    createClaudeHost({
+      command: [process.execPath, ADAPTERS[0].fixture, ...flags].join(' ') + extra,
+      cwd: ROOT,
+      env: {}
+    })
+  const ask = line => line.startsWith('ASK TOOL NOT DISALLOWED (claude):')
+  const mcp = line => line.startsWith('MCP IN REACH (claude, spec session):')
+
+  assert.deepEqual(create([]).specSessionBanners, [])
+
+  const neither = create(['--fixture-no-disallowed-tools-flag', '--fixture-no-strict-mcp-config-flag'])
+  assert.equal(neither.specSessionBanners.length, 2, JSON.stringify(neither.specSessionBanners))
+  assert.equal(neither.specSessionBanners.filter(ask).length, 1)
+  assert.equal(neither.specSessionBanners.filter(mcp).length, 1)
+  assert.ok(neither.specSessionBanners.find(mcp).includes(claudeCli.CLAUDE_BYPASS_APPROVAL_NOTE))
+  // Apart from the host's other banners.
+  assert.ok(!neither.banners.some(line => ask(line) || mcp(line)))
+
+  const named = create([], ' --mcp-config x.json')
+  assert.equal(named.specSessionBanners.length, 1, JSON.stringify(named.specSessionBanners))
+  assert.ok(mcp(named.specSessionBanners[0]))
+})
+
+test('headless: only the spawn that asks gets its last line', async () => {
+  const envelope = successEnvelope({ result: `first line\n\u001b[31m${'x'.repeat(300)}\n\n   \n` })
+  const asked = await hostSeenFor(envelope, { keepLastLine: true })
+  assert.equal(typeof asked.lastLine, 'string', JSON.stringify(asked))
+  assert.equal(asked.lastLine.length, 200)
+  assert.doesNotMatch(asked.lastLine, /[\u0000-\u001f\u007f-\u009f]/)
+  assert.match(asked.lastLine, /x{100}/)
+  assert.equal((await hostSeenFor(successEnvelope({ result: '\n \n' }), { keepLastLine: true })).lastLine, null)
+
+  const silent = await hostSeenFor(envelope)
+  assert.ok(!('lastLine' in silent), JSON.stringify(silent))
+})
+
+test('headless: a spawn that carries its own timeout is bounded by it', async () => {
+  const events = []
+  const host = createClaudeHost({
+    command: [process.execPath, ADAPTERS[0].fixture, '--fixture-delay=2000', '--fixture-echo'].join(' '),
+    cwd: ROOT,
+    env: {},
+    timeoutMs: 60000,
+    onEvent: e => events.push(e)
+  })
+  assert.equal(await host.spawn(request({ timeoutMs: 200 })), null)
+  const failed = events.find(e => e.type === 'spawn-failed')
+  assert.ok(failed, JSON.stringify(events))
+  assert.equal(failed.timedOut, true)
+  assert.equal(failed.host.timedOut, true)
+})
+
+test('headless: a spawn without its own timeout keeps the host timeout', async () => {
+  const events = []
+  const host = createClaudeHost({
+    command: [process.execPath, ADAPTERS[0].fixture, '--fixture-delay=2000', '--fixture-echo'].join(' '),
+    cwd: ROOT,
+    env: {},
+    timeoutMs: 60000,
+    onEvent: e => events.push(e)
+  })
+  assert.ok(await host.spawn(request()), 'it finishes')
+  assert.equal(events.find(e => e.type === 'spawn-done').host.timedOut, false)
+})
+
+test('headless: a session with subagents reports more than its own turns', async () => {
+  const seen = await hostSeenFor(
+    successEnvelope({
+      usage: { input_tokens: 16412, output_tokens: 4100 },
+      modelUsage: {
+        'claude-sonnet-5-5': {
+          inputTokens: 46072,
+          outputTokens: 120000,
+          cacheReadInputTokens: 0,
+          cacheCreationInputTokens: 90634,
+          cacheCreationEphemeral5mInputTokens: 48912,
+          cacheCreationEphemeral1hInputTokens: 41722,
+          costUSD: 1.58
+        }
+      }
+    })
+  )
+  assert.deepEqual(seen.sessionUsage, [
+    {
+      model: 'claude-sonnet-5-5',
+      usage: {
+        inputTokens: 46072,
+        outputTokens: 120000,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: { ephemeral_5m: 48912, ephemeral_1h: 41722 }
+      }
+    }
+  ])
+  assert.equal(seen.usage.inputTokens, 16412, 'the record usage is still the main session turns')
+})
+
+test('headless: an envelope with no per-model breakdown reports sessionUsage null', async () => {
+  const seen = await hostSeenFor(successEnvelope({ usage: { input_tokens: 5, output_tokens: 6 } }))
+  assert.ok('sessionUsage' in seen, JSON.stringify(seen))
+  assert.equal(seen.sessionUsage, null)
+})
+
+test('headless: a tier the breakdown omits is absent, never zero', async () => {
+  const seen = await hostSeenFor(
+    successEnvelope({ modelUsage: { m: { inputTokens: 7, cacheCreationInputTokens: 90634 } } })
+  )
+  assert.deepEqual(seen.sessionUsage, [{ model: 'm', usage: { inputTokens: 7 } }])
+})
+
+test('headless: the registry declares specSession for every host, and only claude can run one', () => {
+  for (const [id, entry] of Object.entries(HOSTS)) {
+    assert.equal(entry.capabilities.specSession, id === 'claude', id)
+  }
+})
+
+test('headless: a claude host without the plugin cannot run a spec session', () => {
+  const opts = { command: [process.execPath, ADAPTERS[0].fixture].join(' '), cwd: ROOT, env: {} }
+  assert.equal(createHost('claude', { ...opts, plugin: null }).capabilities.specSession, false)
+  assert.equal(createHost('claude', opts).capabilities.specSession, true)
 })

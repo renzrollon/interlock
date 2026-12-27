@@ -1,0 +1,233 @@
+{
+  "schema": "interlock.run-evidence/1",
+  "runId": "b1acdafa-dac6-43f7-8af6-aed814b02c3a",
+  "change": "run-headless-from-intent-to-commit",
+  "base": "35d6b425fc8e89d87a5185a938338c7416c8a53d",
+  "writtenAt": "2026-12-27T05:34:04.193Z",
+  "cliVersion": "1.27.0",
+  "review": false,
+  "strict": false,
+  "verify": {
+    "unit": {
+      "status": "green",
+      "exitCode": 0,
+      "counts": {
+        "total": 8426,
+        "passed": 8421,
+        "failed": 0,
+        "skipped": null
+      }
+    },
+    "typecheck": null,
+    "lint": null,
+    "build": null,
+    "e2e": null
+  },
+  "redProof": null,
+  "paths": [
+    {
+      "path": ".claude/CLAUDE.md",
+      "blob": "a295b277bace7d6a3fcefbb84b72bcc87a6b6a43"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "blob": "ac8f94fa1e328d568c4b85e3bfe96c378a6ff896"
+    },
+    {
+      "path": "README.md",
+      "blob": "094e69595d1dac74f2af12d1da6eb3b262f554d4"
+    },
+    {
+      "path": "cli/interlock",
+      "blob": "0770518312c78e48231d40a231b77bb6fbd5be3e"
+    },
+    {
+      "path": "cli/interlock-run",
+      "blob": "40a839dba6d4041751cf0fc204ee4eb7a661bb13"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "blob": "7ae314d89d6a8e815def131b12a578fab603af13"
+    },
+    {
+      "path": "docs/05-continuity.md",
+      "blob": "5560beb16b578f14cec712ce75cc6d1857302189"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "blob": "e75adae0d60bdacee3578b2d0a2ead7530b4e6f0"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "blob": "ae17a942ae1c02391e44a8c0ca292bb4ae986bb4"
+    },
+    {
+      "path": "lib/close-choices.mjs",
+      "blob": "c331c942921d333fe53a7074fe805371e19c5579"
+    },
+    {
+      "path": "lib/draw-run.mjs",
+      "blob": "6609156a7c2296312adfda11b86fa1f4837e12b3"
+    },
+    {
+      "path": "lib/gate-reading.mjs",
+      "blob": "7feee048bb8f5be10ec6283f86c2e16bb3b31a1d"
+    },
+    {
+      "path": "lib/headless.mjs",
+      "blob": "8fbaf689702644d5cccd2d79a31be0134fb54ca5"
+    },
+    {
+      "path": "lib/host/claude-cli.mjs",
+      "blob": "3ffda08a1c45dcbcec61d576d4a9e5123fd630b8"
+    },
+    {
+      "path": "lib/host/mcp-reach.mjs",
+      "blob": "fd21cd12faa7cd15bed41a73577b440ccd7f83d3"
+    },
+    {
+      "path": "lib/host/registry.mjs",
+      "blob": "a158eca1bac2ece748b6140ff88ca2c22181cc20"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "blob": "f9a525d9538800e42cadd2d61f2f1fd68b6303a6"
+    },
+    {
+      "path": "lib/run-ceiling.mjs",
+      "blob": "97d9cb3b6504b1331c52e49161e76af998c28e36"
+    },
+    {
+      "path": "lib/run-log.mjs",
+      "blob": "418b3e1b0aa3115107c5e198ae55355965630429"
+    },
+    {
+      "path": "lib/run-spec-session.mjs",
+      "blob": "d6e10edd8f517fa467c5b614456d17c3348429f3"
+    },
+    {
+      "path": "lib/run.mjs",
+      "blob": "ea5e517114be4a9a66921a544364e295e9bc1ab7"
+    },
+    {
+      "path": "openspec/changes/run-headless-from-intent-to-commit/.openspec.yaml",
+      "blob": "8c3ce8a7cbf61c581c43ed8450aa1ac2c732a64e"
+    },
+    {
+      "path": "openspec/changes/run-headless-from-intent-to-commit/decisions.md",
+      "blob": "c801bc1fa5e2d9af16d801ff5c8a360837806389"
+    },
+    {
+      "path": "openspec/changes/run-headless-from-intent-to-commit/design.md",
+      "blob": "7a451c82c67a642c253e00f432c20ae1cb808368"
+    },
+    {
+      "path": "openspec/changes/run-headless-from-intent-to-commit/proposal.md",
+      "blob": "bdbbee2af61d0964c7a8b197de8f10bdceeb3497"
+    },
+    {
+      "path": "openspec/changes/run-headless-from-intent-to-commit/specs/headless-run/spec.md",
+      "blob": "f52c7530d7c8320f81b1d6c5957bd1d481d85a87"
+    },
+    {
+      "path": "openspec/changes/run-headless-from-intent-to-commit/specs/run-host-adapters/spec.md",
+      "blob": "19be7b758d96868a26a7b0d11e23ff8464ba5a09"
+    },
+    {
+      "path": "openspec/changes/run-headless-from-intent-to-commit/specs/ship/run-program/spec.md",
+      "blob": "cc462f8aca9d7c686445f1ce3c5f75071e85e4a2"
+    },
+    {
+      "path": "openspec/changes/run-headless-from-intent-to-commit/specs/spec/decision-ledger/spec.md",
+      "blob": "40c090fcec25590b9fd5c8f11234309d491b1dc9"
+    },
+    {
+      "path": "openspec/changes/run-headless-from-intent-to-commit/specs/spec/headless-spec/spec.md",
+      "blob": "52f808ad9b57327daa5299430cd6900d75276fbd"
+    },
+    {
+      "path": "openspec/changes/run-headless-from-intent-to-commit/tasks.md",
+      "blob": "1aa774744527f2f4fde4031951257ba66e738fd7"
+    },
+    {
+      "path": "shared/DECISION-LEDGER.md",
+      "blob": "2bf80795d6b8205d00155eb2bf3a7fca0744edb7"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "blob": "80c143464dfa77d7eaa22e9d3d5601a88b33752a"
+    },
+    {
+      "path": "skills/spec/headless.md",
+      "blob": "cb161be6c3ee8bfdccb022039265479ccebdb9cd"
+    },
+    {
+      "path": "test/fixtures/hosts/fake-claude.mjs",
+      "blob": "a19b284f573a4c237c00274db7a4789028d56f6e"
+    },
+    {
+      "path": "test/fixtures/hosts/ship-answers.mjs",
+      "blob": "cde1b1c5081fed048aecbf489b43ed85476c6f65"
+    },
+    {
+      "path": "test/helpers/ship-harness.mjs",
+      "blob": "98505bea046cbf52c0cf0d37cb5ab7d24d08c25f"
+    },
+    {
+      "path": "test/skills.test.mjs",
+      "blob": "c5c016dda34e83de1f871dc2df7121e73a42f1ea"
+    },
+    {
+      "path": "test/spine/acp-host.test.mjs",
+      "blob": "8879d4bc0b12bef23287a5f3379d9d32b1318b2d"
+    },
+    {
+      "path": "test/spine/draw-run.test.mjs",
+      "blob": "ed58d9b10a9417240b508cf1b9a6f4efe846f164"
+    },
+    {
+      "path": "test/spine/headless-docs.test.mjs",
+      "blob": "b19ce619c095e897520f8b77ef3e80c669319bdb"
+    },
+    {
+      "path": "test/spine/headless-run.test.mjs",
+      "blob": "9ce82413db8cd65486695154f9be6ed400d0e845"
+    },
+    {
+      "path": "test/spine/headless.test.mjs",
+      "blob": "ca93221cb7732f7a94dbb4e95451f886840160ba"
+    },
+    {
+      "path": "test/spine/host-adapters.test.mjs",
+      "blob": "7bd7a0c4cddb76d3d7ecb09b1f1c65ac109536c0"
+    },
+    {
+      "path": "test/spine/open-decisions.test.mjs",
+      "blob": "5329663c7ee0d0f578aff8386413252d1a8a0152"
+    },
+    {
+      "path": "test/spine/run-ceiling.test.mjs",
+      "blob": "b94915e48587d01f918d2988f26e4aebf3bbbcc0"
+    },
+    {
+      "path": "test/spine/run-spec-session.test.mjs",
+      "blob": "fb37c0f659d5b83b139754559ed7f2217c63d9d0"
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "blob": "90e3f63a048173912e38a5b9b7235480e7c712ee"
+    },
+    {
+      "path": "test/spine/settings-sources.test.mjs",
+      "blob": "ebfc4a1cfae9919f0385fc3c06bd563e93783151"
+    },
+    {
+      "path": "test/spine/spec-meter.test.mjs",
+      "blob": "6f926cd73339379ae2b3c6da66b1931af5787786"
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "blob": "c704eaaf27f4034aff642e600f2694691e3b8ef5"
+    }
+  ]
+}

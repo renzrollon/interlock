@@ -37,6 +37,7 @@ import { EFFORT, LIMITS, REVIEW_DEPTH } from '../../lib/limits.mjs'
 import * as limitsModule from '../../lib/limits.mjs'
 import * as wavesModule from '../../lib/waves.mjs'
 import { findingId } from '../../lib/findings.mjs'
+import { serializeLedger } from '../../lib/ledger.mjs'
 import { resolveRouting } from '../../lib/routing.mjs'
 import { RED_SECTION_MARKER } from '../../lib/artifacts.mjs'
 import { SHIP_BANNER_PREFIXES, recordBase } from '../../lib/depends.mjs'
@@ -91,6 +92,9 @@ function repo(name = 'add-thing', over = {}) {
   const base = `openspec/changes/${name}`
   file(root, `${base}/proposal.md`, '# Add thing\n\nWhy: because.\n')
   file(root, `${base}/design.md`, '# Design\n\nD1: use the existing helper.\n')
+  // An empty ledger: every builder made from this one starts runs with no
+  // `OPEN DECISIONS:` banner.
+  file(root, `${base}/decisions.md`, serializeLedger(name, []))
   file(
     root,
     `${base}/tasks.md`,

@@ -671,6 +671,16 @@ interlock-run <change-name> --host claude
 INTERLOCK_ACP_COMMAND="<your-acp-agent>" interlock-run <change-name> --host acp
 ```
 
+**A headless run** takes an intent in place of a change name ([05](./05-continuity.md#the-headless-run)):
+
+| Flag | Effect |
+|---|---|
+| `--intent <text>` | Spec the intent, then build it if code allows. The next word is the value, whatever it begins with |
+| `--intent-file <path>` | The same, with the intent read from a file |
+| `--allow-high-risk` | Build a change whose only readiness blocker is the class `high`. Refused without an intent |
+
+`--timeout-ms` and `INTERLOCK_CLAUDE_TIMEOUT_MS` bound the spec session too: the first positive whole number of the two, else 90 minutes. A `0` gives the session the 90 minutes. The runner hands the session's host record to `interlock run start --spec-session <file>`, so its spend is recorded on the run.
+
 | `--host` | Drives | Result schema | Model selection | Effort | Plugin hooks | Token usage | MCP in a lane | Billing path |
 |---|---|---|---|---|---|---|---|---|
 | `claude` | `claude -p` | enforced by the CLI | the planner's slugs, passed through | `--effort`, when the CLI's help lists it | yes (`--plugin-dir`) | yes | from the plugin, none: the agent type denies MCP, and `--strict-mcp-config` is also passed when the CLI's help lists it; without the plugin, none only when that flag is passed and the command names no `--mcp-config`, otherwise host-config, bannered | Anthropic, programmatic |

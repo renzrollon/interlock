@@ -87,13 +87,13 @@ test('readAdvisorConfig does not echo a secret from a file that fails to parse',
 const STATIC_FROM = /(?:^|\n)\s*(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g
 
 /** Every repo file reachable from `entry` through relative static import/export-from specifiers. */
-function importClosure(entry) {
+function importClosure(entry, skip = []) {
   const seen = new Set()
   const bare = new Set()
   const queue = [resolve(entry)]
   while (queue.length) {
     const file = queue.pop()
-    if (seen.has(file)) continue
+    if (seen.has(file) || skip.includes(file)) continue
     seen.add(file)
     const source = readFileSync(file, 'utf8')
     for (const m of source.matchAll(STATIC_FROM)) {
@@ -111,7 +111,18 @@ function importClosure(entry) {
 }
 
 test('the runner\'s whole import closure holds no policy module and no bare specifier', () => {
-  const { files, bare } = importClosure(join(ROOT, 'cli', 'interlock-run'))
+  // One declared exception (spec headless-run, design D10): the headless phase's
+  // decisions read a published bound and the gate's findings, before any run
+  // exists. What it reaches is checked on its own below.
+  const headless = resolve(ROOT, 'lib', 'headless.mjs')
+  const { files, bare } = importClosure(join(ROOT, 'cli', 'interlock-run'), [headless])
+  const phase = importClosure(headless)
+  assert.deepEqual(phase.bare, [], 'the headless decisions reach a non-builtin, non-relative import')
+  assert.deepEqual(
+    phase.files.filter(f => ['doctor', 'run', 'waves'].some(name => f === join('lib', `${name}.mjs`))),
+    [],
+    'the headless decisions reach the loop'
+  )
   assert.ok(files.length > 3, `failed to walk the runner's imports: ${files}`)
   assert.ok(files.includes(join('lib', 'host', 'advisor-banners.mjs')), 'the walk reaches the advisor banners')
   assert.ok(files.includes(join('lib', 'settings-sources.mjs')), 'and the shared settings reader')

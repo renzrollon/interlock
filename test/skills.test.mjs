@@ -5380,3 +5380,116 @@ test('Push, failure — a push that did not go out is said with its reason', () 
 test('Push, edge case — a session with no push tool says so one time', () => {
   assert.ok(readStep().includes('offers no push tool'), 'the push step no longer covers a session with no push tool')
 })
+
+// --- the spec skill under `--headless` (spec: spec/headless-spec,
+// spec/decision-ledger) ------------------------------------------------------
+
+/** A file's text with every run of white space as one space, so a wrapped phrase still reads. */
+const flatText = path => readFileSync(join(ROOT, path), 'utf8').replace(/\s+/g, ' ')
+
+const HEADLESS_DEFAULT = 'default: headless run, nobody was asked'
+
+function headlessRules() {
+  assert.ok(existsSync(join(SKILLS_DIR, 'spec', 'headless.md')), 'skills/spec/headless.md does not exist')
+  return flatText('skills/spec/headless.md')
+}
+
+function assertHeadlessHolds(tokens) {
+  const text = headlessRules()
+  for (const token of tokens) assert.ok(text.includes(token), `headless.md does not hold ${JSON.stringify(token)}`)
+  return text
+}
+
+test('headless spec: the flag table points at a file of its own, which holds how a default is taken', () => {
+  const skill = readFileSync(join(SKILLS_DIR, 'spec', 'SKILL.md'), 'utf8')
+  const row = skill.split('\n').find(line => /^\|\s*`--headless/.test(line))
+  assert.ok(row, 'the flag table has no --headless row')
+  assert.ok(row.includes('headless.md'), row)
+  const hint = parseFrontmatter(skill).values['argument-hint'] || ''
+  assert.ok(hint.includes('[--headless]'), hint)
+  assert.ok(hint.includes('[--intent-file <path>]'), hint)
+  assertHeadlessHolds([HEADLESS_DEFAULT, 'easiest to undo', 'grants least', 'agent_resolved'])
+})
+
+test('headless spec: the rules hold no way to ask and fence no command of their own', () => {
+  headlessRules()
+  const lines = readFileSync(join(SKILLS_DIR, 'spec', 'headless.md'), 'utf8').split('\n')
+  const asking = lines.filter(line => line.includes('AskUserQuestion') && !/\b(never|not|no)\b/i.test(line))
+  assert.deepEqual(asking, [], 'headless.md must not tell the skill to call AskUserQuestion')
+  const fenced = fencedLines(join(SKILLS_DIR, 'spec', 'headless.md'))
+    .filter(line => /^(openspec|interlock) /.test(line))
+  assert.deepEqual(fenced, [])
+})
+
+test('headless spec: the questions that take no default are named', () => {
+  assertHeadlessHolds(['no default', 'needs_human', 'removes stored data', 'widens who can reach', 'costs money'])
+})
+
+test('headless spec: a version is never written from memory', () => {
+  assertHeadlessHolds(['package registry', 'cite', 'never from memory'])
+})
+
+test('headless spec: an intent that cannot become a change has two named endings and writes none', () => {
+  const text = assertHeadlessHolds(['HEADLESS: nothing to build', 'HEADLESS: a bug fix needs'])
+  assert.match(text, /no change is created|creates? no change/i)
+})
+
+test('headless spec: the intent file is read as the intent and never as flags', () => {
+  assertHeadlessHolds(['--intent-file', 'not a flag'])
+})
+
+test('headless spec: a change name that exists gets a suffix', () => {
+  assertHeadlessHolds(['suffix', 'never continue'])
+})
+
+test('headless spec: the fix bound is read from the limits surface and stated nowhere', () => {
+  assertHeadlessHolds(['interlock limits', 'headless gate fix rounds', '--since', 'Gate: artifact review'])
+  const bounded = readFileSync(join(SKILLS_DIR, 'spec', 'headless.md'), 'utf8')
+    .split(/\n\s*\n/)
+    .filter(paragraph => paragraph.replace(/\s+/g, ' ').includes('headless gate fix rounds'))
+  assert.ok(bounded.length >= 1, 'no paragraph names the bound')
+  for (const paragraph of bounded) {
+    assert.doesNotMatch(paragraph, /\d/, paragraph)
+    assert.doesNotMatch(paragraph, /\b(one|once|two|twice|second|third)\b/i, paragraph)
+  }
+})
+
+test('headless spec: a bound that cannot be read means no fix round', () => {
+  const text = assertHeadlessHolds(['HEADLESS FIX ROUNDS UNAVAILABLE:'])
+  assert.match(text, /fix(es)? nothing|nothing is fixed/i)
+})
+
+test('headless spec: every scenario is mapped to a task', () => {
+  assertHeadlessHolds(['by its title', 'covered by task', 'interlock ready', 'SCENARIO_UNMAPPED'])
+})
+
+test('headless spec: nothing is written in the change after the last gate', () => {
+  assertHeadlessHolds(['after the last gate', 'write nothing'])
+})
+
+test('headless spec: the skill starts neither ship nor the runner', () => {
+  const text = assertHeadlessHolds(['--continue', 'ignored', '--batch', 'runner'])
+  assert.match(text, /\bship\b/)
+})
+
+test('headless spec: the checkpoint text is unchanged', () => {
+  // (guard) Without --headless the skill asks, stops and hands off as before.
+  const skill = readFileSync(join(SKILLS_DIR, 'spec', 'SKILL.md'), 'utf8')
+  assert.match(parseFrontmatter(skill).values['allowed-tools'] || '', /AskUserQuestion/)
+  assert.ok(skill.includes('GOAL MET: interlock spec stopped at the checkpoint.'))
+  assert.ok(skill.includes('Blockers → HALT'))
+})
+
+test('headless spec: the ledger contract names the headless default and keeps two classes', () => {
+  const text = flatText('shared/DECISION-LEDGER.md')
+  const at = text.indexOf(HEADLESS_DEFAULT)
+  assert.notEqual(at, -1, 'the contract does not name the headless default')
+  assert.ok(
+    text.slice(Math.max(0, at - 600), at + 600).includes('needs_human'),
+    'the contract does not say when a row stays needs_human in such a run'
+  )
+  const raw = readFileSync(join(ROOT, 'shared', 'DECISION-LEDGER.md'), 'utf8')
+  const table = raw.split('## The two classes')[1].split('\n## ')[0]
+  const rows = table.split('\n').filter(line => /^\|\s*`/.test(line))
+  assert.equal(rows.length, 2, rows.join('\n'))
+})

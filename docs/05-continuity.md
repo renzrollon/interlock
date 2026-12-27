@@ -117,6 +117,20 @@ Not reasonable: anything you would have actually read. The first change in an un
 
 If you find yourself passing `--continue` by habit, that is the signal to stop passing it.
 
+## The headless run
+
+`interlock-run --intent <text> --host claude` (or `--intent-file <path>`) takes an intent and ends in one of three ways: a commit, a stop before any code is written (exit `3`, see [04](./04-when-it-stops.md#headless-stopped-before-code)), or a halt during the build. It waits for nobody. One spec session runs `/interlock:spec --headless`, then code decides from files whether the change is built: `interlock ready`, the gate's findings and snapshot, and a comparison of the tree before and after. Nothing the session prints decides anything. The build is today's ship loop, filed as a `continue` run.
+
+- **The intent is trusted input.** The session runs with tool prompts approved. Do not pass it text that nobody read, such as the body of an issue or the payload of a webhook.
+- **A root takes one headless run at a time.**
+- **`--allow-high-risk`** accepts a change classified `high` when that is its only blocker. It never accepts `critical`, a class that could not be established, an open `needs_human` row or any second blocker.
+- **A scenario no task covers stops the run**, as it does for `--continue`.
+- **The session writes its own findings**, as it does under `--continue`. Code checks that the findings are new, within the bound and of the text that is built, not that the review was good.
+- **The spend ceiling does not bound the spec session.** It counts that session, so a ceiling already reached halts before the first batch.
+- **Nothing prints while the session runs**, which can be as long as its timeout (90 minutes by default).
+- **The path is experimental** until a live run of real length is on record.
+- **Tests cannot show whether a default was a good one.** They run a fake binary and show the mechanism only. Read `CHOICES MADE FOR YOU:` before you push.
+
 ## Next
 
 Back to [**02 — The checkpoint**](./02-the-checkpoint.md) for the read this replaces, or [**04 — When it stops**](./04-when-it-stops.md) for the halts on the other side of it.

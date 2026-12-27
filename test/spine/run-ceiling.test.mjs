@@ -503,3 +503,37 @@ test('run ceiling — with no ceiling set neither helper reads the join, and a s
   }
   assert.equal(h.joins, 0)
 })
+
+// --- a spec session beside the lanes ------------------------------------------
+
+const specRow = () => ({
+  label: 'spec-session',
+  kind: 'spec-session',
+  source: 'envelope',
+  servedModels: [SONNET],
+  usage: usage({ inputTokens: 1000 })
+})
+const laneRow = agentId => row({ agentId, label: agentId })
+
+const partlyCounted = async (t, specRows) => {
+  const { spendCeilingHalt, SPEND_CEILING_BANNER_PREFIXES } = await mod()
+  const home = stateHome(t)
+  for (let i = 0; i < specRows; i++) plant(home, 'run-1', specRow())
+  plant(home, 'run-1', laneRow('lane-0'))
+  plant(home, 'run-1', laneRow('lane-1'))
+  const manifest = manifestOf({ dispatched: spawnsOf(3) })
+  assert.equal(spendCeilingHalt(manifest, stepOf(), home, nothing), null)
+  return manifest.banners.filter(b => b.startsWith(SPEND_CEILING_BANNER_PREFIXES[1]))
+}
+
+test('spec session: a lane with no record is still counted as missing beside it', async t => {
+  const banners = await partlyCounted(t, 2)
+  assert.equal(banners.length, 1, 'SPEND CEILING PARTLY COUNTED is raised once')
+  assert.match(banners[0], /1 of 5 agent results could not be counted/)
+})
+
+test('spec session: a run with no spec-session row counts as it does today', async t => {
+  const banners = await partlyCounted(t, 0)
+  assert.equal(banners.length, 1)
+  assert.match(banners[0], /1 of 3 agent results could not be counted/)
+})
