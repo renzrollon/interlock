@@ -1,18 +1,20 @@
 #!/usr/bin/env node
-// The README's downloads badge: the package's all-time npm downloads, drawn as
-// an SVG the Pages deploy publishes beside the site.
+// The README's badges, drawn as SVGs the Pages deploy publishes beside the site,
+// so no badge service can break them. (The CI badge is GitHub's own.)
 //
 // Development and CI tooling only. `scripts/` is not in package.json `files`,
 // so this never ships. .github/workflows/pages.yml runs it on every deploy,
-// including the daily one and the one that follows each release, and writes two
-// files from the same count:
+// including the daily one and the one that follows each release, and writes to
+// site/badges/:
 //
-//   site/badges/downloads.svg   the badge itself. The README shows it straight
-//                               from Pages, so no badge service can break it.
-//   site/badges/downloads.json  a shields.io endpoint document. READMEs already
-//                               published to npm read it through
-//                               https://img.shields.io/endpoint, and the next
-//                               deploy carries its count forward when npm fails.
+//   npm.svg             the version in package.json, which is the released one:
+//                       a deploy follows each release, and no network is read
+//   claude-code.svg, license.svg, site.svg   fixed text
+//   downloads.svg       the package's all-time npm downloads
+//   downloads.json      the same count as a shields.io endpoint document.
+//                       READMEs already published to npm read it through
+//                       https://img.shields.io/endpoint, and the next deploy
+//                       carries its count forward when npm fails.
 //
 // npm has no all-time endpoint: a point query covers at most 18 months. The
 // total is the sum of yearly windows from the package's creation date (the
@@ -20,14 +22,14 @@
 //
 // It never fails a deploy. When npm cannot be read, the count the live site
 // already serves is carried forward, and a GitHub `::warning::` says so; when
-// that cannot be read either, no file is written and the warning says the
-// badge will be missing until the next deploy. Degradation is spoken.
+// that cannot be read either, no downloads file is written and the warning says
+// that badge will be missing until the next deploy. The others are always drawn. Degradation is spoken.
 //
 // Usage:
-//   node scripts/npm-downloads.mjs --out site/badges/downloads.json --svg site/badges/downloads.svg
+//   node scripts/readme-badges.mjs --dir site/badges
 
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const PACKAGE = '@renzrollon/interlock'
@@ -35,6 +37,8 @@ export const LIVE_URL = 'https://renzrollon.github.io/interlock/badges/downloads
 const REGISTRY = 'https://registry.npmjs.org/'
 const DOWNLOADS = 'https://api.npmjs.org/downloads/point/'
 const COLOR = '1d5bd6' // color-accent, light: the brand's one hue
+const BLUE = '007ec6' // shields.io's blue and green, as these badges had them
+const GREEN = '97ca00'
 const WINDOW_DAYS = 365 // npm caps a point query at 18 months
 const DAY = 86400000
 
@@ -70,9 +74,13 @@ export function badge (total) {
   return { schemaVersion: 1, label: 'downloads', message: formatCount(total), color: COLOR, cacheSeconds: 3600 }
 }
 
-// Verdana advance widths in em, for the label and what formatCount can print.
+// Verdana advance widths in em, for the characters the badges use.
 // textLength holds the text to this width, so a fallback font still fits.
-const EM = { a: 0.601, d: 0.623, k: 0.592, l: 0.274, n: 0.633, o: 0.607, s: 0.521, w: 0.818, M: 0.843, '.': 0.364 }
+const EM = {
+  a: 0.601, b: 0.623, c: 0.521, d: 0.623, e: 0.596, g: 0.623, h: 0.633, i: 0.274, k: 0.592, l: 0.274,
+  m: 0.973, n: 0.633, o: 0.607, p: 0.623, r: 0.427, s: 0.521, t: 0.394, u: 0.633, v: 0.592, w: 0.818,
+  z: 0.525, C: 0.698, I: 0.421, M: 0.843, T: 0.616, '.': 0.364, '/': 0.454, ' ': 0.352, '≥': 0.818
+}
 const DIGIT_EM = 0.636
 const WIDEST_EM = 1
 const FONT_PX = 11
@@ -82,10 +90,10 @@ const escapeXml = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 
 /**
  * The badge as an SVG, in the flat style of the shields.io badges beside it.
- * The color is the script's own, not the document's: a carried-forward document
- * is read over the network, so only its two strings are used, escaped.
+ * The color is a separate argument, never the document's: a carried-forward
+ * document is read over the network, so only its two strings are used, escaped.
  */
-export function svg ({ label, message }) {
+export function svg ({ label, message }, color = COLOR) {
   const [lw, mw] = [textWidth(label), textWidth(message)]
   const [left, right] = [lw + 10, mw + 10]
   const width = left + right
@@ -98,10 +106,20 @@ export function svg ({ label, message }) {
     `<title>${title}</title>` +
     '<linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>' +
     `<clipPath id="r"><rect width="${width}" height="20" rx="3" fill="#fff"/></clipPath>` +
-    `<g clip-path="url(#r)"><rect width="${left}" height="20" fill="#555"/><rect x="${left}" width="${right}" height="20" fill="#${COLOR}"/><rect width="${width}" height="20" fill="url(#s)"/></g>` +
+    `<g clip-path="url(#r)"><rect width="${left}" height="20" fill="#555"/><rect x="${left}" width="${right}" height="20" fill="#${color}"/><rect width="${width}" height="20" fill="url(#s)"/></g>` +
     `<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="${FONT_PX}">` +
     text(label, left / 2, lw) + text(message, left + right / 2, mw) +
     '</g></svg>\n'
+}
+
+/** The badges that need no network, by file name. */
+export function fixedBadges (version) {
+  return {
+    'npm.svg': svg({ label: 'npm', message: `v${version}` }, BLUE),
+    'claude-code.svg': svg({ label: 'Claude Code', message: '≥ 2.1.154' }, BLUE),
+    'license.svg': svg({ label: 'license', message: 'MIT' }, GREEN),
+    'site.svg': svg({ label: 'site', message: 'renzrollon.github.io/interlock' })
+  }
 }
 
 async function json (fetchImpl, url) {
@@ -144,20 +162,22 @@ export async function resolveBadge ({ fetchImpl = fetch, today, liveUrl = LIVE_U
 }
 
 async function main (argv) {
-  const value = flag => argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined
-  const [out, svgOut] = [value('--out'), value('--svg')]
-  if (!out || !svgOut) {
-    process.stderr.write('usage: node scripts/npm-downloads.mjs --out <file.json> --svg <file.svg>\n')
+  const dir = argv[0] === '--dir' ? argv[1] : undefined
+  if (!dir) {
+    process.stderr.write('usage: node scripts/readme-badges.mjs --dir <directory>\n')
     return 2
   }
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const files = fixedBadges(version)
   const { doc, total, warning } = await resolveBadge()
   if (warning) process.stdout.write(`::warning title=downloads badge::${warning}\n`)
-  if (!doc) return 0
-  for (const [file, body] of [[out, JSON.stringify(doc) + '\n'], [svgOut, svg(doc)]]) {
-    mkdirSync(dirname(resolve(file)), { recursive: true })
-    writeFileSync(file, body)
+  if (doc) {
+    files['downloads.svg'] = svg(doc)
+    files['downloads.json'] = JSON.stringify(doc) + '\n'
   }
-  process.stdout.write(`wrote ${out} and ${svgOut}: ${doc.message}${total === undefined ? ' (carried forward)' : ` (${total} all time)`}\n`)
+  mkdirSync(dir, { recursive: true })
+  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body)
+  process.stdout.write(`wrote ${Object.keys(files).join(', ')} to ${dir}: npm v${version}, downloads ${doc ? doc.message : 'missing'}${total === undefined ? '' : ` (${total} all time)`}\n`)
   return 0
 }
 
