@@ -277,7 +277,7 @@ When the risk class is the only readiness blocker and the class is `high`, the r
 
 ### Requirement: A session that wrote outside the change SHALL stop the run
 
-The runner SHALL compare the tree, `HEAD` and the branch before and after the spec session, each path by its content. A path that differs, a moved `HEAD` or branch, or a comparison that fails SHALL stop the run before code and SHALL be named. Only the new change's directory and `.claude/ship/`, `.claude/metrics/`, `.claude/handoff/`, `.claude/learning/` and `.claude/graph/` are excused. The runner SHALL revert nothing.
+The runner SHALL compare the tree, `HEAD` and the branch before and after the spec session, each path by its content. A path that differs, a moved `HEAD` or branch, or a comparison that fails SHALL stop the run before code and SHALL be named. Only the new change's directory, `.claude/ship/`, `.claude/metrics/`, `.claude/handoff/`, `.claude/learning/`, `.claude/graph/` and the autonomy record `.claude/autonomy.json` are excused. The runner SHALL revert nothing.
 
 #### Scenario: A session that edits source is not built on
 
@@ -297,6 +297,13 @@ The runner SHALL compare the tree, `HEAD` and the branch before and after the sp
 - **GIVEN** a session that writes a ready change and also edits `openspec/changes/other/design.md`, or writes `.claude/settings.json`, or writes a `.claude/settings.local.json` that git ignores
 - **WHEN** the runner compares the tree
 - **THEN** it exits 3 and names that path
+
+#### Scenario: The autonomy record the gate writes is not drift
+
+- **GIVEN** a repository that does not ignore `.claude/autonomy.json`, and a session that writes a ready change and records its gate's verdict with `interlock autonomy`
+- **WHEN** the runner compares the tree
+- **THEN** no path is named and the change is built
+- **AND** a session that writes `.claude/autonomy.md` beside it exits 3 and names that path
 
 #### Scenario: The first change of a repository is not drift
 

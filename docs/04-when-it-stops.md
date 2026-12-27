@@ -363,7 +363,7 @@ The `interlock` your shell found is not the release the plugin is. `interlock ru
 
 These are lines of `/interlock:spec --batch`, which writes several changes in one run (see [07](./07-cli-and-configuration.md#several-changes-in-one-spec-run-interlock-batch)). None of them is a ship halt.
 
-**`BATCH PLAN INVALID: <problems>`** is `interlock batch check` refusing the plan, so nothing is written. Fix what it names, then run the check again. One problem is not the session's to fix: two or more issues that block each other. A person says which goes first, either by unlinking one on the forge and reading that issue again, or by removing `issue` from the item that goes first; that item is then written from its `intent` and `source`. A plan that is outside the repository, is a link, or is longer than the published read cap is refused the same way by every verb.
+**`BATCH PLAN INVALID: <problems>`** is `interlock batch check` refusing the plan, so nothing is written. Fix what it names, then run the check again. One problem is not the session's to fix: two or more issues that block each other. A person says which goes first, either by unlinking one on the forge and reading that issue again, or by removing `issue` from the item that goes first; that item is then written from its `intent` and `source`. Either way, also take the other item out of the `after` of the item that goes first: the plan was drafted from the blockers, so it holds both edges, and with both left in the next check answers `cycle:`. Two cycles that share no item are named as two problems. A plan that is outside the repository, is a link, or is longer than the published read cap is refused the same way by every verb.
 
 **`BATCH: not available in this CLI`** means the `interlock` on `PATH` is older than the skill and has no `batch` verb. Nothing is written. `interlock doctor` names the copy the shell found in its `cli-version` row.
 
@@ -395,7 +395,7 @@ These are lines of `/interlock:spec --batch`, which writes several changes in on
 
 **`ISSUE FILE MISSING: <change> — <why>`** means the plan's item names an issue file that can no longer be used, so the change is written from its brief, `intent` and `source`. To use the issue again, read it again and run the batch with the plan file.
 
-**`ISSUE TEXT REMOVED: <reference> — <counts>`** says how many HTML comments, email addresses, authorization headers and tokens were replaced in the title and body. It goes on. A count of nothing does not mean that the text holds nothing private: [07](./07-cli-and-configuration.md#issues-as-a-batchs-input-interlock-batch-refs-and-issue) says what is not caught.
+**`ISSUE TEXT REMOVED: <reference> — <counts>`** says how many comments (HTML comments, and Markdown link reference definitions that hide text), email addresses, authorization headers and tokens were replaced in the title and body. It goes on. A count of nothing does not mean that the text holds nothing private: [07](./07-cli-and-configuration.md#issues-as-a-batchs-input-interlock-batch-refs-and-issue) says what is not caught.
 
 **`ISSUE BODY CUT: <reference> — <kept> of <full> characters kept`** means the body is longer than the `spec batch: issue body kept` row of `interlock limits` and only its start is in the file. Read the rest on the forge when you review the change.
 

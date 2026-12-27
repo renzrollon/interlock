@@ -278,8 +278,11 @@ const laneMode = flags.solo === true ? 'solo' : flags.waves === true ? 'waves' :
 const tddMode = flags.tdd === true ? 'tdd' : flags['no-tdd'] === true ? 'no-tdd' : null
 let continueRun = flags.continue === true
 
-const root = typeof flags.root === 'string' ? flags.root : process.cwd()
-if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) refuse(`--root ${root} is not a directory`)
+const rootArg = typeof flags.root === 'string' ? flags.root : process.cwd()
+if (!statSync(rootArg, { throwIfNoEntry: false })?.isDirectory()) refuse(`--root ${rootArg} is not a directory`)
+// Resolved one time, here: a relative `--root` joined to a path and then
+// resolved against the root a second time names a file that is not there.
+const root = resolve(rootArg)
 let changeArg = typeof flags.change === 'string' ? flags.change : positional[0] || ''
 const maxParallel = Number.parseInt(String(flags['max-parallel'] ?? ''), 10)
 const applyOnly = flags['apply-only'] === true
@@ -859,6 +862,11 @@ async function headlessPhase() {
   } catch (err) {
     refuseRoot(`${INTENT_FILE} cannot be written (${err.code || err.message})`)
   }
+
+  // Everything from the lock to here ran with no turn of the event loop, so a
+  // signal sent during it is still waiting. Take it now, while no session is in
+  // flight: the halt then releases the lock and nothing was paid for.
+  await pendingSignal()
 
   // What the host cannot hold for this one spawn, which no lane's banner covers.
   banners.push(...(host.specSessionBanners || []))
