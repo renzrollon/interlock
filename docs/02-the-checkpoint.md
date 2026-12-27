@@ -103,7 +103,9 @@ interlock validate <change-name>    # all three artifacts present, non-empty, re
 
 **Right idea, wrong approach.** Say what you want instead and re-spec. The explore brief from the first run is reused, so the second pass is much faster than the first.
 
-**Right idea, small gaps.** Edit `design.md` or `tasks.md` yourself. They are plain markdown and `ship` reads whatever is on disk. Adding a missing consumer task or pinning a version by hand is faster than a full re-spec. Re-run `interlock validate <change-name>` afterwards.
+**Right idea, small gaps.** Say in the same session what is wrong. It changes the artifacts as you say and nothing else, checks them again, runs the artifact review once more over the fix, and closes with a new reading.
+
+Or edit `design.md` or `tasks.md` yourself. They are plain markdown and `ship` reads whatever is on disk. Adding a missing consumer task or pinning a version by hand is faster than a full re-spec. Re-run `interlock validate <change-name>` afterwards. Nothing reviews a hand edit: `ship` does not compare the text with what the artifact review read. After an edit that changes what is built, run `/interlock:review-artifacts <change-name> --since <findings file>`; the reading names the file.
 
 **Blockers were reported.** `spec` halts and shows them rather than fixing and continuing, because a blocker at this gate means the spec was wrong and you should see that. Fix the cause, not the report.
 

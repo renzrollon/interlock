@@ -4,14 +4,14 @@
 
 ### Requirement: Run start SHALL say when the change has open decisions
 
-The start step SHALL carry one `OPEN DECISIONS:` banner when the change's decision ledger holds a `needs_human` row or an invalid row. The banner SHALL give the count, the ledger's path and the ids of the open rows. When the ledger is missing or cannot be read, the banner SHALL read `OPEN DECISIONS: not known`, with the reason. A ledger with no open row SHALL raise nothing. The banner SHALL stop nothing: the run goes on as it does today.
+The start step SHALL carry one `OPEN DECISIONS:` banner when the change's decision ledger holds a `needs_human` row or an invalid row. It SHALL give the count, the ledger's path and the ids, SHALL mark each invalid one, and SHALL name `interlock ledger` when there is one. When the ledger is missing or cannot be read, it SHALL read `OPEN DECISIONS: not known`, with the reason. A ledger with no open row SHALL raise nothing. The banner SHALL stop nothing.
 
 #### Scenario: Open rows are counted and named at start
 
 - **GIVEN** a change whose ledger holds one `needs_human` row `D2` and one `agent_resolved` row `D4` with no evidence
 - **WHEN** `interlock run start` is run for it
-- **THEN** the start step's banners hold `OPEN DECISIONS: 2` with the ledger's path, `D2` and `D4`
-- **AND** the summary of the completed run carries the same line
+- **THEN** the start step's banners hold `OPEN DECISIONS: 2` with the ledger's path, `D2` and `D4`, and mark `D4` as not valid
+- **AND** the summary of the completed run carries the same line, and its `CHOICES MADE FOR YOU:` block marks `D4` in the same words
 
 #### Scenario: A ledger with no open row raises nothing
 
@@ -31,9 +31,26 @@ The start step SHALL carry one `OPEN DECISIONS:` banner when the change's decisi
 - **WHEN** `interlock run start` is run for it
 - **THEN** the step it returns is the step it returns today, with the banner added
 
+### Requirement: A run SHALL not start beside a headless run that is at work
+
+While the runner that holds `.claude/ship/headless.lock` is running, `interlock run start` SHALL refuse every start but that runner's own with a halt step that names its process, its start and the lock, and SHALL leave the files of both runs as they are. A lock whose runner has ended SHALL refuse no named run.
+
+#### Scenario: A named ship waits for a headless run
+
+- **GIVEN** a headless run whose spec session or whose build is in flight
+- **WHEN** `interlock run start add-another-thing` is run in the same root
+- **THEN** it answers with a halt that names `.claude/ship/headless.lock` and the process, and writes no manifest
+- **AND** the headless run goes on to its own end
+
+#### Scenario: A lock that a dead runner left holds no named run up
+
+- **GIVEN** a lock whose runner is no longer running
+- **WHEN** `interlock run start add-another-thing` is run in that root
+- **THEN** the run starts
+
 ### Requirement: A run SHALL record a spec session's usage once its plan is adopted
 
-When `interlock run start` is given `--spec-session <file>`, it SHALL keep the record's rows on the run's manifest. When the run's plan is adopted, the run SHALL append them to its trajectory directly after `run-start`: one `agent-result` labelled `spec-session` for each model the record's usage by model names, with that model and its usage. An append that fails SHALL halt the run, as every `agent-result` append does.
+When `interlock run start` is given `--spec-session <file>`, it SHALL keep the record's rows on the run's manifest (`lib/run-spec-session.mjs`). When the run's plan is adopted, the run SHALL append them to its trajectory directly after `run-start`: one `agent-result` labelled `spec-session` for each model the record's usage by model names, with that model and its usage. An append that fails SHALL halt the run, as every `agent-result` append does.
 
 #### Scenario: A spec session with two models adds two rows
 

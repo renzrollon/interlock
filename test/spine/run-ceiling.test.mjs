@@ -537,3 +537,37 @@ test('spec session: a run with no spec-session row counts as it does today', asy
   assert.equal(banners.length, 1)
   assert.match(banners[0], /1 of 3 agent results could not be counted/)
 })
+
+test('spec session: the larger of its priced rows and the host total is counted, one time', async () => {
+  const { countSpecSession } = await mod()
+  const { MODEL_PRICES } = await import('../../lib/limits.mjs')
+  const priced = countSpecSession([specRow()], MODEL_PRICES)
+  assert.ok(priced.usd > 0)
+  assert.deepEqual({ rows: priced.rows, counted: priced.counted, extra: priced.extra }, { rows: 1, counted: 1, extra: 0 })
+  // A model with no list price: the host's figure stands in for it.
+  const unpriced = { ...specRow(), servedModels: ['claude-not-listed'] }
+  assert.deepEqual(countSpecSession([{ ...unpriced, hostCostUsd: 12.34 }], MODEL_PRICES), { usd: 12.34, extra: 12.34, rows: 1, counted: 1 })
+  assert.deepEqual(countSpecSession([unpriced], MODEL_PRICES), { usd: 0, extra: 0, rows: 1, counted: 0 })
+  // One priced and one not, under one total: the total holds both and is not added to them.
+  const both = countSpecSession([{ ...specRow(), hostCostUsd: 5 }, unpriced], MODEL_PRICES)
+  assert.equal(both.usd, 5)
+  assert.equal(both.counted, 2)
+  // A host total below the priced figure lowers nothing.
+  assert.equal(countSpecSession([{ ...specRow(), hostCostUsd: 0.000001 }], MODEL_PRICES).usd, priced.usd)
+  assert.deepEqual(countSpecSession([laneRow('lane-0')], MODEL_PRICES), { usd: 0, extra: 0, rows: 0, counted: 0 })
+  assert.deepEqual(countSpecSession(null, MODEL_PRICES), { usd: 0, extra: 0, rows: 0, counted: 0 })
+})
+
+test('spec session: a session with no list price halts at the ceiling and leaves no PARTLY COUNTED line', async t => {
+  const { spendCeilingHalt } = await mod()
+  const home = stateHome(t)
+  plant(home, 'run-1', { ...specRow(), servedModels: ['claude-not-listed'], hostCostUsd: 12.34 })
+  const over = manifestOf({ flags: { maxSpendUsd: 12 }, dispatched: [] })
+  const halt = spendCeilingHalt(over, stepOf(), home, nothing)
+  assert.match(halt.reason, /^spend ceiling reached: 12\.34 USD counted/)
+  assert.match(halt.reason, /12\.34 USD of it the host's own figure for the spec session/)
+  assert.doesNotMatch(halt.reason, /could not be counted/)
+  const under = manifestOf({ flags: { maxSpendUsd: 100 }, dispatched: [] })
+  assert.equal(spendCeilingHalt(under, stepOf(), home, nothing), null)
+  assert.deepEqual(under.banners, [])
+})

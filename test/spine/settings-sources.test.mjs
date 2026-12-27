@@ -112,17 +112,19 @@ function importClosure(entry, skip = []) {
 
 test('the runner\'s whole import closure holds no policy module and no bare specifier', () => {
   // One declared exception (spec headless-run, design D10): the headless phase's
-  // decisions read a published bound and the gate's findings, before any run
-  // exists. What it reaches is checked on its own below.
-  const headless = resolve(ROOT, 'lib', 'headless.mjs')
-  const { files, bare } = importClosure(join(ROOT, 'cli', 'interlock-run'), [headless])
-  const phase = importClosure(headless)
-  assert.deepEqual(phase.bare, [], 'the headless decisions reach a non-builtin, non-relative import')
-  assert.deepEqual(
-    phase.files.filter(f => ['doctor', 'run', 'waves'].some(name => f === join('lib', `${name}.mjs`))),
-    [],
-    'the headless decisions reach the loop'
-  )
+  // decisions, and its reads of the root, use a published bound and the gate's
+  // findings, before any run exists. What they reach is checked on its own below.
+  const headless = ['headless.mjs', 'headless-root.mjs'].map(name => resolve(ROOT, 'lib', name))
+  const { files, bare } = importClosure(join(ROOT, 'cli', 'interlock-run'), headless)
+  for (const entry of headless) {
+    const phase = importClosure(entry)
+    assert.deepEqual(phase.bare, [], `${relative(ROOT, entry)} reaches a non-builtin, non-relative import`)
+    assert.deepEqual(
+      phase.files.filter(f => ['doctor', 'run', 'waves'].some(name => f === join('lib', `${name}.mjs`))),
+      [],
+      `${relative(ROOT, entry)} reaches the loop`
+    )
+  }
   assert.ok(files.length > 3, `failed to walk the runner's imports: ${files}`)
   assert.ok(files.includes(join('lib', 'host', 'advisor-banners.mjs')), 'the walk reaches the advisor banners')
   assert.ok(files.includes(join('lib', 'settings-sources.mjs')), 'and the shared settings reader')

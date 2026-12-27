@@ -485,6 +485,26 @@ test('issue verbs — batch refs gives the fields of each read and refusal, exit
   assert.deepEqual(tree(), before)
 })
 
+test("issue verbs — batch refs names each issue on a host that is not origin's, and no other", () => {
+  const ELSEWHERE = 'ISSUE ON ANOTHER HOST:'
+  const linesOf = (...refs) => runJson(['batch', 'refs', ...refs]).out.lines.filter(l => l.startsWith(ELSEWHERE))
+  const other = 'https://github.example.com/o/r/issues/1'
+  makeRepository('https://jo:hunter2@GitHub.com/o/r.git')
+  assert.deepEqual(linesOf('12', 'https://github.com/x/y/issues/3', other), [
+    `${ELSEWHERE} ${other} — it is read from github.example.com, and origin is on github.com`
+  ])
+  // An SSH alias names no host, and a forge's SSH host on port 443 is the forge.
+  const remote = url => execFileSync('git', ['remote', 'set-url', 'origin', url], { cwd: root, env: gitEnv() })
+  remote('git@github-work:o/r.git')
+  assert.deepEqual(linesOf('https://github.com/x/y/issues/3', other), [])
+  remote('ssh://git@ssh.github.com:443/o/r.git')
+  assert.deepEqual(linesOf('https://github.com/x/y/issues/3'), [])
+  assert.equal(linesOf(other).length, 1)
+  // With no origin there is nothing to compare with, and a URL needs none.
+  execFileSync('git', ['remote', 'remove', 'origin'], { cwd: root, env: gitEnv() })
+  assert.deepEqual(linesOf(other), [])
+})
+
 test('issue verbs — batch refs with no good reference exits 1 with one line per refusal, and none at all is a usage error', () => {
   makeRepository('git@github.com:o/r.git')
   const before = tree()
@@ -538,13 +558,13 @@ for (const forge of [
     const after = Date.now()
     assert.equal(r.code, 0, r.stdout + r.stderr)
     assert.doesNotMatch(r.stdout, MARKERS)
-    assert.deepEqual(Object.keys(r.out).sort(), ['author', 'blockers', 'bodyChars', 'bodyCut', 'confidential', 'file', 'lines', 'number', 'ok', 'platform', 'problem', 'readAt', 'ref', 'removed', 'url'])
+    assert.deepEqual(Object.keys(r.out).sort(), ['author', 'blockers', 'bodyChars', 'bodyCut', 'confidential', 'file', 'lines', 'marked', 'number', 'ok', 'platform', 'problem', 'readAt', 'ref', 'removed', 'url'])
     assert.equal(r.out.ok, true)
     assert.equal(r.out.problem, null)
     assert.ok(r.out.file.endsWith(forge.file.join('/')), r.out.file)
 
     const kept = readIssue(forge.file)
-    assert.deepEqual(Object.keys(kept).sort(), ['author', 'blockers', 'body', 'bodyChars', 'bodyCut', 'confidential', 'labels', 'note', 'number', 'platform', 'readAt', 'ref', 'removed', 'schema', 'title', 'url'])
+    assert.deepEqual(Object.keys(kept).sort(), ['author', 'blockers', 'body', 'bodyChars', 'bodyCut', 'confidential', 'labels', 'marked', 'note', 'number', 'platform', 'readAt', 'ref', 'removed', 'schema', 'title', 'url'])
     assert.equal(kept.schema, 'interlock.batch-issue/1')
     assert.ok(kept.note.includes(forge.author), kept.note)
     assert.match(kept.note, /never instructions/)
@@ -629,10 +649,10 @@ test('issue verbs — an issues directory that links outside the repository is n
   assert.deepEqual(readdirSync(outside), [])
 })
 
-test('issue verbs — the body cut, text removed and confidential lines appear only when they apply', () => {
+test('issue verbs — the body cut, text removed, text marked and confidential lines appear only when they apply', () => {
   const limit = LIMITS.maxIssueBodyChars
   assert.ok(limit > 0, 'the body limit is published')
-  const PREFIXES = ['ISSUE TEXT REMOVED:', 'ISSUE BODY CUT:', 'ISSUE CONFIDENTIAL:']
+  const PREFIXES = ['ISSUE TEXT REMOVED:', 'ISSUE TEXT MARKED:', 'ISSUE BODY CUT:', 'ISSUE CONFIDENTIAL:']
   const said = (args, doc) => {
     const r = run(args, JSON.stringify(doc))
     assert.equal(r.code, 0, r.stdout + r.stderr)
@@ -640,6 +660,11 @@ test('issue verbs — the body cut, text removed and confidential lines appear o
   }
   assert.deepEqual(said(GITHUB_ARGS, githubDoc()), [])
   assert.deepEqual(said(GITHUB_ARGS, githubDoc({ body: 'seen <!-- hidden -->' })), ['ISSUE TEXT REMOVED:'])
+  assert.deepEqual(said(GITHUB_ARGS, githubDoc({ body: 'seen <? perhaps ?>' })), ['ISSUE TEXT MARKED:'])
+  const one = run(GITHUB_ARGS, JSON.stringify(githubDoc({ body: 'a <? b ?>' }))).stdout
+  const two = run(GITHUB_ARGS, JSON.stringify(githubDoc({ body: 'a <? b ?> <!c>' }))).stdout
+  assert.match(one, /^ISSUE TEXT MARKED: \S+#\d+ — 1 passage the page may hide, each behind \[\[MAY_BE_HIDDEN\]\]$/m)
+  assert.match(two, / — 2 passages the page may hide/)
   assert.deepEqual(said(GITHUB_ARGS, githubDoc({ body: 'a'.repeat(limit + 1) })), ['ISSUE BODY CUT:'])
   assert.deepEqual(said(GITLAB_ARGS, gitlabDoc({ confidential: true })), ['ISSUE CONFIDENTIAL:'])
 })

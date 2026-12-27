@@ -149,10 +149,25 @@ The newer lines of the spec and artifact-review skills mostly degrade aloud agai
 | `interlock validate <change> --json` | no `wording` field | prints `WORDING: not reported by this CLI` and continues |
 | `interlock batch check <plan> --json` (`/interlock:spec --batch`) | `Unknown command` | prints `BATCH: not available in this CLI` and stops before anything is written |
 | `interlock batch refs ...` (`/interlock:spec --batch <issue>...`) | `batch needs a verb` | prints `BATCH ISSUES: not available in this CLI` and stops before anything is written |
+| `interlock batch refs ...` (a plain `/interlock:spec` that names an issue) | `batch needs a verb` | reads no issue and asks you to paste what matters |
+| `interlock limits` (`/interlock:spec --headless`) | no `headless gate fix rounds` row | prints `HEADLESS FIX ROUNDS UNAVAILABLE:`, fixes nothing after a blocked review, and the run stops before code |
 | `interlock checkpoint <change> --read` (`/interlock:spec`'s hand-off) | unknown flag, exit 2 | prints `READING NOT PRINTED:` with its first line, names `interlock doctor`, writes its own summary, and goes on to the checkpoint |
 | a blocker with no `line` or `passage` | the blocker stands | an older CLI does not report it under `malformed` |
 
 Records already written with `findings`, and snapshots already on disk, stay readable by an older CLI, which ignores both.
+
+## What changes for a ship you start, and for a script
+
+From 1.28.0:
+
+- **A ship run says when decisions are open.** Its start and its close carry an `OPEN DECISIONS:` line. A change with no `decisions.md`, which is every change written by hand or by OpenSpec alone, reads `OPEN DECISIONS: not known` each time. It stops nothing and moves no exit code ([04](./04-when-it-stops.md#open-decisions)).
+- **Only your own request starts a ship run.** A message from another session, an agent or a channel starts none. `claude -p "/interlock:ship <change>"`, a prompt you scheduled and `interlock-run <change>` start one as before. So does the launch guard's rule: a second run in the same session needs a new message from you, so give a job that ships several changes, or ships every night, a session for each run.
+- **`interlock ready` reads `covered by task N`.** The number must be a task or a section of `tasks.md`. A change that passed with a number nobody has now blocks on `SCENARIO_UNMAPPED`. The entry carries every unmapped scenario under `unmapped`, and names the marker of each one whose number nobody has; `evidence` still holds the first ten, and its last line says how many are left out. In a linked git worktree with no test profile of its own, the main checkout's is accepted, as `run start` accepts it.
+- **`interlock-run` refuses a value on a yes-or-no flag**, exit `2`. `--no-commit=true` read as a flag that was not passed, so the run committed. Pass such a flag alone, or leave it out.
+- **`interlock-run --root` may be relative on every host.** On Codex and ACP a relative root sent each lane to a directory inside itself.
+- **A `--batch` request in words may hold no issue reference.** `/interlock:spec --batch fix #12 and #14, keep the API stable` drafted a plan from its words. `#` and a number, or an issue URL, beside other words now stops with [`BATCH ISSUES NOT READ`](./04-when-it-stops.md#issues-named-as-a-batchs-input). Name the issues alone, or leave the references out. Bare numbers in a sentence, as in `briefs 6 and 7`, are words as before.
+- **`--continue` waits for you on a change written from an issue.** `/interlock:spec --continue fix #12` ends at the checkpoint with `CONTINUE IGNORED:`. Read the change, then send `/interlock:ship <change>`.
+- **A spec run ends with a reading in place of a summary.** The `GOAL MET` line is unchanged, so a script that waits for it needs no edit.
 
 ## Evals no longer run on a schedule
 

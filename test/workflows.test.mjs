@@ -2343,8 +2343,10 @@ test('the runner holds no second copy of the halt rules', () => {
         /^\.\.\/lib\/host(\/|\.)/.test(specifier) ||
         specifier === '../lib/version.mjs' ||
         // spec headless-run, design D10 and D26: the pure decisions of the
-        // phase before `run start`, and the reader of the files a gate judged.
+        // phase before `run start`, its reads of the root, and the reader of
+        // the files a gate judged.
         specifier === '../lib/headless.mjs' ||
+        specifier === '../lib/headless-root.mjs' ||
         specifier === '../lib/artifact-snapshot.mjs',
       `the runner may only import node builtins, the host port and the version reader, not ${specifier}`
     )
@@ -5601,10 +5603,17 @@ test('mcp docs: docs/06 carries the measured figures with digit boundaries and i
   assert.ok(!docs.includes('system/MCP schemas'), 'docs/06 still names system/MCP schemas')
 })
 
-test('mcp docs: the site says a declaration of nine capabilities, in the brief and in the page', () => {
+test('mcp docs: the site says how many capabilities an adapter declares, in the brief and in the page', async () => {
+  // Counted off the registry, so the next capability fails here by name.
+  const { CAPABILITY_KEYS } = await import('../lib/host/registry.mjs')
+  const words = ['seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
+  const now = words[CAPABILITY_KEYS.length - 7]
+  assert.ok(now, `no word for ${CAPABILITY_KEYS.length} capabilities: extend this list`)
   for (const rel of ['site/DESIGN-PROMPT.md', 'site/Run.dc.html']) {
     const text = readFileSync(join(ROOT, rel), 'utf8')
-    assert.ok(text.includes('declaration of nine capabilities'), `${rel} does not say nine`)
-    assert.ok(!text.includes('declaration of eight capabilities'), `${rel} still says eight`)
+    assert.ok(text.includes(`declaration of ${now} capabilities`), `${rel} does not say ${now}`)
+    for (const old of words.filter(word => word !== now)) {
+      assert.doesNotMatch(text, new RegExp(`\\b${old} capabilit`, 'i'), `${rel} still says ${old}`)
+    }
   }
 })

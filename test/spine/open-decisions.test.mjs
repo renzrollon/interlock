@@ -174,3 +174,21 @@ test('the close lists a headless default as a default, after the row that is sti
   assert.match(lines[at + 1], /^ {2}D2 still open\b/)
   assert.match(lines[at + 2], /^ {2}D1 by default\b/)
 })
+
+test('a row a person answered and design.md does not name reads the same at the start and at the close', async () => {
+  const answered = { ...NEEDS_HUMAN, class: 'agent_resolved', resolution: 'No', evidence: 'human decision 2026-12-27' }
+  const ledger = serializeLedger(DEMO_CHANGE, [RESOLVED, answered])
+  await withRepo({ ledger }, async root => {
+    const [line] = await openDecisionLines(root)
+    assert.equal(line, `OPEN DECISIONS: 1 in ${LEDGER} — D2 (row not valid); interlock ledger ${DEMO_CHANGE} says what is not valid`)
+  })
+  const { output } = await runShip({ repo: { ledger } })
+  assert.ok(output.includes('D2 (row not valid); interlock ledger'), output)
+  assert.match(output, /^CHOICES MADE FOR YOU: 1 in .* \(1 more settled by a person, D2 \(row not valid\)\)/m, output)
+})
+
+test('a row that only needs a person carries no mark and names no audit', async () => {
+  await withRepo({ ledger: serializeLedger(DEMO_CHANGE, [NEEDS_HUMAN]) }, async root => {
+    assert.deepEqual(await openDecisionLines(root), [`OPEN DECISIONS: 1 in ${LEDGER} — D2`])
+  })
+})

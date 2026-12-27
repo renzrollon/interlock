@@ -21,6 +21,12 @@ Verify lines use `node cli/interlock`, never the installed `interlock`. An asser
 
 - [x] 3.1 `CHANGELOG.md`: entries under `[Unreleased]` for the flag, the closing message, the push, and the rule on whose go starts a ship run with the three skill files it is in. Then the whole check: `npm test` with its output kept outside the repository, `npm run validate`, and `node cli/interlock checkpoint <change> --read` read by eye for the two other open changes, one of which has a blocked review. Verify: both commands exit 0 and the two texts hold every part of design 1 in its order.
 
+## 4. Answer the review of pull request 65
+
+- [x] 4.1 The reading (D22, D23, and an HTML comment a cut leaves open): `lib/checkpoint-reading.mjs`, `lib/checkpoint-cli.mjs`. Tests: `test/spine/checkpoint-reading.test.mjs`, `test/spine/checkpoint-cli.test.mjs`.
+- [x] 4.2 The skills (D21, D24, D25): `skills/ship/SKILL.md`, `skills/spec/SKILL.md`, `skills/spec/continuity.md`. Tests: `test/skills.test.mjs`, `test/spine/remote-control.test.mjs`.
+- [x] 4.3 docs 04, 10, 16 and 18, and the changelog.
+
 ## Workflow follow-up
 
 - Owed, and only the owner can do it (D15): with a phone connected, run `/interlock:spec` on a small change and note whether the push arrives, whether the closing message holds the reading whole, and what a message from Duet looks like in the session. `$.ui.log` in the launch guard names the origin of any prompt it does not count, on the debug log. Then change the guide's `not known` rows to what was seen.

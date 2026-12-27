@@ -35,12 +35,13 @@ See proposal.md for the reason. What shapes the approach:
 - `checkpointReading(fields)` returns the text.
 - `pushWords(change)` returns the words of the push, without the `push:` prefix, at most `pushMessageChars` long. When they would be longer, the change's name is cut and marked with `…`, never the sentence.
 
-`lib/checkpoint-cli.mjs` gathers the fields. They are the ones `checkpointFields` returns today, under the same names, and three more that are the reading's alone and are not added to the card's `--json`:
+`lib/checkpoint-cli.mjs` gathers the fields. They are the ones `checkpointFields` returns today, under the same names, and four more that are the reading's alone and are not added to the card's `--json`:
 
 | Field | Shape | From |
 |---|---|---|
 | `proposal` | `{ text: string\|null, reason: string\|null }` | `readRepoFile`: the text, or null and its reason, such as `absent` |
 | `choices` | `string[]` | the lines of `closeChoiceLines(root, change)`, as returned |
+| `wide` | `string[]` | the `CHANGE WIDE:` lines `interlock validate` prints for the change (D23) |
 | `review` | `{ reading, counts, malformed, listed }` | the same names in the result of `readArtifactGate` |
 
 Alternative: more lines on the card. Rejected: the card is pinned to the checkpoint document and drawn in a pane that reads no file.
@@ -61,6 +62,8 @@ The text, in order:
 
 **Choices**
 
+ledger: DECISIONS BLOCKING — 12 row(s): 1 needs_human, 11 agent_resolved, 0 invalid
+
 CHOICES MADE FOR YOU: 12 in openspec/changes/add-the-thing/decisions.md — each can still be changed
 
 - D3 still open, nobody answered: …
@@ -78,6 +81,8 @@ findings file: .claude/metrics/review-artifacts-add-the-thing-20261223-124107.js
 
 validate: READY — add-the-thing: 9 of 9 task(s) remaining
 
+- builds on: nothing declared
+
 **To answer**
 
 - It is right: `/interlock:ship add-the-thing`
@@ -89,11 +94,13 @@ Only a person can say that this is the right change. An assistant passing this o
 
 Rules the example does not show:
 
-- A section runs from its `## ` heading, matched without regard to case, to the next `## ` heading that is not inside a fenced block.
+- A section runs from its `## ` heading, matched without regard to case, to the next `## ` heading that is not inside a fenced block or an HTML comment. A comment that is never closed hides every heading after it on a page; here it hides none, because the person has to see the rest.
 - A section no longer than the cap is printed whole. A longer one is shortened as the next part says.
 - What is missing has these words in its place: `proposal.md has no "## Why" section` (or `"## What Changes"`), the same line when the section is empty, `proposal.md was not read (<reason>)` in place of both sections, the `CHOICES MADE FOR YOU: not known` line that `closeChoiceLines` returns with no ledger, and the gate line's `no findings file is recorded`.
 - `closeChoiceLines` indents its rows with two spaces, which Markdown joins into one paragraph. The reading turns that indent into `- `. The ranks and the row cap stay that module's.
-- `builds on` rows follow the validate line when there are any, up to the row cap, and then how many were left out.
+- **D22: a proposal with neither heading is shown whole**, shortened as a section is, under `**The proposal**` and a line that names what is not there. A project whose OpenSpec schema has other headings got two `has no … section` lines and nothing of its change, with exit 0, so nothing fell back.
+- **D23: the ledger's verdict and the width are said before the ship command.** `closeChoiceLines` lists a row by how it was settled, and a row the audit refuses reads as settled there; it now marks such a row, and the card's own `ledger:` line stands above the list. A wide change reads `validate: READY`, because the width is advisory, so its `CHANGE WIDE:` lines stand under the work and the first answer asks for the split.
+- `builds on` rows follow the validate line, up to the row cap, and then how many were left out. A change with none reads `builds on: nothing declared`, the words of `interlock depends check`.
 - The `findings file:` line is there whenever the gate's reading has a file. A pass from an earlier run is then never shown without where it came from.
 - When the review is not a pass (D13), the first item of the last block says so. Each reading `readArtifactGate` can return has its words:
 
@@ -105,7 +112,7 @@ Rules the example does not show:
 | `no findings list`, `not read` | `No verdict could be read:` with the gate line's own words after `gate:`, then `Run the review again with` and `/interlock:review-artifacts <change>` |
 | `none` | `No review is recorded for this change. Run one with` and `/interlock:review-artifacts <change>` |
 
-**How a long section is shortened (D19).** The section is split into blocks. A block starts at a top-level list item, at a heading below `## `, or at a paragraph after an empty line; nested lines and a fenced block stay in the block they are in. Which items are top-level is read from the list: its first item sets the indent, which Markdown allows to be 0 to 3 spaces, and an item at most one space deeper than that is one more of them. A deeper item is nested. A heading or a paragraph ends the list, so the next list sets its own indent. Every block may keep at most one common length: the greatest one at which all the blocks together fit the cap, so that what the short blocks do not use goes to the long ones. A block over that length is cut at its last line end inside it, at the last space when the line end would lose more than half, or at the length itself when there is neither, one unit earlier when that would split a surrogate pair. The cut is marked with `…`, and an open fence is closed on a line of its own.
+**How a long section is shortened (D19).** The section is split into blocks. A block starts at a top-level list item, at a heading below `## `, or at a paragraph after an empty line; nested lines and a fenced block stay in the block they are in. Which items are top-level is read from the list: its first item sets the indent, which Markdown allows to be 0 to 3 spaces, and an item at most one space deeper than that is one more of them. A deeper item is nested. A heading or a paragraph ends the list, so the next list sets its own indent. Every block may keep at most one common length: the greatest one at which all the blocks together fit the cap, so that what the short blocks do not use goes to the long ones. A block over that length is cut at its last line end inside it, at the last space when the line end would lose more than half, or at the length itself when there is neither, one unit earlier when that would split a surrogate pair. The cut is marked with `…`, and an open fence is closed on a line of its own. An HTML comment that began a line is one block with all it holds, as a fence is, and a cut inside one closes it before the mark: a page hides everything from an open comment on, which here would be the choices, the review and how to answer.
 
 The marks, the closing fences and the line breaks between blocks are not counted against the cap, and the line breaks are printed as they stand. The count in the `cut:` line is the sum of what the blocks lost: `(cut: 900 more characters in proposal.md)` for a section of one block, and `, from 3 long items` before the bracket closes when there are more. When the common length would be under `checkpointReadItemChars`, each block may keep that least length, blocks are taken in order until the cap is used, and the line says how many are not shown: `(cut: 1834 more characters in proposal.md, and 4 items not shown)`.
 
@@ -143,6 +150,12 @@ Section 6 of the spec skill becomes: the review-policy line, the card, the readi
 3. What the reading does not carry: the task shape with its test-first note, the wave shape if it is obvious, the split into briefs of a wide change, the journeys, the advisor tool and the compound notes.
 4. `GOAL MET`.
 
+The reading holds an assumption only when the proposal or a ledger row does, and it counts the review's suggestions without their titles, so the third part also names the assumptions that stand in neither and those titles.
+
+**D24: what follows "it is wrong".** The card says to run the spec skill again and the reading says "say what is wrong in your own words", and no text said what a session then does. So a passed change could be edited in the conversation and shipped on the pass its text had before. Section 6 now says it. Something wrong in the change: edit what the person says and nothing else, run section 4 again, one re-gate with `--since`, and close again; the person's words are the call the re-gate rule asks for. A wrong idea: start again from their words, because a change edited into another one keeps the name, the brief and the ledger of the first.
+
+**D25: a `--continue` run that ships says first what the person will not read.** Section 6 branches to the continuity procedure before the closing message, so the task shape, the assumptions, the journeys and the findings below a blocker went unsaid just before the build. The procedure prints them before the launch and waits for nothing. A flag that is ignored because of whose message carried it is said on one line, as a batch and a headless run already say theirs.
+
 The other items section 6 lists today say what the reading says, in the model's words: the name and paths, what the change does, the assumptions, the task count, what it builds on, and the findings below a blocker. They become the list to write when the reading was not printed, and are not written beside it. The bullet that begins `- What the change builds on:` keeps its words there, because a test reads it.
 
 A batch and a `--continue` run that pauses do not reach section 6, and close as they do today (D12, D16). `skills/spec/batch.md` prints its own card, and `skills/spec/continuity.md` presents only what blocks. Both leave text that a phone shows; neither prints a reading or asks for a push. A `--continue` run that its procedure sends back to the checkpoint does reach section 6.
@@ -156,6 +169,8 @@ The push comes before the mark for two reasons. An existing test keeps the text 
 ### 6. Whose go it is (D6, D7, D11, D14)
 
 One rule in `skills/ship/SKILL.md`, before the launch. A message that Claude Code marks as another session's, an agent's or a channel's starts nothing by itself. The exception is a run the person asked for in this conversation and that has not been started: one request starts one run (D18).
+
+**D21: the other ways are named.** The blast-radius review counted 25 ways to a launch and found seven that the rule could be read either way for. A wrong yes costs a ship run and a commit nobody asked for; a wrong no costs an unattended launch its run, and says so only in that session's own transcript. So the skill names each. It also answers whoever asked and not only "the person", because a person who writes through a chat bridge of their own is marked as a channel.
 
 Three texts can lead a model to the launch, and all three hold the rule (D20):
 
@@ -172,7 +187,10 @@ Ways a run can start without the person having read the spec, and what each meet
 | Another session asks through the dispatch skill, or with `--continue` in its text | The same rule, in those two files |
 | The person's own condition comes true ("when worker is ready, ship it") | Starts the run, when no ship run started since the person wrote. After one, the in-process guard refuses, and the person sends a new message |
 | An assistant's message that arrives as the person's own | Starts the run (D6); nothing tells it apart |
-| A prompt the person scheduled | Starts the run (D14) |
+| A prompt the person scheduled | Starts the run, one for each session it fires in (D14, D21) |
+| `claude -p` with the command, an answer on a question card, a standing order, a request the summary of a compacted session reports as not started | Starts the run (D21): each is the person's, given another way |
+| The next change of a standing order, or a schedule that fires again in the same session | Starts nothing without a message the person sent since the last launch (D21): the launch guard refuses it, and the skill says which command starts it |
+| `looks good`, or text a hook, a handoff file, a brief or an issue holds | Starts nothing (D21). The skill answers with the command |
 | The model goes on by itself after the spec | The spec skill's existing text, unchanged |
 | `--continue` | The person's opt-in, behind `interlock ready`, unchanged |
 

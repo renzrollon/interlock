@@ -21,6 +21,15 @@ The skill's headless rules SHALL live in `skills/spec/headless.md`, which the sk
 - **WHEN** a reader searches `skills/spec/headless.md`
 - **THEN** it does not tell the skill to call `AskUserQuestion`
 
+### Requirement: A compacted headless session SHALL read its rules again
+
+`skills/spec/headless.md` SHALL say that after a compaction the session reads `SKILL.md` and that file again before its next step. `skills/spec/SKILL.md` SHALL say the same near its top, inside the part of a skill that Claude Code keeps through a compaction.
+
+#### Scenario: The rule stands where a compacted session still has it
+
+- **WHEN** a reader opens the two files
+- **THEN** `headless.md` holds `After a compaction`, and `SKILL.md` names `--headless` and a compaction in one line within its first 10,000 characters
+
 ### Requirement: Some questions SHALL take no default under `--headless`
 
 When every option for a question removes stored data, widens who can reach something, or costs money, the skill SHALL leave its row `needs_human` and SHALL take no default. A dependency with no version SHALL get no new dependency where one can be avoided, and otherwise the version the package registry reports, with that output cited. When the registry cannot be read, the row SHALL stay `needs_human` and no number SHALL be written.
@@ -44,6 +53,33 @@ When the intent names nothing to build, the skill SHALL create no change and SHA
 - **WHEN** a reader opens `skills/spec/headless.md`
 - **THEN** it holds `HEADLESS: nothing to build` and `HEADLESS: a bug fix needs`
 - **AND** it says that no change is created in either case
+
+### Requirement: The class of a headless intent SHALL come from what it asks
+
+Under `--headless` the skill SHALL decide between a feature and a bug fix from what the intent asks, where a bug fix is something that should work today and does not, and SHALL NOT apply its list of keywords. Every clarification a brief left open SHALL get a default with a row, whatever class explore gave it, unless it is one of the questions that take none.
+
+#### Scenario: The rule and the clarifications are named
+
+- **WHEN** a reader opens `skills/spec/headless.md`
+- **THEN** it holds `do not apply the word list`, `should work today and does not` and `Take a default for every one`
+
+### Requirement: An issue that a headless intent names SHALL not be read
+
+Under `--headless` the skill SHALL read no issue, because strangers can write its text and nobody reads the change before it is built. It SHALL take what to build from the intent's own words, SHALL write no change when they do not say, and SHALL name the issue in the session's last line.
+
+#### Scenario: The rule is named
+
+- **WHEN** a reader opens `skills/spec/headless.md`
+- **THEN** it holds `An issue the intent names` with `Do not read it`, and names such an issue among what the last line says
+
+### Requirement: A base that is not built SHALL end a headless session before its gate
+
+When the dependency check says that a base of the change is not built, the skill SHALL run no artifact gate under `--headless` and SHALL end as it does on a blocker, because the runner builds nothing on that base.
+
+#### Scenario: The rule is named
+
+- **WHEN** a reader opens `skills/spec/headless.md`
+- **THEN** it holds `bases`, `state`, `open` and `run no gate`, and `interlock depends check --json` prints that field for an open base
 
 ### Requirement: An intent file SHALL be read as the intent and never as flags
 
@@ -81,12 +117,39 @@ When the artifact gate reports blockers under `--headless`, the skill SHALL fix 
 
 ### Requirement: Every scenario SHALL be mapped to a task under `--headless`
 
-Before the artifact gate, the skill SHALL name each scenario of the delta specs by its title in the task that covers it, or SHALL write `covered by task N` under it. It SHALL read the `SCENARIO_UNMAPPED` entry of `interlock ready` for the ones it missed, and SHALL act on no other entry of that answer.
+Before the artifact gate, the skill SHALL name each scenario of the delta specs by its title on the checkbox line of the task that covers it, or SHALL write `covered by task N` under it. It SHALL map the `unmapped` list of the `SCENARIO_UNMAPPED` entry of `interlock ready` until the entry is gone or a pass maps nothing, and SHALL act on no other entry of that answer.
 
 #### Scenario: The mapping rule is named
 
 - **WHEN** a reader opens `skills/spec/headless.md`
-- **THEN** it holds `by its title`, `covered by task`, `interlock ready` and `SCENARIO_UNMAPPED`
+- **THEN** it holds `by its title`, `on the checkbox line`, `covered by task`, `interlock ready`, `SCENARIO_UNMAPPED`, `unmapped` and `until the entry is gone`
+
+### Requirement: No task SHALL be ticked before it is built under `--headless`
+
+The skill SHALL leave every checkbox of `tasks.md` unticked. The runner builds no change that has a ticked task, because a build would skip it.
+
+#### Scenario: The rule is named
+
+- **WHEN** a reader opens `skills/spec/headless.md`
+- **THEN** it says to leave every checkbox of `tasks.md` as `- [ ]` and that the runner builds no change that has a ticked task
+
+### Requirement: A fixed change SHALL be checked again before its re-gate under `--headless`
+
+After a fix and before the re-gate, the skill SHALL run both validate lines, the dependency check and the scenario check again, and SHALL correct what they name. A change that came out wide SHALL get no re-gate. When a re-gate says that a full gate is the owner's call, the skill SHALL run none: the scoped re-gate stands and the line goes into the session's last line.
+
+#### Scenario: The rules are named
+
+- **WHEN** a reader opens `skills/spec/headless.md`
+- **THEN** it holds `Before each re-gate`, `both validate lines`, `gets no re-gate`, `RE-GATE REWORK:` and `the scoped re-gate stands`
+
+### Requirement: A headless session SHALL end with one line that says what stopped it
+
+Under `--headless` the skill SHALL leave out the reading, the push and the list of its hand-off. After the `GOAL MET` line it SHALL write one last line that begins `HEADLESS:` and names each thing that stopped the change or was missing, or says that nothing did.
+
+#### Scenario: The last line is named
+
+- **WHEN** a reader opens `skills/spec/headless.md`
+- **THEN** it holds `HEADLESS: <what stopped it, or what was missing>`, `HEADLESS: nothing stopped it`, `ask for no reading` and `send no push`
 
 ### Requirement: A fix bound that cannot be read SHALL mean no fix round
 

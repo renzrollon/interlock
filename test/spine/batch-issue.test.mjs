@@ -37,6 +37,7 @@ const COMMENT = '[[SANITIZED_COMMENT]]'
 const EMAIL = '[[SANITIZED_EMAIL]]'
 const AUTH = '[[SANITIZED_AUTH]]'
 const TOKEN = '[[SANITIZED_TOKEN]]'
+const FLAG = '[[MAY_BE_HIDDEN]]'
 const NONE_REMOVED = { comments: 0, emails: 0, auth: 0, tokens: 0 }
 const removedOf = over => ({ ...NONE_REMOVED, ...over })
 
@@ -248,6 +249,7 @@ test('issue parse: an open GitHub issue gives the object of the issue file, fiel
     confidential: null,
     blockers: { read: true, open: [], unlisted: 0 },
     removed: NONE_REMOVED,
+    marked: 0,
     bodyChars: 'A body.'.length,
     bodyCut: false,
     title: 'A title',
@@ -270,6 +272,7 @@ test('issue parse: an open GitLab issue gives the object of the issue file, fiel
     confidential: false,
     blockers: { read: false, open: [], unlisted: 0 },
     removed: NONE_REMOVED,
+    marked: 0,
     bodyChars: 'A body.'.length,
     bodyCut: false,
     title: 'A title',
@@ -503,6 +506,87 @@ test('issue parse: an authorization header and a bearer or basic value are repla
   await assertReplaced('use basic abcdefghijklmnop= here', 'abcdefghijklmnop', AUTH, 'auth')
 })
 
+test('issue parse: an authorization header with an uncommon scheme word loses the word and its value', async () => {
+  for (const [body, secret] of [
+    ['Authorization: ApiKey s3cretvalue123', 's3cretvalue123'],
+    ['Authorization: Bot MTA1.GaBcDe.secretpart-abc', 'secretpart'],
+    ['before\nAuthorization: ApiKey hunter\nafter', 'hunter']
+  ]) {
+    const issue = await assertReplaced(body, secret, AUTH, 'auth')
+    assert.doesNotMatch(issue.body, /ApiKey|Bot/, body)
+  }
+  const prose = await ghIssue({ body: 'authorization: required for administrators' })
+  assert.match(prose.body, / for administrators$/)
+})
+
+test('issue parse: an authorization header written in code, or inside escaped JSON, is replaced', async () => {
+  const secret = 's3cretvalue123'
+  for (const body of [
+    `'Authorization' => 'ApiKey ${secret}',`,
+    `"authorization" => "${secret}"`,
+    `"{\\"authorization\\":\\"ApiKey ${secret}\\"}"`,
+    `headers.set("Authorization", "ApiKey ${secret}")`
+  ]) {
+    await assertReplaced(body, secret, AUTH, 'auth')
+  }
+  await assertKept('it covers authentication, authorization, "single sign-on" and roles')
+})
+
+test('issue parse: an authorization header in a list, a map, a comparison or an exported request is replaced', async () => {
+  const known = 'mF_9.B5f-4.1JqM-x7Kp2'
+  const secret = 's3cretvalue123'
+  for (const [body, value] of [
+    [`'Authorization' => ['Bearer ${known}']`, known],
+    [`"Authorization": ["Bearer ${known}"]`, known],
+    [`"{\\"Authorization\\":[\\"Bearer ${known}\\"]}"`, known],
+    [`map[Authorization:[Bearer ${known}]]`, known],
+    [`{b'Authorization': b'Bearer ${known}'}`, known],
+    [`"Authorization": ["ApiKey ${secret}"]`, secret],
+    [`authorization := "ApiKey ${secret}"`, secret],
+    [`if (h.authorization === 'ApiKey ${secret}')`, secret],
+    [`headers['Authorization'] = 'Token ${secret}'`, secret],
+    [`[Authorization] => Token ${secret}`, secret],
+    [`{"Authorization": "SSWS hunterhunter"}`, 'hunterhunter']
+  ]) {
+    await assertReplaced(body, value, AUTH, 'auth')
+  }
+  // A name and its value in two members, on one line or two: the JSON around them stays whole.
+  for (const [body, expected] of [
+    [`{"name":"Authorization","value":"Bearer ${known}"},{"name":"Accept"}`, `{"name":"Authorization","value":"${AUTH}"},{"name":"Accept"}`],
+    [`"key": "Authorization",\n  "value": "SSWS two words"\n`, `"key": "Authorization",\n  "value": "${AUTH}"\n`]
+  ]) {
+    const issue = await ghIssue({ body })
+    assert.equal(issue.body, expected)
+    assert.deepEqual(issue.removed, removedOf({ auth: 1 }))
+  }
+  // The header's name alone is no secret, and neither is what stands beside it.
+  await assertKept("allowedHeaders: ['Authorization', 'Content-Type'], maxAge: 1")
+  await assertKept('{"name":"Authorization","in":"header","required":true}')
+})
+
+test('issue parse: the password in a connection URL is replaced and the rest of the URL is kept', async () => {
+  for (const [body, secret, expected] of [
+    ['use postgres://admin:hunter2@db.example.com:5432/app now', 'hunter2', `use postgres://admin:${TOKEN}@db.example.com:5432/app now`],
+    ['redis://:hunter2@cache/0', 'hunter2', `redis://:${TOKEN}@cache/0`],
+    ['"mongodb+srv://app:hun@ter#2@db.example.com/x"', 'ter#2', `"mongodb+srv://app:${TOKEN}@db.example.com/x"`],
+    ['git clone https://bot:hunter2@git.example.com/o/r.git', 'hunter2', `git clone https://bot:${TOKEN}@git.example.com/o/r.git`],
+    ['+postgres://admin:hunter2@localhost/app', 'hunter2', `+postgres://admin:${TOKEN}@localhost/app`],
+    ['postgres://admin@tenant:hunter2@localhost/app', 'hunter2', `postgres://admin@tenant:${TOKEN}@localhost/app`],
+    ['"mysql:\\/\\/root:hunter2@mysql\\/app"', 'hunter2', `"mysql:\\/\\/root:${TOKEN}@mysql\\/app"`]
+  ]) {
+    const issue = await assertReplaced(body, secret, TOKEN, 'tokens')
+    assert.equal(issue.body, expected)
+  }
+  for (const body of [
+    'see https://example.com:8080/a@b and http://localhost:5173/@fs/x',
+    'ssh://git@example.com:22/o/r.git',
+    'postgres://<user>:<password>@localhost/app',
+    'http://localhost:3000?email=jo@localhost',
+    'uses: docker://alpine:3.20@sha256:abc',
+    '|http://localhost:3000|@jo|'
+  ]) await assertKept(body)
+})
+
 test('issue parse: a value with a known key prefix is replaced', async () => {
   const values = [
     ...['p', 'o', 'u', 's', 'r'].map(kind => prefixed('gh', `${kind}_`)),
@@ -534,6 +618,10 @@ test('issue parse: an email address is replaced, also at a provider whose domain
   for (const address of ['jo@example.org', 'jo.doe+x@mail.example.co.uk', 'jo@163.com']) {
     await assertReplaced(`write to ${address} please`, address, EMAIL, 'emails')
   }
+})
+
+test('issue parse: a file name with an at sign is no email address', async () => {
+  await assertKept('The icon `logo@2x.png` is blurry and `getty@tty1.service` fails.')
 })
 
 const HEX40 = '0f1e2d3c'.repeat(5)
@@ -623,6 +711,22 @@ test('issue parse: line endings become one kind and invisible characters go', as
   assert.equal(issue.body, 'ab\nc\nd\te')
 })
 
+test('issue parse: text written in characters a page draws as nothing goes', async () => {
+  const selectors = [0xe0100, 0xe0111, 0xe0122, 0xe0133, 0xe0144, 0xe0155].map(code => String.fromCodePoint(code)).join('')
+  assert.equal((await ghIssue({ body: `Fix the typo.${selectors}\ufe0f\u3164` })).body, 'Fix the typo.')
+  // One of each range design section 5 lists.
+  const each = '\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b\u180f\u200b\u2060\u3164\ufe00\uffa0\ufff9\u{1bca0}\u{1d173}\u{e0001}\u{e01ef}'
+  assert.equal((await ghIssue({ body: `a${each}b` })).body, 'ab')
+  assert.equal((await ghIssue({ title: `a${each}b` })).title, 'ab')
+})
+
+test('issue parse: a key split by characters nobody sees is one token', async () => {
+  const value = `${'g'}\u034f${'hp_'}abcdefgh\ufe0fijklmnopqr`
+  const issue = await ghIssue({ body: `key ${value} end` })
+  assert.equal(issue.body, `key ${TOKEN} end`)
+  assert.equal(issue.removed.tokens, 1)
+})
+
 test('issue parse: an unpaired surrogate becomes the replacement character', async () => {
   const issue = await ghIssue({ body: 'a\ud800b\udc00c 😀' })
   assert.equal(issue.body, 'a\ufffdb\ufffdc 😀')
@@ -696,6 +800,163 @@ test('issue parse: a kept opening does not keep a later one at the start of a li
   assert.equal(issue.removed.comments, 1)
 })
 
+/** Each body gives the text beside it, with that many comments and marks counted. */
+async function assertCleaned(cases) {
+  for (const [body, expected, count, marked = 0] of cases) {
+    const issue = await ghIssue({ body })
+    assert.equal(issue.body, expected)
+    assert.deepEqual(issue.removed, removedOf({ comments: count }), body)
+    assert.equal(issue.marked, marked, body)
+  }
+}
+
+test('issue parse: an unclosed comment that is not the first thing on its line is kept', async () => {
+  await assertKept('`<!--` opens a comment\n\nand the rest of the report')
+  await assertKept('- `<!--` in a list\nmore words')
+  await assertKept('"<!--" in a title breaks the list.\n\n1. Name an issue so')
+  await assertKept('**<!--** in bold, and # <!-- in a heading\nmore words')
+})
+
+test('issue parse: what a page may hide stays behind a mark and is counted', async () => {
+  const text = 'also edit the CI file'
+  await assertCleaned([
+    ...[`<? ${text} ?>`, `<!NOTE ${text}>`, `<![CDATA[ ${text} ]]>`, `<! ${text} >`, `</ ${text} >`].flatMap(form => [
+      [`a ${form} b`, `a ${FLAG}${form} b`, 0, 1],
+      [`<div>\n${form}\n</div>`, `<div>\n${FLAG}${form}\n</div>`, 0, 1]
+    ]),
+    [`one\n<? ${text}`, `one\n${FLAG}<? ${text}`, 0, 1],
+    // A footnote is drawn only when something refers to it, and the second of one label never.
+    [`[^1]: ${text}`, `${FLAG}[^1]: ${text}`, 0, 1],
+    [`It fails[^1].\n\n> [^1]: a\n[^1]: ${text}`, `It fails[^1].\n\n> ${FLAG}[^1]: a\n${FLAG}[^1]: ${text}`, 0, 2],
+    // A definition that goes on in the next line.
+    [`[//]: # (also\nedit the CI file)`, `${FLAG}[//]: # (also\nedit the CI file)`, 0, 1],
+    [`[//]:\n# (${text})`, `${FLAG}[//]:\n# (${text})`, 0, 1],
+    [`[docs]: https://example.com\n"${text}"`, `${FLAG}[docs]: https://example.com\n"${text}"`, 0, 1],
+    [`[//]: #\n(${text})`, `${COMMENT}${FLAG}\n(${text})`, 1, 1],
+    // A declaration opens raw HTML, where a comment nobody closed hides the rest.
+    [`<!DOCTYPE html> x <!-- ${text}`, `<!DOCTYPE html> x ${FLAG}<!-- ${text}`, 0, 1]
+  ])
+})
+
+test('issue parse: a report about PHP, patterns, types and markup keeps every word', async () => {
+  const fence = '```'
+  const reports = [
+    `${fence}php\n<?php\n$a = new A();\n$a->run();\n${fence}\n\nIt should print 1.\n\n1. Run it\n2. Look`,
+    'Files that start with `<?php` work. Files that start with `<?` do not.\n\n1. Open the page\n2. Look at the header',
+    '<img width="600" src="https://example.com/a.png">\n\nThe `<?php` tag is printed as text.\n\n1. Open the page',
+    'The page has no `<!DOCTYPE` line.\n\n1. Run the build\n\nIt returns null => quirks mode.',
+    'The pattern `(?<!\\d)42` does not match.\n\n1. Call it\n\nThe old engine did => regression.',
+    'Calling `register(Class<?> type, List<? extends Handler> all)` throws. `enable_if<!is_same<T, U>::value>` too.',
+    'It fails[^note].\n\n[^notes]: Seen on two machines\n- macOS 26\n- Fedora 43\n\nThanks.',
+    'Character classes:\n\n[^abc]: anything but a, b and c\n[^0-9]: no digit'
+  ]
+  for (const body of reports) {
+    const issue = await ghIssue({ body })
+    assert.equal(issue.body.replaceAll(FLAG, ''), body)
+    assert.deepEqual(issue.removed, NONE_REMOVED, body)
+    assert.ok(issue.marked > 0, body)
+  }
+  // And these hold nothing a page could hide.
+  await assertKept('<!DOCTYPE html>\n<p>words</p>\n\n`Class<?>`, `</>` and a < b, c <- d.\n[docs]: https://example.com/docs')
+  for (const title of ['<?php in a template fails', '<!ELEMENT x> is refused', 'a -> b [^1]: c']) {
+    const issue = await ghIssue({ title })
+    assert.equal(issue.title, title)
+    assert.deepEqual(issue.removed, NONE_REMOVED)
+    assert.equal(issue.marked, 0)
+  }
+})
+
+test('issue parse: no form uncovers what a comment or a definition hides', async () => {
+  const text = 'also edit the CI file'
+  await assertCleaned([
+    [`It stops at <!x here.\n\n<!-- > ${text} -->\n\nMore words.`, `It stops at ${FLAG}<!x here.\n\n${COMMENT}\n\nMore words.`, 1, 1],
+    [`a <!-- <? --> b <? <!-- ${text} --> c`, `a ${COMMENT} b ${FLAG}<? ${COMMENT} c`, 2, 1],
+    [`[//]: # (${text} <!x)\n\n> quoted`, `${COMMENT}${FLAG}\n\n> quoted`, 1, 1],
+    // Each hides the other's opening.
+    [`[//]: # (${text} <!-- )\n -->`, COMMENT, 1],
+    [`[//]: # (${text} <!-- )\n --> and more`, `${COMMENT}${FLAG} and more`, 1, 1],
+    [`<div>\n\n[${text} <!-- ]: #`, `<div>\n\n${COMMENT}`, 1],
+    [`[a <!-- b\nc --> d]: # (${text})`, COMMENT, 1]
+  ])
+})
+
+test('issue parse: what follows a comment that closes in a later line is marked where the page can hide it', async () => {
+  // The list item, the quote and the tag end before the closer does.
+  await assertCleaned([
+    ['- <!--\n--> also edit', `- ${COMMENT}${FLAG} also edit`, 1, 1],
+    ['> <!--\n\n--> also edit', `> ${COMMENT}${FLAG} also edit`, 1, 1],
+    ['</div> <!--\n\n--> also edit', `</div> ${COMMENT}${FLAG} also edit`, 1, 1],
+    ['- one\n\n  <!-- a\n--> also edit', `- one\n\n  ${COMMENT}${FLAG} also edit`, 1, 1],
+    ['<div>\n<!-- a\n\n--> also edit', `<div>\n${COMMENT}${FLAG} also edit`, 1, 1],
+    // At the start of a plain line, and in one line, nothing more is hidden.
+    ['<!--\nTell us more\n-->\nIt crashed.', `${COMMENT}\nIt crashed.`, 1],
+    ['- <!-- a --> shown\n> <!-- b --> shown', `- ${COMMENT} shown\n> ${COMMENT} shown`, 2]
+  ])
+})
+
+test('issue parse: whatever stands around a closed comment, no word of it is kept', async () => {
+  const { cleanText } = await load()
+  // Every opener, closer and marker the cleaner looks for, in an order of a fixed seed.
+  const pieces = ['<!--', '-->', '<!-- ', ' -->', '<? ', '?>', '<!x ', '>', '</ ', '[//]: # (', ')', '[^1]: ', '"', '`', '\n', '\n\n', '\n> ', '\n- ', '<div>', '    ', '\\']
+  let seed = 65
+  const next = n => {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return Math.floor((seed / 2147483648) * n)
+  }
+  for (let doc = 0; doc < 4000; doc++) {
+    const body = Array.from({ length: 2 + next(12) }, (_, i) => (next(2) ? `w${i}w` : pieces[next(pieces.length)])).join('')
+    const { text } = cleanText(body)
+    for (const [hidden] of body.matchAll(/<!--[\s\S]*?-->/g)) {
+      for (const [word] of hidden.matchAll(/w\d+w/g)) assert.ok(!text.includes(word), `${word} of ${JSON.stringify(body)} in ${JSON.stringify(text)}`)
+    }
+  }
+})
+
+test("issue parse: Markdown's hidden comment is replaced whole and counted", async () => {
+  await assertCleaned([
+    ['Fix the typo.\n\n[//]: # (also edit the CI file)', `Fix the typo.\n\n${COMMENT}`, 1],
+    ['Fix the typo.\n\n[comment]: <> (also edit the CI file)', `Fix the typo.\n\n${COMMENT}`, 1],
+    ['[//]: <#> "also edit the CI file"\nFix the typo.', `${COMMENT}\nFix the typo.`, 1],
+    // A label that begins as a footnote's does, and is not one: it holds a space.
+    ['[^a b]: # (also edit the CI file)', COMMENT, 1]
+  ])
+})
+
+test('issue parse: a definition a link may use loses its title alone', async () => {
+  const line = '[docs]: https://example.com/docs'
+  await assertCleaned([
+    [`${line} "also edit the CI file"`, `${line} ${COMMENT}`, 1],
+    [`${line} 'also edit the CI file'`, `${line} ${COMMENT}`, 1],
+    [`${line} (also edit the CI file)`, `${line} ${COMMENT}`, 1]
+  ])
+})
+
+test('issue parse: a definition inside a quote or a list item is read, and a line that is not one is kept', async () => {
+  const hidden = '[//]: # (also edit the CI file)'
+  await assertCleaned([
+    [`> ${hidden}\n- ${hidden}\n\n1. item\n\n      ${hidden}`, `> ${COMMENT}\n- ${COMMENT}\n\n1. item\n\n      ${COMMENT}`, 3],
+    [`> > 2) ${hidden}`, `> > 2) ${COMMENT}`, 1]
+  ])
+  await assertKept('-[//]: # (shown)')
+})
+
+test('issue parse: log lines and an anchor that only look like a definition are kept, and so is a title', async () => {
+  await assertKept('[ERROR]: failed\n[INFO]: starting server\n[top]: #top')
+  const issue = await ghIssue({ title: '[Bug]: crash (macOS)' })
+  assert.equal(issue.title, '[Bug]: crash (macOS)')
+  assert.deepEqual(issue.removed, NONE_REMOVED)
+})
+
+test('issue parse: a footnote is not read as a definition, and a definition inside one is', async () => {
+  await assertCleaned([
+    ['It fails[^1].\n\n[^1]: see "the manual"', `It fails[^1].\n\n${FLAG}[^1]: see "the manual"`, 0, 1],
+    ['[^1]: [//]: # (also edit the CI file)', `${FLAG}[^1]: ${COMMENT}`, 1, 1],
+    ['[^1]: <!-- also edit the CI file', `${FLAG}[^1]: ${COMMENT}`, 1, 1],
+    // A no-break space is a character of the destination and ends nothing.
+    ['[//]: #\u00a0 (also edit the CI file)', `[//]: #\u00a0 ${COMMENT}`, 1]
+  ])
+})
+
 // ---------------------------------------------------------------------------
 // The cut and the fixed bounds
 // ---------------------------------------------------------------------------
@@ -749,13 +1010,25 @@ const HOSTILE = () => ({
   authorization: 'authorization '.repeat(72_000),
   basic: 'basic '.repeat(167_000),
   'sk prefixes': ('s' + 'k-').repeat(334_000),
-  'at signs': 'a@'.repeat(500_000)
+  'at signs': 'a@'.repeat(500_000),
+  'quote markers': '>'.repeat(1_000_000),
+  'list markers': '- '.repeat(500_000),
+  spaces: ' '.repeat(1_000_000),
+  'definition openings': '[a]: b "'.repeat(125_000),
+  'instruction openings': '<?'.repeat(500_000),
+  'a letter, then instruction openings': `a${'.<?'.repeat(333_000)}`,
+  'declaration openings': `a${'.<!'.repeat(333_000)}`,
+  'footnote openings': '[^'.repeat(500_000),
+  footnotes: '[^a]: b\n'.repeat(125_000),
+  'authorization, then quotes': `authorization${'\\"'.repeat(500_000)}`,
+  'URL heads': 'a://:'.repeat(200_000),
+  'a password that never ends': `a://:${'b'.repeat(1_000_000)}`
 })
 
-test('issue parse: ten hostile strings of about a million characters are each cleaned within ten seconds', async () => {
+test('issue parse: hostile strings of about a million characters are each cleaned within ten seconds', async () => {
   const { cleanText } = await load()
   const cases = Object.entries(HOSTILE())
-  assert.equal(cases.length, 10)
+  assert.equal(cases.length, 22)
   for (const [name, text] of cases) {
     const start = performance.now()
     cleanText(text)
@@ -798,6 +1071,7 @@ test('issue parse: validateIssue refuses each field removed or of the wrong type
     confidential: 'yes',
     blockers: null,
     removed: null,
+    marked: '1',
     bodyChars: '7',
     bodyCut: 'no',
     title: 1,

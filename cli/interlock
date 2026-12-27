@@ -58,7 +58,6 @@ import {
   checkSequence,
   isCloseReplay,
   isRefusal,
-  locateInput,
   readManifest,
   relayStep,
   runClassified,
@@ -78,10 +77,11 @@ import {
 } from '../lib/run.mjs'
 import { startRefused } from '../lib/run.mjs'
 import { RUN_START_VALUES } from '../lib/close-unstarted.mjs'
+import { headlessAtWork } from '../lib/headless-root.mjs'
 import { cliVersion } from '../lib/version.mjs'
 import { drawPlanBoard, drawPlanMermaid } from '../lib/draw-plan.mjs'
 import { drawRunBoard, drawRunMermaid } from '../lib/draw-run.mjs'
-import { explicitStateHome, resolveStateHome } from '../lib/state-home.mjs'
+import { explicitStateHome, locateInput, resolveStateHome } from '../lib/state-home.mjs'
 import { probeClaudeEffort, probeClaudeVersion } from '../lib/host/claude-cli.mjs'
 import { observeClaudeEnv, runtimeSlotsOf } from '../lib/host/claude-env.mjs'
 import { classifySurface } from '../lib/surface.mjs'
@@ -4584,8 +4584,10 @@ async function main() {
         // no close and keeps no copy, because the run on disk is another one.
         const requested = requestedName(positional.slice(1), flags)
         const resolved = resolveChange(root, requested)
-        if (resolved.error) {
-          const step = startRefused(root,
+        // The headless runner's own start names its session; any other waits for it.
+        const busy = flags['spec-session'] === undefined ? headlessAtWork(root) : null
+        if (resolved.error || busy) {
+          const step = startRefused(root, busy ||
             `validate failed: ${resolved.error}${
               Array.isArray(resolved.candidates) && resolved.candidates.length
                 ? ` (candidates: ${resolved.candidates.join(', ')})`

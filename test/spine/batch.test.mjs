@@ -1768,6 +1768,24 @@ test('M17: a printed command quotes a plan path that is not one shell word', () 
   assert.ok(rowOf(cardLines(read(root, plain)), 'alpha').endsWith(`interlock batch note ${plain} alpha --clear`))
 })
 
+test('a bug deferred for evidence its issue lacks says to add it there first, and any other deferral does not', () => {
+  const root = makeRoot()
+  const plan = writePlan(
+    root,
+    planOf([
+      issueItem('alpha', ghIssue(root, 1), [], { deferred: 'no log and no reproduction' }),
+      issueItem('beta', issuePath(2), [], { deferred: 'no reproduction' }),
+      issueItem('gamma', ghIssue(root, 3), [], { deferred: 'no progress' }),
+      item('delta', [], { deferred: 'no log' })
+    ])
+  )
+  const lines = cardLines(read(root, plan))
+  const clear = change => `clear with: interlock batch note ${plan} ${change} --clear`
+  // The second one's issue file is gone; the issue is still where the log belongs.
+  for (const change of ['alpha', 'beta']) assert.ok(rowOf(lines, change).endsWith(` — add it to the issue, then ${clear(change)}`), rowOf(lines, change))
+  for (const change of ['gamma', 'delta']) assert.ok(rowOf(lines, change).endsWith(` — ${clear(change)}`), rowOf(lines, change))
+})
+
 test('M18: an input that failed is named by path and code, and blanks no field that was read', {
   skip: IS_ROOT ? 'root ignores mode bits' : false
 }, () => {
@@ -1878,6 +1896,7 @@ function issueValue(number, over = {}, repo = 'o/r') {
     confidential: null,
     blockers: readAList(),
     removed: { comments: 0, emails: 0, auth: 0, tokens: 0 },
+    marked: 0,
     bodyChars: 4,
     bodyCut: false,
     title: 'A title',
@@ -2027,6 +2046,34 @@ test('issue plan — a blocker no item holds, and the same number in another rep
   assert.deepEqual(notReadLines(r), [], 'every list was read whole')
 })
 
+test('issue plan — a blocker that is a change of its own is not outside once after names that change', () => {
+  const root = makeRoot()
+  const proposal = join(writeChange(root, 'alpha', { ready: false }), 'proposal.md')
+  const blocker = issueUrl(9)
+  const other = issueUrl(40)
+  const outsideWith = after => {
+    const file = ghIssue(root, 14, { blockers: readAList([blocker, other]) })
+    const r = assessBatch(root, writePlan(root, planOf([issueItem('beta', file, after)])), {})
+    assert.equal(r.ok, true, r.problems.join(' | '))
+    const lines = outsideLines(r)
+    assert.equal(lines.length, 1, r.lines.join(' | '))
+    assert.ok(lines[0].includes(other), `a blocker no change holds stays: ${lines[0]}`)
+    return lines[0]
+  }
+  for (const text of [`Written from ${blocker}.`, `Closes [#9](${blocker}), as asked.`, `<${blocker.replace('/o/r/', '/O/R/')}>`]) {
+    writeFileSync(proposal, `# P\n${text}\n`)
+    assert.ok(outsideWith([]).includes(blocker), `with no edge it is named: ${text}`)
+    assert.ok(!outsideWith(['alpha']).includes(blocker), `the edge holds it: ${text}`)
+  }
+  // An edge to a change that was not written from this issue holds nothing.
+  for (const text of ['Why.', issueUrl(90), issueUrl(9, 'o/other'), 'o/r#9']) {
+    writeFileSync(proposal, `# P\n${text}\n`)
+    assert.ok(outsideWith(['alpha']).includes(blocker), `still named: ${text}`)
+  }
+  rmSync(proposal)
+  assert.ok(outsideWith(['alpha']).includes(blocker), 'a proposal that cannot be read names nothing')
+})
+
 test('issue plan — ten outside blockers with URLs of 300 characters are all printed whole', () => {
   const root = makeRoot()
   const urls = Array.from({ length: 10 }, (_, i) => {
@@ -2105,6 +2152,36 @@ test('issue plan — the way out of a cycle: issue removed from the first item a
   const lines = outsideLines(r)
   assert.equal(lines.length, 1, r.lines.join(' | '))
   assert.ok(lines[0].includes(issueUrl(12)), lines[0])
+})
+
+test('issue plan — two cycles that share no item are two problems, and no missing edge', () => {
+  const root = makeRoot()
+  const blocked = (change, number, by) => issueItem(change, ghIssue(root, number, { blockers: readAList([issueUrl(by)]) }))
+  const items = [blocked('one', 1, 2), blocked('two', 2, 1), blocked('three', 3, 4), blocked('four', 4, 3)]
+  const r = assessBatch(root, writePlan(root, planOf(items)), {})
+  assert.equal(r.ok, false)
+  assert.equal(r.problems.length, 2, r.problems.join(' | '))
+  const named = cycleProblems(r).map(p => [...new Set(/the issues of (.+?) block each other/.exec(p)[1].split(' → '))].sort())
+  assert.deepEqual(named, [['one', 'two'], ['four', 'three']])
+  assert.deepEqual(missingEdges(r), [])
+})
+
+test('issue plan — each way out of a cycle, from the plan with both edges, passes once the first item names no other', () => {
+  const beta = root => issueItem('beta', ghIssue(root, 14, { blockers: readAList([issueUrl(12)]) }), ['alpha'])
+  const waysOut = {
+    'issue removed from the first item': (root, after) => item('alpha', after),
+    'the first item unlinked, and its issue read again': (root, after) => issueItem('alpha', ghIssue(root, 12, { blockers: readAList([]) }), after)
+  }
+  for (const [name, alpha] of Object.entries(waysOut)) {
+    const root = makeRoot()
+    const check = after => assessBatch(root, writePlan(root, planOf([alpha(root, after), beta(root)])), {})
+    const edgeLeft = check(['beta'])
+    assert.equal(edgeLeft.ok, false, name)
+    assert.deepEqual(edgeLeft.problems, ['cycle: alpha → beta → alpha'], name)
+    const out = check([])
+    assert.equal(out.ok, true, `${name}: ${out.problems.join(' | ')}`)
+    assert.deepEqual(out.order, ['alpha', 'beta'], name)
+  }
 })
 
 test('issue plan — --resume asks nothing of a written item whose issue file is deleted', () => {
@@ -2279,4 +2356,18 @@ test('issue plan — noteItem keeps the issue field, and status still reads the 
   assert.equal(planJson(plan).items[0].issue, path)
   assert.equal(planJson(plan).items[1].issue, issuePath(14))
   assert.equal(entry(read(root, plan), 'alpha').issue?.ref, 'o/r#12')
+})
+
+test('issue plan — an item copied from the status, with its null issue and brief, passes the check', () => {
+  const root = makeRoot()
+  const plan = writePlan(root, planOf([item('alpha')]))
+  const shown = assessBatch(root, plan, { reader: true }).items[0]
+  assert.equal(shown.issue, null, 'precondition: status prints it for an item with none')
+  const { change, intent, kind, after, brief, issue } = shown
+  const copied = writePlan(root, planOf([{ change, intent, kind, after, brief, issue }]), 'copied.json')
+  assert.deepEqual(assessBatch(root, copied, {}).problems, [])
+  for (const wrong of ['', 3, {}, false]) {
+    const bad = writePlan(root, planOf([{ ...item('alpha'), issue: wrong }]), 'bad.json')
+    assert.match(assessBatch(root, bad, {}).problems.join(), /has an issue that is not a path/, JSON.stringify(wrong))
+  }
 })

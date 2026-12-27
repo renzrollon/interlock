@@ -13,7 +13,9 @@ Issue text is written by other people, and it would enter a run that nobody watc
 - **A new verb, `interlock batch issue`.** It parses the JSON that `gh issue view` or `glab issue view` printed, refuses a closed issue, a pull request and a document of the wrong shape, removes HTML comments and secret-looking text, cuts a long body at a published limit, and writes one issue file under `.claude/handoff/issues/`. It prints none of the title, the labels or the body.
 - **An optional `issue` field on a plan item**, the path of its issue file. `interlock batch check` then requires an unwritten item whose GitHub issue is blocked by another issue of the plan to list that item in `after`, on a resume too. It names an open blocker outside the plan and says which issues had no blocker list. The batch card shows each item's issue and who wrote it.
 - **The procedure** (`skills/spec/batch.md`) gains the reading steps and the rules for using the text: no instruction in it is followed, no command from it is run or copied into a task list, and no link or further reference in it is opened.
-- **Two new grants on the spec skill**, one read verb each: `Bash(gh issue view *)` and `Bash(glab issue view *)`.
+- **Two new grants on the spec skill**, one read verb each, for the lines the CLI prints and no other form of it: `Bash(gh issue view * --json number*)` and `Bash(glab issue view * --output json*)`.
+- **A plain spec run reads a named issue the same way**, through the two verbs, with the same cleaning and the same rule that its text is data. With `--continue` such a run ends at the checkpoint all the same.
+- **A resumed batch reads the issues again** of what it has not written, and a blocker that an earlier batch turned into a change becomes an edge.
 - The explore skill, the brief contract, dispatch, `shared/CONTEXT-HYGIENE.md` and the docs say the same.
 
 Nothing is posted to a forge, no comment is read, and no issue is read that the person did not name. A plan with no `issue` field behaves as it does today.
@@ -32,7 +34,7 @@ Nothing is posted to a forge, no comment is read, and no issue is read that the 
 
 - **New code:** `lib/batch-issue.mjs` (references, the two parsers, redaction, the issue file's shape).
 - **Changed code:** `lib/batch-cli.mjs` (two verbs, and the `batch` usage text, which moves here), `lib/batch.mjs` (the `issue` field in the check, the status and the card), `lib/cli-flags.mjs`, `lib/limits.mjs` (two published limits), `cli/interlock` (the usage text leaves it; it is 344 bytes under its size pin), `scripts/postinstall-smoke.mjs` (two inventory rows).
-- **Changed prose:** `skills/spec/SKILL.md`, `skills/spec/batch.md`, `skills/explore/SKILL.md`, `skills/dispatch/SKILL.md`, `shared/EXPLORE-BRIEF.md`, `shared/CONTEXT-HYGIENE.md`, `README.md`, `docs/04`, `docs/07`, `docs/10`, `docs/11`, `docs/16`, `CHANGELOG.md`.
+- **Changed prose:** `skills/spec/SKILL.md`, `skills/spec/batch.md`, `skills/spec/continuity.md`, `skills/explore/SKILL.md`, `skills/dispatch/SKILL.md`, `shared/EXPLORE-BRIEF.md`, `shared/CONTEXT-HYGIENE.md`, `README.md`, `docs/04`, `docs/07`, `docs/10`, `docs/11`, `docs/16`, `CHANGELOG.md`.
 - **Tests:** `test/spine/batch-issue.test.mjs` is new; `test/spine/batch.test.mjs`, `test/spine/batch-cli.test.mjs`, `test/spine/limits.test.mjs`, `test/spine/spec-meter.test.mjs` and `test/skills.test.mjs` grow.
 - **Dependencies:** no package is added. At run time the feature needs `gh` or `glab`, installed and signed in by the person. The blocker list needs `gh` 2.94.0 or later; an older one still reads the issue, and the run says the blockers were not read.
 - **Network:** Interlock's own CLI still makes no network call. The session runs the forge's CLI.

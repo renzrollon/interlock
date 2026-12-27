@@ -767,32 +767,29 @@ const fixtureCommand = flags => [ADAPTERS[0].fixture, ...flags]
 const PROMPTS_BANNER =
   'PERMISSION PROMPTS NOT SUPPRESSED (claude): the installed CLI does not list --permission-prompts, so a lane that needs a person waits'
 
-test('probeHelpFlags answers effort, permission prompts, strict-mcp-config and disallowed tools from one --help run', () => {
+test('probeHelpFlags answers every optional flag from one --help run', () => {
   const probe = flags => probeHelpFlags(process.execPath, fixtureCommand(flags), { cwd: ROOT, env: {}, timeoutMs: 10000 })
-  assert.deepEqual(probe([]), {
+  const all = {
     effort: { capability: 'flag', reason: null },
     permissionPrompts: 'flag',
     strictMcpConfig: 'flag',
-    disallowedTools: 'flag'
-  })
-  assert.deepEqual(probe(['--fixture-no-permission-prompts-flag']), {
-    effort: { capability: 'flag', reason: null },
-    permissionPrompts: 'unsupported',
-    strictMcpConfig: 'flag',
-    disallowedTools: 'flag'
-  })
-  assert.deepEqual(probe(['--fixture-no-effort-flag']), {
-    effort: { capability: 'unsupported', reason: NO_FLAG_REASON },
-    permissionPrompts: 'flag',
-    strictMcpConfig: 'flag',
-    disallowedTools: 'flag'
-  })
-  // A probe that cannot answer establishes none of the four flags.
+    disallowedTools: 'flag',
+    sessionId: 'flag',
+    maxBudgetUsd: 'flag'
+  }
+  assert.deepEqual(probe([]), all)
+  assert.deepEqual(probe(['--fixture-no-permission-prompts-flag']), { ...all, permissionPrompts: 'unsupported' })
+  assert.deepEqual(probe(['--fixture-no-effort-flag']), { ...all, effort: { capability: 'unsupported', reason: NO_FLAG_REASON } })
+  assert.deepEqual(probe(['--fixture-no-session-id-flag']), { ...all, sessionId: 'unsupported' })
+  assert.deepEqual(probe(['--fixture-no-budget-flag']), { ...all, maxBudgetUsd: 'unsupported' })
+  // A probe that cannot answer establishes none of them.
   assert.deepEqual(probe(['--fixture-help-fails']), {
     effort: { capability: 'unsupported', reason: PROBE_FAILED_REASON },
     permissionPrompts: 'unsupported',
     strictMcpConfig: 'unsupported',
-    disallowedTools: 'unsupported'
+    disallowedTools: 'unsupported',
+    sessionId: 'unsupported',
+    maxBudgetUsd: 'unsupported'
   })
   // probeClaudeEffort keeps its exported answer: the effort half alone.
   const command = flags => [process.execPath, ...fixtureCommand(flags)].join(' ')
@@ -907,7 +904,7 @@ test('claude: a CLI that lists the flag gets it outside bypass mode, and the def
 // --- --strict-mcp-config behind the help probe (design D7, D15-D17, D20-D23) ------
 
 /** A command whose help the test writes, so the probe's bound can be read at exact columns. */
-function stubHelp(lines) {
+function stubHelp(lines, rest = ['process.exit(2)']) {
   const dir = mkdtempSync(join(tmpdir(), 'interlock-stub-help-'))
   const stub = join(dir, 'stub-claude.mjs')
   writeFileSync(
@@ -917,7 +914,7 @@ function stubHelp(lines) {
       `  process.stdout.write(${JSON.stringify(lines.join('\n') + '\n')})`,
       '  process.exit(0)',
       '}',
-      'process.exit(2)',
+      ...rest,
       ''
     ].join('\n')
   )
@@ -932,7 +929,9 @@ test('strict-mcp-config: a help that omits the option, or names it only in wrapp
       effort: { capability: 'flag', reason: null },
       permissionPrompts: 'flag',
       strictMcpConfig: 'unsupported',
-      disallowedTools: 'flag'
+      disallowedTools: 'flag',
+      sessionId: 'flag',
+      maxBudgetUsd: 'flag'
     }, flag)
   }
   assert.equal(claudeProbe(['--fixture-help-fails']).strictMcpConfig, 'unsupported')
@@ -2149,6 +2148,69 @@ test('headless: an option line with two spellings declares the option', () => {
   assert.equal(both.strictMcpConfig, 'flag')
 })
 
+test('headless: a comma after a flag declares it only before a second spelling, never in prose', () => {
+  const read = lines => {
+    const { dir, stub } = stubHelp(lines)
+    try {
+      return probeHelpFlags(process.execPath, [stub], { cwd: ROOT, env: {}, timeoutMs: 10000 })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  // A CLI that dropped the flag and explains it would reject every spawn that passed it.
+  const prose = read(['  --effort, which set the effort level, was removed.', '--max-budget-usd, too.'])
+  assert.equal(prose.effort.capability, 'unsupported')
+  assert.equal(prose.maxBudgetUsd, 'unsupported')
+  assert.equal(read(['  --effort, -e <level>   Effort level']).effort.capability, 'flag')
+})
+
+test('headless: the session id and the budget go on the argv of the spawn that asks, on a CLI that takes them', async () => {
+  const id = '550e8400-e29b-41d4-a716-446655440000'
+  const asks = { sessionId: id, maxBudgetUsd: 7.5 }
+  const sent = await hosted(ADAPTERS[0], { fixtureFlags: ['--fixture-echo'] }).spawn(request(asks))
+  assert.equal(sent.argv[sent.argv.indexOf('--session-id') + 1], id)
+  assert.equal(sent.argv[sent.argv.indexOf('--max-budget-usd') + 1], '7.5')
+  const lane = await hosted(ADAPTERS[0], { fixtureFlags: ['--fixture-echo'] }).spawn(request())
+  for (const flag of ['--session-id', '--max-budget-usd']) assert.equal(lane.argv.includes(flag), false, flag)
+  // The fixture refuses a flag it does not declare, so a result is half the assertion.
+  const old = hosted(ADAPTERS[0], { fixtureFlags: ['--fixture-echo', '--fixture-no-session-id-flag', '--fixture-no-budget-flag'] })
+  assert.ok(await old.spawn(request(asks)))
+  for (const budget of [0, -1, NaN, '7.5', null]) {
+    assert.equal(claudeArgs(request({ maxBudgetUsd: budget }), { maxBudgetUsd: 'flag' }).includes('--max-budget-usd'), false, String(budget))
+  }
+})
+
+test('headless: a spawn adds to its own environment only, and tells its process id', async () => {
+  const { dir, stub } = stubHelp(['  --effort <level>'], [
+    "process.stdin.resume().on('end', () => console.log(JSON.stringify({",
+    "  type: 'result', subtype: 'success', is_error: false, structured_output: { ok: true, pid: process.pid, seen: process.env.PROBE ?? null, gone: 'GONE' in process.env }",
+    '})))'
+  ])
+  try {
+    const host = createClaudeHost({ command: `${process.execPath} ${stub}`, cwd: ROOT, env: { PATH: process.env.PATH, PROBE: 'host', GONE: 'x' } })
+    const pids = []
+    const own = await host.spawn(request({ env: { PROBE: 'spawn', GONE: undefined }, onStart: pid => pids.push(pid) }))
+    assert.equal(own.seen, 'spawn')
+    assert.equal(own.gone, false)
+    assert.deepEqual(pids, [own.pid])
+    const next = await host.spawn(request())
+    assert.equal(next.seen, 'host', 'the next spawn has the host environment')
+    assert.equal(next.gone, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('headless: a timeout longer than a timer holds does not end the spawn at once', async () => {
+  const host = createClaudeHost({
+    command: [process.execPath, ADAPTERS[0].fixture, '--fixture-delay=300', '--fixture-echo'].join(' '),
+    cwd: ROOT,
+    env: {},
+    timeoutMs: 9999999999
+  })
+  assert.ok(await host.spawn(request()), 'the lane finishes')
+})
+
 test('headless: a CLI without the disallowed-tools option is not sent it', async () => {
   const host = hosted(ADAPTERS[0], { fixtureFlags: ['--fixture-no-disallowed-tools-flag', '--fixture-echo'] })
   // The fixture refuses the flag, so a result IS half the assertion.
@@ -2204,6 +2266,20 @@ test('headless: only the spawn that asks gets its last line', async () => {
 
   const silent = await hostSeenFor(envelope)
   assert.ok(!('lastLine' in silent), JSON.stringify(silent))
+})
+
+test('headless: the hand-off line is found by its prefix, in the last turn or an earlier one', async () => {
+  const line = async (over, keepLastLine = 'HEADLESS:') => (await hostSeenFor(successEnvelope(over), { keepLastLine })).lastLine
+  const handOff = 'GOAL MET: x\nHEADLESS: one question is open'
+  assert.equal(await line({ result: handOff }), 'HEADLESS: one question is open')
+  assert.equal(await line({ result: `${handOff}\nAnything else?` }), 'HEADLESS: one question is open')
+  // Work left in the background started one more turn after the hand-off.
+  assert.equal(await line({ result: 'The check has ended.', earlier_results: ['draft', handOff] }), 'HEADLESS: one question is open')
+  // With no such line, the last line of the last turn.
+  assert.equal(await line({ result: 'first\nlast', earlier_results: ['earlier'] }), 'last')
+  assert.equal(await line({ result: '', earlier_results: ['earlier'] }), 'earlier')
+  assert.equal(await line({ result: handOff, earlier_results: ['HEADLESS: old'] }, true), 'HEADLESS: one question is open')
+  assert.equal(await line({ result: 'last', earlier_results: 'not a list' }), 'last')
 })
 
 test('headless: a spawn that carries its own timeout is bounded by it', async () => {

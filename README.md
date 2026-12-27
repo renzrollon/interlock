@@ -312,6 +312,7 @@ Interlock makes no network request of its own and reads no credential. The plugi
 
 - **Requests that belong to other tools.** What each of these sends is its own:
   - `/interlock:settle` has the model run `gh`, `glab` and `git fetch` under your own sign-in.
+  - `/interlock:spec` has the model run `gh issue view` or `glab issue view` under your own sign-in, for an issue you name and no other.
   - `interlock openspec provision` runs `npm` to install the pinned OpenSpec from the npm registry when none is on your PATH.
   - The vendor CLIs a run spawns inherit the environment, as any child process does.
 - **What it reads on your machine.** `interlock doctor`, the session-start check and `interlock run start` read Claude Code's settings files: managed, user (`~/.claude/settings.json`), project and local. They use only `permissions`, `promptCacheTtl`, `subagentPromptCacheTtl` and `advisorModel`, so they can say whether a run would stop on a prompt. No other key or value is used, printed or sent.

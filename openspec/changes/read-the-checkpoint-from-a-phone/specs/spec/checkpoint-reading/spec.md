@@ -8,13 +8,13 @@ Lets a person answer the spec checkpoint from what is on their screen. The chang
 
 ### Requirement: `interlock checkpoint <change> --read` SHALL print the change's own words in one fixed order
 
-With `--read`, the verb SHALL print one Markdown text from the change's files, in this order: the change's name and that it waits for a person, the proposal's `Why` and `What Changes`, the ledger's choices, the artifact review's result and findings, the work and its bases, and how to answer. It SHALL write no file, start no process, and exit as the card does. Without `--read` the verb SHALL print the card it prints today.
+With `--read`, the verb SHALL print one Markdown text from the change's files, made by `lib/checkpoint-reading.mjs`, in this order: the change's name and that it waits for a person, the proposal's `Why` and `What Changes`, the ledger's verdict and choices, the review's result and findings, the work, its width and its bases, and how to answer. It SHALL write no file, start no process, and exit as the card does. Without `--read` the verb SHALL print the card it prints today.
 
 #### Scenario: Reading, happy path — a change at its checkpoint is one text in order
 
 - **GIVEN** a change `add-the-thing` whose proposal says why and what changes, a ledger with the open row `D3` and the settled row `D1`, and a findings file with one warning titled `A test has no owner`
 - **WHEN** `interlock checkpoint add-the-thing --read` runs
-- **THEN** it prints the proposal's two sections word for word, then `D3` before `D1`, then the review's counts and that title, then the open tasks, then how to answer
+- **THEN** it prints the proposal's two sections word for word, then the ledger's own verdict, then `D3` before `D1`, then the review's counts and that title, then the open tasks and that no base is declared, then how to answer
 - **AND** it exits 0, and no file under the working root or the state home was created or changed
 
 #### Scenario: Reading, failure — a change that does not resolve prints no reading
@@ -39,7 +39,7 @@ With `--read`, the verb SHALL print one Markdown text from the change's files, i
 
 ### Requirement: The reading SHALL say what it cut and what it could not show
 
-When a proposal section is longer than the published cap, the reading SHALL say how many characters it left out and of which file. A list longer than the published row cap SHALL say how many rows were left out. A file, a section, a ledger or a review that is not there or cannot be read SHALL be named in its place, never skipped. A cut SHALL leave no code block open.
+When a proposal section is longer than the published cap, the reading SHALL say how many characters it left out and of which file. A list longer than the published row cap SHALL say how many rows were left out. A file, a section, a ledger or a review that is not there or cannot be read SHALL be named in its place, never skipped. A cut SHALL leave no code block and no HTML comment open.
 
 #### Scenario: Cut, happy path — a long section says how much is missing
 
@@ -62,6 +62,39 @@ When a proposal section is longer than the published cap, the reading SHALL say 
 - **WHEN** the reading is printed
 - **THEN** the block is closed before the line that says what was cut, and the closing line is not counted against the cap
 - **AND** the parts after it are not drawn as code
+
+#### Scenario: Cut, edge case — a cut inside an HTML comment closes it
+
+- **GIVEN** a `Why` section that holds an HTML comment of several paragraphs, with the cap falling inside it
+- **WHEN** the reading is printed
+- **THEN** the comment is closed before the mark and the line that says what was cut
+- **AND** a page that draws the reading shows every part after it
+
+### Requirement: A proposal with neither section SHALL be shown as it is
+
+When a proposal that can be read has neither `## Why` nor `## What Changes`, as one of another schema may have, the reading SHALL say so and SHALL print the whole proposal in their place, shortened as a section is. With one of the two there, the other SHALL be named as missing.
+
+#### Scenario: Neither, happy path — a schema with other headings
+
+- **GIVEN** a proposal whose headings are `## Motivation` and `## Scope`
+- **WHEN** the reading is printed
+- **THEN** it says which two headings are not there, and both of the proposal's sections are printed
+
+### Requirement: The reading SHALL say what the change's width and ledger are before it offers the build
+
+The reading SHALL print the ledger's verdict, as the card gives it, before the choices, and each `CHANGE WIDE:` line that `interlock validate` prints under the work. For a wide change, the answers SHALL begin with one that asks for it to be split. A change that declares no base SHALL be said to declare none.
+
+#### Scenario: Width, happy path — a wide change is not offered as ready
+
+- **GIVEN** a change over the width cap whose validate line reads `READY`
+- **WHEN** the reading is printed
+- **THEN** a `CHANGE WIDE:` line stands under the work, and an answer that asks for the split comes before the ship command
+
+#### Scenario: Ledger, failure — a row the audit refuses is not read as settled
+
+- **GIVEN** a ledger with a row `D3` that cites no evidence
+- **WHEN** the reading is printed
+- **THEN** the ledger's line says `DECISIONS BLOCKING`, and `D3` is marked as not valid among the choices
 
 ### Requirement: A long section SHALL be shortened inside its items, so that no item is lost
 
@@ -87,6 +120,12 @@ A section longer than the published cap SHALL keep the opening of each of its it
 - **WHEN** the reading is printed
 - **THEN** the first items are printed in their order, each long one cut at the end of a word inside that least length
 - **AND** the `cut:` line says how many items are not shown
+
+#### Scenario: Items, edge case — a list that is indented as a whole
+
+- **GIVEN** a list over the cap whose items are indented two or three spaces, with one nested item under the first
+- **WHEN** the reading is printed
+- **THEN** every item of the list keeps its opening, and the nested one stays in the item above it
 
 ### Requirement: The reading SHALL list the review's blockers first and leave nothing uncounted
 
@@ -136,6 +175,12 @@ The reading SHALL end with three answers: the ship command for this change when 
 - **WHEN** the reading is printed
 - **THEN** a line before the ship command says that the review did not pass and that the gate rejected 1 finding, and prints the command that checks a fix
 - **AND** no line says that the review found 0 blockers
+
+#### Scenario: Answer, edge case — blockers and rejected findings in one review
+
+- **GIVEN** a change whose findings file holds two blockers and one finding the gate rejects
+- **WHEN** the reading is printed
+- **THEN** the line before the ship command names the 2 blockers, the command that checks a fix, and the 1 rejected finding
 
 #### Scenario: Answer, edge case — a findings file that cannot be judged
 
@@ -219,9 +264,35 @@ When no artifact review ran in this run, or the one that ran gave no verdict, th
 - **THEN** the skill's text says to begin the last message with `NOT REVIEWED IN THIS RUN:` and the reason, before the reading that shows the earlier pass
 - **AND** it says the same for `GATE UNAVAILABLE:` with no verdict and for a stop at the dependency or journey check
 
-### Requirement: A batch and a paused `--continue` run SHALL close as they do today
+### Requirement: A person's "it is wrong" SHALL lead to a changed text, a new gate and a new close
 
-A `--batch` run, and a `--continue` run that pauses on what blocks it, end outside section 6 of the spec skill. Neither SHALL print a reading or ask for a push. A `--continue` run that is sent back to the checkpoint SHALL close as section 6 says. The guide SHALL say what reaches a phone from each.
+`skills/spec/SKILL.md` SHALL say what the session does when the person says that something in the change is wrong: change the artifacts as they say and nothing else, run the checks again, re-gate with `--since`, and close again. When the idea itself is wrong it SHALL start again from their words and SHALL NOT edit the change into another one. Their words are the call for that one re-gate.
+
+#### Scenario: Wrong, happy path — a pass does not outlive the text it was of
+
+- **GIVEN** the spec skill as shipped
+- **WHEN** the skill tests read what follows the closing message
+- **THEN** it holds `section 4 again`, `--since <findings file> --caller spec`, `close again` and `The idea is wrong`
+
+### Requirement: A `--continue` run that ships SHALL say first what the skipped read would have said
+
+When readiness lets a `--continue` run go on to ship, `skills/spec/continuity.md` SHALL have the session print, before the launch, what the closing message says beside the reading, and the title of each finding below a blocker. A `--continue` that did not come in the person's own message SHALL be said on one `CONTINUE IGNORED:` line.
+
+#### Scenario: Continue, happy path — the list comes before the launch
+
+- **GIVEN** the continuity procedure as shipped
+- **WHEN** the skill tests read its exit 0 branch
+- **THEN** it names item 3 of the closing message and the findings below a blocker before it names `/interlock:ship`
+
+#### Scenario: Continue, failure — a flag that is not the person's says so
+
+- **GIVEN** a message of another session that carries `--continue`
+- **WHEN** the model reads the head of the procedure
+- **THEN** its text says to print `CONTINUE IGNORED:` and to end at the checkpoint
+
+### Requirement: A batch, a headless run and a paused `--continue` run SHALL close without the reading
+
+A `--batch` run, a `--headless` run, and a `--continue` run that pauses on what blocks it, each close as their own procedure says. None SHALL print a reading or ask for a push. A `--continue` run that is sent back to the checkpoint SHALL close as section 6 says. The guide SHALL say what reaches a phone from each.
 
 #### Scenario: Elsewhere, happy path — the guide says what a batch and a paused run leave on the phone
 

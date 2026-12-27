@@ -99,6 +99,86 @@ test('Cut, edge case — a cut inside a code block closes it', async () => {
   assert.ok(kept.length <= LIMITS.checkpointReadChars, 'the closing line is not counted against the cap')
 })
 
+test('Cut, edge case — a cut inside an HTML comment closes it, and the mark stands outside it', async () => {
+  const { checkpointReading } = await load()
+  // Paragraphs and a list inside the comment: it is one block, so its end is lost with the cut.
+  const note = `<!-- for the author\n\n- a point\n\n${words(LIMITS.checkpointReadChars + 900)}\n-->`
+  const tagged = note.replace('<!--', '<details><summary>Notes</summary> <!--')
+  for (const why of [note, `Because.\n\n${note}\n\nAnd this.`, note.replace('<!--', '- <!--'), tagged]) {
+    const text = checkpointReading(fields({ proposal: proposalOf(why, '- One thing.') }))
+    const shown = text.replace(/<!--[\s\S]*?-->/g, '')
+    assert.ok(!shown.includes('<!--'), `no comment is left open:\n${text}`)
+    for (const part of ['…', '(cut: ', '**What changes**', '- One thing.', '**Review before code**', SHIP, LAST]) {
+      assert.ok(shown.includes(part), `${part} is shown:\n${shown}`)
+    }
+    assert.equal(shown.includes('And this.'), why.includes('And this.'))
+  }
+})
+
+test('a comment nobody closed hides neither the next section nor the answer', async () => {
+  const { checkpointReading } = await load()
+  const text = checkpointReading(fields({ proposal: proposalOf('Because.\n\n<!-- a note', '- One thing.') }))
+  const shown = text.replace(/<!--[\s\S]*?-->/g, '')
+  for (const part of ['Because.', '- One thing.', SHIP, LAST]) assert.ok(shown.includes(part), shown)
+})
+
+test('a `## ` line inside an HTML comment does not end a section', async () => {
+  const { checkpointReading } = await load()
+  const why = 'Because.\n\n<!--\n## Why not\n\nAn old heading.\n-->\n\nAnd this.'
+  const section = block(checkpointReading(fields({ proposal: proposalOf(why, '- One thing.') })), 'Why', 'What changes')
+  assert.equal(section, why)
+})
+
+test('one comment is not judged by another: each hides its own lines and no more', async () => {
+  const { checkpointReading } = await load()
+  const sections = (why, what) => {
+    const text = checkpointReading(fields({ proposal: proposalOf(why, what) }))
+    return [block(text, 'Why', 'What changes'), block(text, 'What changes', 'Choices')]
+  }
+  // A comment that is closed keeps its old heading inside, also when a later line only names the opening.
+  const closedOne = 'Because.\n\n<!--\n## Old heading\nold text\n-->\n\nMore reasons.'
+  assert.deepEqual(sections(closedOne, '- Strip `<!--` from the title.'), [closedOne, '- Strip `<!--` from the title.'])
+  // An indented sample opens none, and neither does an opening that only a later mention closes.
+  const sample = 'The header is printed as\n\n    <!-- generated\n\nand nobody closes it.'
+  assert.deepEqual(sections(sample, '- Close it with `-->`.'), [sample, '- Close it with `-->`.'])
+  // Two on one line, the second never closed.
+  assert.deepEqual(sections('<!-- a --> Because. <!-- b', '- One thing.')[1], '- One thing.')
+})
+
+test('a fence line inside a fenced sample does not close it', async () => {
+  const { checkpointReading } = await load()
+  const what = '- One thing.\n\n```md\nUse it so:\n\n    ```\n## Not a heading\n```\n\nAfter the block.'
+  const text = checkpointReading(fields({ proposal: proposalOf('Because.', what) }))
+  assert.equal(block(text, 'What changes', 'Choices'), what)
+})
+
+test('a heading may close with #, and one long line of spaces is read at once', async () => {
+  const { checkpointReading } = await load()
+  const text = checkpointReading(fields({ proposal: { text: '## Why ##\n\nBecause.\n\n##  what changes #\t\n\n- C#\n', reason: null } }))
+  assert.equal(block(text, 'Why', 'What changes'), 'Because.')
+  assert.equal(block(text, 'What changes', 'Choices'), '- C#')
+  // Long enough that a pattern which tries every end takes seconds, and short enough that it still ends.
+  const start = performance.now()
+  checkpointReading(fields({ proposal: { text: `## a${' '.repeat(80_000)}b\n\n## Why\n\nBecause.\n`, reason: null } }))
+  assert.ok(performance.now() - start < 1_500, `took ${Math.round(performance.now() - start)} ms`)
+})
+
+test('a proposal with neither section is shown as it is, and what it lacks is said', async () => {
+  const { checkpointReading } = await load()
+  const proposal = '# Proposal\n\n## Motivation\n\nSessions vanish.\n\n## Scope\n\n- One store.'
+  const text = checkpointReading(fields({ proposal: { text: `${proposal}\n`, reason: null } }))
+  const section = block(text, 'The proposal', 'Choices')
+  assert.ok(section.startsWith('proposal.md has no "## Why" section and no "## What Changes" section.'), section)
+  assert.ok(section.endsWith(proposal), section)
+  const long = checkpointReading(fields({ proposal: { text: `${proposal}\n\n${words(LIMITS.checkpointReadChars + 900)}\n`, reason: null } }))
+  assert.match(cutOf(block(long, 'The proposal', 'Choices')).line, /more characters in proposal\.md/)
+  // With one of the two there, the other is named in its place as before.
+  const one = checkpointReading(fields({ proposal: { text: '## Why\n\nBecause.\n', reason: null } }))
+  assert.ok(!one.includes('**The proposal**') && one.includes('proposal.md has no "## What Changes" section'), one)
+  const empty = checkpointReading(fields({ proposal: { text: ' \n', reason: null } }))
+  assert.ok(empty.includes('proposal.md has no "## Why" section'), empty)
+})
+
 test('Items, happy path — every item of a long list keeps its opening', async () => {
   const { checkpointReading } = await load()
   const items = Array.from({ length: 12 }, (_, i) => {
@@ -113,6 +193,23 @@ test('Items, happy path — every item of a long list keeps its opening', async 
   assert.ok(body[0].endsWith('…') && body[0].length < items[0].length, body[0])
   assert.ok(lost(line) > 0, line)
   assert.doesNotMatch(line, /not shown/)
+})
+
+test('Items, edge case — a list indented as a whole keeps every item, and a nested item stays in its own', async () => {
+  const { checkpointReading } = await load()
+  for (const indent of ['  ', '   ']) {
+    // An item one space deeper than the first is one more of them; two spaces deeper is nested.
+    const items = Array.from({ length: 12 }, (_, i) =>
+      i === 0
+        ? `${indent}- item00 ${words(LIMITS.checkpointReadChars + 500)}\n${indent}  - nested00`
+        : `${i % 2 && indent === '  ' ? `${indent} ` : indent}- item${String(i).padStart(2, '0')} a line that says one thing.`
+    )
+    const text = checkpointReading(fields({ proposal: proposalOf('Because.', `Lead.\n\n${items.join('\n')}`) }))
+    const { body, line } = cutOf(block(text, 'What changes', 'Choices'))
+    assert.deepEqual(body.map(l => l.trim().slice(0, 8)), ['Lead.', ...items.map(l => l.trim().slice(0, 8))])
+    assert.ok(body[1].endsWith('…') && !text.includes('nested00'), 'the nested item goes with the end of its own item')
+    assert.match(line, /from 1 long item\)$/)
+  }
 })
 
 test('Items, edge case — text with no space is cut at the length itself', async () => {
@@ -217,6 +314,27 @@ test('more builds-on rows than the row cap are counted', async () => {
   assert.match(section, /\b3 more\b/)
 })
 
+test('a change with no base says so, and one over the width cap says that before the ship command', async () => {
+  const { checkpointReading } = await load()
+  assert.ok(block(checkpointReading(fields()), 'Work', 'To answer').endsWith('\n- builds on: nothing declared'))
+  const wide = ['CHANGE WIDE: 90 tasks (max 40)']
+  const text = checkpointReading(fields({ wide, buildsOn: ['builds on: base · open'] }))
+  const work = block(text, 'Work', 'To answer')
+  assert.ok(work.endsWith(`\n- ${wide[0]}\n- builds on: base · open`), work)
+  assert.match(beforeShip(text), /over the width cap: ask for it to be split/)
+  assert.doesNotMatch(checkpointReading(fields()), /width cap/)
+})
+
+test("the ledger's own verdict stands before its choices", async () => {
+  const { checkpointReading } = await load()
+  const ledger = 'ledger: DECISIONS BLOCKING — 2 row(s): 0 needs_human, 1 agent_resolved, 1 invalid'
+  const choices = ['CHOICES MADE FOR YOU: 1 in decisions.md — each can still be changed', '  D3 by default (row not valid): Which? — This.']
+  assert.equal(
+    block(checkpointReading(fields({ ledger, choices })), 'Choices', 'Review before code'),
+    `${ledger}\n\n${choices[0]}\n\n- ${choices[1].trim()}`
+  )
+})
+
 test('Answer, happy path — a passed review offers the ship command', async () => {
   const { checkpointReading } = await load()
   const text = checkpointReading(fields())
@@ -259,6 +377,20 @@ test('Answer, edge case — a review blocked only by findings the gate rejected'
   assert.ok(before.includes('The review did not pass: the gate rejected 1 finding(s) it could not count.'), before)
   assert.ok(before.includes(`/interlock:review-artifacts ${NAME} --since ${FILE}`), before)
   assert.doesNotMatch(text, /found 0 blocker/)
+})
+
+test('Answer, edge case — a review with blockers and findings the gate rejected says both', async () => {
+  const { checkpointReading } = await load()
+  const text = checkpointReading(
+    fields({
+      gate: 'gate: blocked · blocker 2 · warning 0 · suggestion 0 · malformed 1',
+      review: review({ reading: 'blocked', counts: { blocker: 2, warning: 0, suggestion: 0 }, malformed: 1 })
+    })
+  )
+  const before = beforeShip(text)
+  assert.ok(before.includes('The review found 2 blocker(s).'), before)
+  assert.ok(before.includes(`/interlock:review-artifacts ${NAME} --since ${FILE}`), before)
+  assert.ok(before.includes('It also rejected 1 finding(s) it could not count.'), before)
 })
 
 test('Push words, edge case — a long name is cut to the published length', async () => {

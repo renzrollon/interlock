@@ -580,3 +580,12 @@ test('run-spend: closeSpendLine never throws, whatever it is given', async t => 
     assert.ok(text.startsWith('spend: not established ('), text)
   }
 })
+
+test('run-spend: a spec session with one host total covers its other rows, and a lane is never covered', async () => {
+  const spec = over => row({ kind: 'spec-session', source: 'envelope', ...over })
+  const lane = over => row({ agentId: 'l1', ...over })
+  assert.deepEqual((await summarize([spec({ hostCostUsd: 5 }), spec(), spec(), lane()])).hostCost, { results: 1, usd: 5, covered: 2 })
+  // No total was given: nothing is covered.
+  assert.deepEqual((await summarize([spec(), spec(), lane({ hostCostUsd: 1 })])).hostCost, { results: 1, usd: 1 })
+  assert.deepEqual((await summarize([spec({ hostCostUsd: 5 }), lane()])).hostCost, { results: 1, usd: 5 })
+})

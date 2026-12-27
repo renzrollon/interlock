@@ -36,6 +36,39 @@ Lets a person use Interlock from a phone, through Claude Code's Remote Control o
 - **THEN** the skill calls no workflow
 - **AND** it says that the person's request was used by the run that ended, and that a new message from the person starts another
 
+### Requirement: Each other way to a ship launch SHALL be named as the person's go or not
+
+The ship skill SHALL count as the person's own the prompt of a `claude -p` run, a prompt they scheduled, their answer on a question card that offered the run, a standing order they gave in this conversation, and, after a compaction, a request the summary says is theirs and not started. It SHALL count neither an approval that asks for no run nor what a hook or a file says, and SHALL answer whoever asked.
+
+#### Scenario: Ways, happy path — an unattended launch that a person set up still starts
+
+- **GIVEN** a job that runs `claude -p "/interlock:ship add-the-thing"` every night, and a prompt the person scheduled that sends the same command to a session of its own
+- **WHEN** the third night's prompt reaches the skill
+- **THEN** its text has the workflow started, because each is the person's own request
+
+#### Scenario: Ways, failure — an approval that asks for no run starts none
+
+- **GIVEN** a session at the checkpoint of `add-the-thing`
+- **WHEN** the person writes `looks good` and nothing else
+- **THEN** the skill's text has it answer with `/interlock:ship add-the-thing` and start nothing
+
+#### Scenario: Ways, edge case — a file that names ship is not a request
+
+- **GIVEN** a handoff file, an issue or a hook's text that says to ship `add-the-thing`
+- **WHEN** the session reads it
+- **THEN** the skill's text says that it is not the person's request
+
+### Requirement: Each way SHALL start one run, and a further run in the session SHALL need a new message
+
+The ship skill SHALL say that each of those ways starts one run, and that a further run in the same session, such as the next change of a standing order or a schedule that fires again, needs a message the person sent since the last launch, as the launch guard holds. Without one it SHALL start nothing and SHALL name the next run and the command that starts it.
+
+#### Scenario: Ways, failure — a standing order does not reach past its first run
+
+- **GIVEN** the person wrote `ship alpha, then beta`, the run of `alpha` has ended, and no message of theirs has come since it was launched
+- **WHEN** the session looks at what is next
+- **THEN** the skill's text has it start nothing, and say that `/interlock:ship beta` from the person starts the next run
+- **AND** the launch guard refuses that launch, so the text promises no run that the guard would stop
+
 ### Requirement: Every skill text that can lead to a ship launch SHALL hold the same rule
 
 The sentence in `skills/ship/SKILL.md` that authorizes the launch SHALL make the person's request its condition. `skills/dispatch/SKILL.md` SHALL route to the ship skill, SHALL name no Workflow call of its own, and SHALL ask for the person's own message in its ship row. `skills/spec/continuity.md` SHALL count `--continue` only when the person's own message carried it, and SHALL otherwise end at the checkpoint.

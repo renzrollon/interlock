@@ -40,7 +40,10 @@ test('docs/04 has a heading for the stop and for each new line', () => {
 test('docs/04 names the exit code of a stop, the MCP line and the lock', () => {
   const text = assertHolds('docs/04-when-it-stops.md', [
     'MCP IN REACH (claude, spec session)',
-    '.claude/ship/headless.lock'
+    '.claude/ship/headless.lock',
+    'is no interlock-run, that run was killed',
+    'on another machine or in another container',
+    'are ticked as done, and nobody has built it'
   ])
   assert.match(text, /\bexit(s| code)?\s*`?3(?!\d)/i)
 })
@@ -49,7 +52,10 @@ test('docs/05 says what a headless run accepts and what tests cannot show', () =
   const text = assertHolds('docs/05-continuity.md', [
     'trusted input',
     '--allow-high-risk',
-    'one headless run at a time'
+    'one headless run at a time',
+    'can be loaded or run',
+    '`lib/CLAUDE.local.md`',
+    '`.git/`'
   ])
   assert.match(text, INTENT_FLAG)
   assert.match(text, /tests? cannot (show|tell|prove)/i)

@@ -75,8 +75,13 @@
 //   --fixture-no-disallowed-tools-flag  a CLI that does not know `--disallowedTools`: its
 //                         help omits the option and an invocation passing either spelling
 //                         is rejected. The default help lists both spellings on one line
-//   --fixture-record-argv=FILE  append one JSON line, `{ argv, stdin }`, for each `-p`
-//                         invocation, in the order they ran
+//   --fixture-no-session-id-flag  a CLI that does not know `--session-id`: its help omits
+//                         the option and an invocation passing it is rejected. The default
+//                         help lists it, and a session sent one reports that id as its own
+//   --fixture-no-budget-flag  the same for `--max-budget-usd`
+//   --fixture-record-argv=FILE  append one JSON line, `{ argv, stdin, env }`, for each `-p`
+//                         invocation, in the order they ran; `env` holds the names a spec
+//                         session's environment changes
 //   --fixture-commit=real|refused  with `--fixture-ship`: the commit step's answer commits
 //                         the tree and returns its id, or is git's refusal
 //
@@ -88,9 +93,15 @@
 //                         difference: needs-human, blockers, unmapped, no-gate,
 //                         three-gates, edit-after-gate, no-snapshot, ready-exit-1,
 //                         two-changes, outside, sibling, settings, commit, high,
-//                         critical. These write no change: no-change, exit-1, slow
-//                         (pair it with `--fixture-delay`). `existing` edits the
-//                         `tasks.md` of an `add-a-flag` the test created first
+//                         critical, wide, warned, autonomy (records its gate's verdict
+//                         with `interlock autonomy`), ticked (its one task is marked done). These write no change: no-change,
+//                         exit-1, slow (pair it with `--fixture-delay`). `existing` edits
+//                         the `tasks.md` of an `add-a-flag` the test created first
+//   --fixture-spec-files=FILE  after its gate, the session also writes the files of this
+//                         JSON object, `{ "<path>": "<text>" }`
+//   --fixture-spec-followup  work left in the background starts one more turn: `result` is
+//                         that turn's text, and the hand-off is in `earlier_results`, as
+//                         Claude Code 2.1.353 prints it
 //   --fixture-spec-cost=N  the envelope's `total_cost_usd`
 //   --fixture-spec-usage=over-one-dollar  a `usage` of the main session's turns beside a
 //                         per-model breakdown, lifetime fields included, that prices
@@ -150,6 +161,12 @@ if (has('--help')) {
     if (!has('--fixture-no-disallowed-tools-flag')) {
       lines.push('  --disallowedTools, --disallowed-tools <tools...>')
     }
+    if (!has('--fixture-no-session-id-flag')) {
+      lines.push('  --session-id <uuid>         Use a specific session ID for the conversation')
+    }
+    if (!has('--fixture-no-budget-flag')) {
+      lines.push('  --max-budget-usd <amount>   Maximum dollar amount to spend on API calls')
+    }
     if (!has('--fixture-no-permission-prompts-flag')) {
       lines.push('  --permission-prompts <target>  Where permission prompts go (none to never ask)')
     }
@@ -178,6 +195,12 @@ if (has('--help')) {
   has('--strict-mcp-config')
 ) {
   process.stderr.write("error: unknown option '--strict-mcp-config'\n")
+  process.exit(1)
+} else if (has('--fixture-no-session-id-flag') && has('--session-id')) {
+  process.stderr.write("error: unknown option '--session-id'\n")
+  process.exit(1)
+} else if (has('--fixture-no-budget-flag') && has('--max-budget-usd')) {
+  process.stderr.write("error: unknown option '--max-budget-usd'\n")
   process.exit(1)
 } else if (has('--fixture-no-disallowed-tools-flag') && (has('--disallowedTools') || has('--disallowed-tools'))) {
   process.stderr.write("error: unknown option '--disallowedTools'\n")
@@ -262,7 +285,9 @@ const KNOWN_OPTIONS = new Set([
   '--strict-mcp-config',
   '--allowedTools',
   '--disallowedTools',
-  '--disallowed-tools'
+  '--disallowed-tools',
+  '--session-id',
+  '--max-budget-usd'
 ])
 for (const arg of argv) {
   if (!arg.startsWith('-') || arg.startsWith('--fixture-')) continue
@@ -279,7 +304,7 @@ if (has('--permission-prompts') && valueOf('--permission-prompts') !== 'none') {
 
 /** The model this session was sent, or the id the real CLI would default to. */
 const ROUTED_MODEL = valueOf('--model') || 'claude-sonnet-5-5'
-const SESSION_ID = valueOf('--fixture-session') || `sess-${process.pid}`
+const SESSION_ID = valueOf('--fixture-session') || valueOf('--session-id') || `sess-${process.pid}`
 const ERROR_SUBTYPE = valueOf('--fixture-error-subtype')
 
 if (has('--fixture-transcript') || valueOf('--fixture-transcript')) {
@@ -362,7 +387,8 @@ const INTERLOCK_CLI = fileURLToPath(new URL('../../../cli/interlock', import.met
 const SPEC_NO_CHANGE = ['no-change', 'exit-1', 'slow']
 const SPEC_READY = [
   'ready', 'needs-human', 'blockers', 'unmapped', 'no-gate', 'three-gates', 'edit-after-gate',
-  'no-snapshot', 'ready-exit-1', 'two-changes', 'outside', 'sibling', 'settings', 'commit', 'high', 'critical'
+  'no-snapshot', 'ready-exit-1', 'two-changes', 'outside', 'sibling', 'settings', 'commit', 'high', 'critical',
+  'wide', 'warned', 'autonomy', 'ticked'
 ]
 
 /** The last line a session that writes nothing prints, after a claim and a question. */
@@ -373,6 +399,9 @@ const SPEC_NOTHING_WRITTEN =
 /** The files of a change `interlock ready` allows, but for what `name` changes. */
 function writeChange(change, name) {
   const base = `openspec/changes/${change}`
+  // What `openspec new change` writes (2.0.0): the config only where there is none.
+  if (!existsSync('openspec/config.yaml')) write('openspec/config.yaml', 'schema: spec-driven')
+  write(`${base}/.openspec.yaml`, 'schema: spec-driven\ncreated: 2026-12-27')
   const rows = ['| D1 | What is the flag called? | agent_resolved | `--verbose`. | default: headless run, nobody was asked |']
   if (name === 'needs-human') rows.push('| D2 | May the flag print stored records? | needs_human | — | — |')
   write(
@@ -387,7 +416,8 @@ function writeChange(change, name) {
   )
   write(
     `${base}/tasks.md`,
-    `# Tasks\n\n- [ ] 1.1 ${name === 'unmapped' ? 'Add the option to lib/a.mjs' : 'Add the flag: The flag is accepted'}`
+    `# Tasks\n\n- [${name === 'ticked' ? 'x' : ' '}] 1.1 ${name === 'unmapped' ? 'Add the option to lib/a.mjs' : 'Add the flag: The flag is accepted'}` +
+      (name === 'wide' ? Array.from({ length: 60 }, (_, i) => `\n- [ ] 1.${i + 2} Add part ${i + 2} to lib/a.mjs`).join('') : '')
   )
   write(
     `${base}/decisions.md`,
@@ -407,7 +437,7 @@ function writeChange(change, name) {
  *
  * @returns {string} the findings file's name
  */
-function gate(secondsAgo, blocked) {
+function gate(secondsAgo, blocked, warned = false) {
   const stamp = new Date(Date.now() - secondsAgo * 1000).toISOString().replace(/[-:]/g, '').slice(0, 15).replace('T', '-')
   const file = `review-artifacts-${SPEC_CHANGE}-${stamp}.json`
   write(`.claude/metrics/${file}`, {
@@ -420,11 +450,19 @@ function gate(secondsAgo, blocked) {
           title: 'the flag has no stated default',
           description: 'a fixture blocker'
         }]
-      : []
+      : warned
+        ? [{
+            severity: 'warning',
+            file: `openspec/changes/${SPEC_CHANGE}/design.md`,
+            line: 3,
+            title: 'the flag could be named better',
+            description: 'a fixture warning'
+          }]
+        : []
   })
   const ran = spawnSync(
     process.execPath,
-    [INTERLOCK_CLI, 'gate', '--findings', `.claude/metrics/${file}`, '--metrics', SPEC_CHANGE, '--stage', 'artifacts', '--json'],
+    [INTERLOCK_CLI, 'gate', '--findings', `.claude/metrics/${file}`, '--metrics', SPEC_CHANGE, '--stage', 'artifacts', '--reviewer', 'agent', '--json'],
     { encoding: 'utf8' }
   )
   if (ran.status !== (blocked ? 1 : 0) || !existsSync(join('.claude', 'metrics', 'snapshots', file))) {
@@ -455,13 +493,18 @@ function specSession(name) {
       gate(2, true)
       gate(1, true)
     }
-    const file = gate(0, name === 'blockers')
+    const file = gate(0, name === 'blockers', name === 'warned')
     if (name === 'no-snapshot') unlinkSync(join('.claude', 'metrics', 'snapshots', file))
   }
   if (name === 'edit-after-gate') appendFileSync(`openspec/changes/${SPEC_CHANGE}/design.md`, 'A line added after the gate.\n')
   if (name === 'outside') appendFileSync('src/app.js', '// written by the spec session\n')
   if (name === 'sibling') appendFileSync('openspec/changes/demo-change/design.md', 'A line from another session.\n')
   if (name === 'settings') write('.claude/settings.local.json', { permissions: {} })
+  if (name === 'autonomy') {
+    execFileSync(process.execPath, [INTERLOCK_CLI, 'autonomy', 'clean', 'review-artifacts', 'explore', 'spec'], { stdio: 'ignore' })
+  }
+  const files = valueOf('--fixture-spec-files')
+  if (files) for (const [path, text] of Object.entries(JSON.parse(readFileSync(files, 'utf8')))) write(path, text)
   if (name === 'commit') {
     execFileSync('git', ['-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'from the spec session'])
   }
@@ -503,7 +546,11 @@ process.stdin.on('data', chunk => {
 })
 process.stdin.on('end', () => {
   const argvLog = valueOf('--fixture-record-argv')
-  if (argvLog) appendLocked(argvLog, `${JSON.stringify({ argv, stdin: prompt })}\n`)
+  if (argvLog) {
+    const names = ['CLAUDE_CODE_BRIDGE_SESSION_ID', 'CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS', 'INTERLOCK_PLUGIN_DATA']
+    const env = Object.fromEntries(names.map(name => [name, process.env[name] ?? null]))
+    appendLocked(argvLog, `${JSON.stringify({ argv, stdin: prompt, env })}\n`)
+  }
   if (!prompt.trim()) {
     process.stderr.write('fake-claude: the prompt must arrive on stdin, never as argv\n')
     process.exit(64)
@@ -557,6 +604,10 @@ process.stdin.on('end', () => {
         process.exit(64)
       }
       if (!ERROR_SUBTYPE) envelope.result = text
+      if (has('--fixture-spec-followup')) {
+        envelope.earlier_results = [text]
+        envelope.result = 'The background check has ended. Nothing changed.'
+      }
       if (name === 'exit-1' || name === 'ready-exit-1') process.exitCode = 1
     }
   }

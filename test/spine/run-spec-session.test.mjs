@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { serializeLedger } from '../../lib/ledger.mjs'
 import { appendRunLogEvent } from '../../lib/run-log.mjs'
 import { DEMO_CHANGE, handoffFor, makeRepo, runShip, trajectory } from '../helpers/ship-harness.mjs'
 
@@ -337,4 +338,21 @@ test('the summary of a completed run carries the SPEC SESSION NOT COUNTED line',
   const { output } = await runShip({ cliBin: cliWithRecord(t, record) })
   assert.match(output, /SHIP COMPLETE/)
   assert.ok(output.includes('SPEC SESSION NOT COUNTED:'), output)
+})
+
+test('the close of a run that a spec session began lists every default and asks for a person to read it', async t => {
+  const rows = Array.from({ length: 9 }, (_, i) => ({
+    id: 'D1',
+    question: `Question ${i + 1}?`,
+    class: 'agent_resolved',
+    resolution: 'Yes',
+    evidence: 'default: headless run, nobody was asked'
+  }))
+  const ledger = serializeLedger(DEMO_CHANGE, rows)
+  const headless = await runShip({ cliBin: cliWithRecord(t, recordFile(t, twoModels())), repo: { ledger } })
+  assert.equal(headless.output.split('\n').filter(l => /^ {2}D1 by default/.test(l)).length, rows.length, headless.output)
+  assert.match(headless.output, /^ {2}needs a person: .*run\.integrity/m, headless.output)
+  const named = await runShip({ repo: { ledger } })
+  assert.ok(named.output.split('\n').filter(l => /^ {2}D1 by default/.test(l)).length < rows.length, named.output)
+  assert.doesNotMatch(named.output, /^ {2}needs a person: .*run\.integrity/m, named.output)
 })

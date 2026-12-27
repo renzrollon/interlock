@@ -24,7 +24,7 @@ Both need Remote Control to be connected. No push comes while you type in the co
 
 A spec run that ends at [the checkpoint](./02-the-checkpoint.md) closes with a reading of the change. It is in the last message, in the files' own words: why, what changes, the choices made for you, what the artifact review found and in which file, the work, and how to answer. A long section is shortened inside its items, and the reading says how much it cut. To print it again, ask for `interlock checkpoint <change> --read`.
 
-While Remote Control is connected, the run also asks for one push, `Interlock: <change> is waiting for you to read it`. The words name the change and nothing else, because a push shows on a locked screen. When none went out, the run prints [`PUSH NOT SENT`](./04-when-it-stops.md#push-not-sent) with the reason.
+While Remote Control is connected, the run also asks for one push, `Interlock: <change> is waiting for you to read it`. The words name the change and nothing else, because a push shows on a locked screen. When none went out, the run prints [`PUSH NOT SENT`](./04-when-it-stops.md#push-not-sent) with the reason. The push goes out a little before the message it announces. When you open the session and the message is not there, ask for `interlock checkpoint <change> --read`.
 
 A message that begins `NOT REVIEWED IN THIS RUN:` means [no review of that run gave a verdict](./04-when-it-stops.md#not-reviewed-in-this-run).
 
@@ -35,10 +35,10 @@ The spec pane, the status line and their notifications are drawn on the computer
 Nothing is waiting on a timer: the run has ended its turn, and your next message is the answer.
 
 - **It is right:** send `/interlock:ship <change>`.
-- **It is not right:** send what is wrong, in your own words.
+- **It is not right:** send what is wrong, in your own words. The session changes the text, has the change reviewed once more, and closes with a new reading. When the idea itself is wrong, it starts a new change from your words.
 - **You want to see more:** ask for `proposal.md`, `design.md`, `tasks.md`, `decisions.md` or a file under `specs/`.
 
-Only you can say that this is the right change. Only your own message starts a ship run: a message that Claude Code marks as another session's, an agent's or a channel's starts nothing by itself.
+Only you can say that this is the right change. Only your own message starts a ship run: a message that Claude Code marks as another session's, an agent's or a channel's starts nothing by itself. `Looks good` alone starts none either: send the command, or say `ship it`.
 
 ## What Claude Duet can and cannot do
 
@@ -61,7 +61,7 @@ A message that arrives as your own cannot be told from one you typed. The readin
 
 ## What a batch and a paused run leave on the phone
 
-A `--batch` run ends with its card and no push. To read one change, ask for `interlock checkpoint <change> --read`. To be told, add `tell me when it ends` to your request.
+A `--batch` run ends with its card and no push. To read one change, ask for `interlock checkpoint <change> --read`. To be told, add `tell me when it ends` to your request. A batch named by issues takes no other word beside the references, so ask for that in a message of its own once the run has started.
 
 A `--continue` run that pauses ends with its questions, and no reading. When they are a question card, `Push when actions required` covers them. A `--continue` run that is sent back to the checkpoint closes with the reading.
 
@@ -89,4 +89,4 @@ Nothing asks for a push at the end of a ship run. Add `tell me when it ends` to 
 
 ## Next
 
-[**04 — When it stops**](./04-when-it-stops.md) explains every line a run can print. [**02 — The checkpoint**](./02-the-checkpoint.md) is how to read a change.
+[**04 — When it stops**](./04-when-it-stops.md) explains the lines a run can print. [**02 — The checkpoint**](./02-the-checkpoint.md) is how to read a change.

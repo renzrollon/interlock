@@ -31,12 +31,13 @@
 //
 // and one that has no counterpart there:
 //
-//   the headless   with `--intent`, one spec session before any run exists: the
-//   phase          lock, what the tree and two directories held before and
-//                  after it, and `interlock ready`. Whether the change is built
-//                  is decided in `lib/headless.mjs`, from those, and until
-//                  `run start` has answered this file ends the run itself
-//                  (run-headless-from-intent-to-commit D10, D17).
+//   the headless   with `--intent`, one spec session before any run exists: what
+//   phase          the root held before and after it (`lib/headless-root.mjs`),
+//                  `interlock ready` and `interlock validate`. Whether the change
+//                  is built is decided in `lib/headless.mjs`, from those, and
+//                  until `run start` has answered this file ends the run itself.
+//                  Its lock is held until this process ends
+//                  (run-headless-from-intent-to-commit D10, D17, D27).
 //
 // Everything else — wave order, caps, verdicts, the review, the receipt — is
 // behind `runCli` on purpose, so a second host cannot quietly grow a second copy
@@ -48,20 +49,9 @@
 //   INTERLOCK_ACP_COMMAND="my-acp-agent" interlock-run <change> --host acp
 
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  readlinkSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync
-} from 'node:fs'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { laneEnv } from '../lib/host.mjs'
 import { createHost, drivesClaudeBinary, HOST_IDS, HOSTS } from '../lib/host/registry.mjs'
 import { MODEL_MAP_ENV } from '../lib/host/model-map.mjs'
@@ -74,20 +64,47 @@ import {
   decide,
   EXIT_STOPPED,
   gateMismatch,
+  HEARTBEAT_MS,
   headlessRunBanner,
   INTENT_FILE,
   intentRefusal,
   LOCK_FILE,
+  METRICS_DIR,
   newChanges,
   newestFindings,
+  noBudgetBanner,
+  oneChange,
+  PLAN_FILES,
+  reviewBanner,
+  runningLine,
+  sessionLines,
+  sessionOf,
+  sessionSaidBanner,
   sessionTimeoutMs,
+  SPEC_SESSION_DENIED,
   SPEC_SESSION_FILE,
   SPEC_SESSION_LABEL,
   specPrompt,
+  specSessionEnv,
+  startedLine,
   stopLines,
   treeDrift,
+  ungatedBanner,
+  ungatedFiles,
   wideLines
 } from '../lib/headless.mjs'
+import {
+  changePaths,
+  dropLock,
+  noteInLock,
+  openspecDataDir,
+  readOpenRun,
+  readReview,
+  readState,
+  rootRefusal,
+  takeLock,
+  validateChange
+} from '../lib/headless-root.mjs'
 
 const WORK = '.claude/ship'
 
@@ -127,7 +144,8 @@ Flags:
                          headless run's spec session too
   --max-parallel <n>     cap the planner's batch width
   --max-spend-usd <n>    halt before a batch once the counted spend reaches n
-                         US dollars at list price (default: no ceiling)
+                         US dollars at list price (default: no ceiling). A
+                         headless run's spec session is given n as its budget
   --solo                 plan the whole change as one lane (mutually exclusive
                          with --waves; neither lets the classifier recommend)
   --waves                force the waves shape even for a small change
@@ -180,6 +198,7 @@ Exit codes:
 // --- invocation -------------------------------------------------------------
 
 const VALUE_FLAGS = new Set(['change', 'host', 'acp-command', 'root', 'max-parallel', 'max-spend-usd', 'timeout-ms'])
+const INTENT_FLAGS = new Set(['intent', 'intent-file'])
 
 function parseArgv(argv) {
   const flags = {}
@@ -203,7 +222,7 @@ function parseArgv(argv) {
       continue
     }
     // The intent is data: the next word is its value whatever it begins with.
-    if ((body === 'intent' || body === 'intent-file') && i + 1 < argv.length) {
+    if (INTENT_FLAGS.has(body) && i + 1 < argv.length) {
       flags[body] = argv[++i]
       continue
     }
@@ -245,8 +264,12 @@ function refuse(message) {
   process.exit(2)
 }
 
-for (const name of Object.keys(flags)) {
+for (const [name, value] of Object.entries(flags)) {
   if (!KNOWN_FLAGS.has(name)) refuse(`unknown flag --${name}`)
+  // `--no-commit=true` would read as not passed, and the run would commit.
+  if (typeof value === 'string' && !VALUE_FLAGS.has(name) && !INTENT_FLAGS.has(name)) {
+    refuse(`--${name} takes no value (got ${JSON.stringify(value)}): pass it alone, or leave it out`)
+  }
 }
 
 // A ceiling that is no amount is refused with the CLI's own message, and here: `run start`
@@ -354,10 +377,15 @@ const effortRouting = []
 // What the host observed about each spawn of the CURRENT step, copied off the
 // adapter's `spawn-done` / `spawn-failed` events as `{ label, ...host }` and
 // handed to the CLI on its own channel, `--host-records`, beside — never inside
-// — the results (design D7). This file reads no field of a record: which lane
-// was stopped, denied or served by another model is the CLI's decision. An
-// adapter that reports no host leaves the list empty and every lane unobserved.
+// — the results (design D7). This file reads no field of a lane's record: which
+// lane was stopped, denied or served by another model is the CLI's decision. The
+// one record it reads is the spec session's, which belongs to no run yet, and
+// `sessionOf` is what reads it. An adapter that reports no host leaves the list
+// empty and every lane unobserved.
 let hostRecords = []
+
+// What a spec session that failed printed: the one failure no step's close names.
+let specSessionError = null
 
 // A runner killed with SIGINT or SIGTERM closes the run through `stop()` like
 // any other halt, so it leaves a receipt, a terminal trajectory event and a
@@ -392,12 +420,19 @@ function onSignal(signal) {
     process.exit(1)
   })
 }
-process.once('SIGINT', () => onSignal('SIGINT'))
-process.once('SIGTERM', () => onSignal('SIGTERM'))
+// Every one of them, not the first alone: with no listener left, a second Ctrl+C
+// would kill the runner in the middle of its close.
+process.on('SIGINT', () => onSignal('SIGINT'))
+process.on('SIGTERM', () => onSignal('SIGTERM'))
+
+// Whoever read this output may go away: `| head`, a closed pipe, a lost connection.
+// The run goes on without them, and what it did is on disk.
+for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {})
 
 // Refusal comes BEFORE anything is created or written. A run that started and
 // then discovered it had no host would already have a manifest, a briefing and a
 // trajectory describing a run that never happened.
+const hostEnv = laneEnv(process.env)
 let host
 try {
   if (!hostId) {
@@ -407,7 +442,7 @@ try {
     ...(hostId === 'acp' && typeof flags['acp-command'] === 'string'
       ? { command: flags['acp-command'] }
       : {}),
-    env: laneEnv(process.env),
+    env: hostEnv,
     cwd: root,
     timeoutMs: Number.isInteger(Number.parseInt(String(flags['timeout-ms'] ?? ''), 10))
       ? Number.parseInt(String(flags['timeout-ms']), 10)
@@ -432,6 +467,7 @@ try {
       ) {
         hostRecords.push({ label: event.label, ...event.host })
       }
+      if (event && event.type === 'spawn-failed' && event.label === SPEC_SESSION_LABEL) specSessionError = event.error
       if (event && event.type === 'effort-routing') {
         effortRouting.push(event)
         if (verbose) {
@@ -679,13 +715,8 @@ function spawnAll(step) {
 // --- the headless phase -----------------------------------------------------
 //
 // One spec session, then what code can establish about what it left. Nothing
-// here reads what the session printed, and every decision is `lib/headless.mjs`'s.
-
-/** The settings a build's lanes load, hashed whether or not git lists them. */
-const SETTINGS_FILES = ['.claude/settings.json', '.claude/settings.local.json']
-const METRICS = '.claude/metrics'
-
-const sha256 = data => createHash('sha256').update(data).digest('hex')
+// here acts on what the session printed, and every decision is
+// `lib/headless.mjs`'s over what `lib/headless-root.mjs` read.
 
 const firstLine = err => String((err && err.stderr) || (err && err.message) || err).trim().split('\n')[0]
 
@@ -697,73 +728,13 @@ function parseJson(text) {
   }
 }
 
-/** The hash of a listed path's content; null for one that is gone or has none. */
-function hashOf(path) {
-  const stat = lstatSync(path, { throwIfNoEntry: false })
-  if (stat?.isSymbolicLink()) return sha256(`link:${readlinkSync(path)}`)
-  return stat?.isFile() ? sha256(readFileSync(path)) : null
-}
-
-/** `HEAD`, the branch and every path git reports, each with its content's hash (D15). */
-function readTree() {
-  const git = args =>
-    execFileSync('git', ['--no-optional-locks', ...args], {
-      cwd: root,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      maxBuffer: 256 * 1024 * 1024
-    })
-  try {
-    // Git names paths from the top of the checkout; the excused directories are
-    // named from this root, so the two are brought together here.
-    const here = realpathSync(root)
-    let top = here
-    while (!existsSync(join(top, '.git')) && dirname(top) !== top) top = dirname(top)
-    const headers = git(['status', '--porcelain=v2', '--branch', '--untracked-files=no'])
-    const header = name => new RegExp(`^# branch\\.${name} (.*)$`, 'm').exec(headers)?.[1] ?? null
-    const entries = {}
-    const listed = git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'])
-    for (const row of listed.split('\0').filter(Boolean)) {
-      const path = join(top, row.slice(3))
-      entries[relative(here, path).split(sep).join('/')] = { status: row.slice(0, 2), hash: hashOf(path) }
-    }
-    for (const file of SETTINGS_FILES) {
-      const path = join(here, file)
-      // Followed through a link: the lanes load the content, wherever it is.
-      if (existsSync(path)) entries[file] = { status: entries[file]?.status ?? '', hash: sha256(readFileSync(path)) }
-    }
-    return { entries, head: header('oid'), branch: header('head'), error: null }
-  } catch (err) {
-    return { entries: {}, head: null, branch: null, error: `git status failed: ${firstLine(err)}` }
-  }
-}
-
-/** The names in a directory; one that does not exist is empty, any other failure throws. */
-function listing(dir, keep = () => true) {
-  try {
-    return readdirSync(join(root, dir), { withFileTypes: true }).filter(keep).map(entry => entry.name)
-  } catch (err) {
-    if (err.code === 'ENOENT') return []
-    throw new Error(`${dir} cannot be read (${err.code || err.message})`)
-  }
-}
-
-/** The two listings and the tree, or `tree.error` saying what could not be read. */
-function readState() {
-  try {
-    const changes = listing('openspec/changes', entry => entry.isDirectory())
-    const metrics = listing(METRICS)
-    return { changes, metrics, tree: readTree() }
-  } catch (err) {
-    return { changes: [], metrics: [], tree: { entries: {}, error: err.message } }
-  }
-}
-
-function releaseLock() {
-  if (!unstarted?.locked) return
-  unstarted.locked = false
-  rmSync(join(root, LOCK_FILE), { force: true })
-}
+// The lock marks the root for the whole run, its build included, so it goes on
+// every way out of this process, an exception's too. A way out that leaves a spec
+// session behind keeps it, on purpose: that session may still be writing.
+let locked = false
+process.on('exit', () => {
+  if (locked && !unstarted?.inFlight) dropLock(root)
+})
 
 /**
  * Give a signal that arrived during the synchronous reads its turn. It ends the
@@ -771,36 +742,31 @@ function releaseLock() {
  */
 const pendingSignal = () => new Promise(done => setTimeout(done, 10))
 
-/** Exit 2 before the session, with no lock left behind. */
-function refuseRoot(message) {
-  releaseLock()
+/** Exit 2 before the session. Ctrl+C reaches git too, and a read it killed is not a root that cannot be read. */
+async function refuseRoot(message) {
+  await pendingSignal()
   refuse(message)
 }
 
-/** One headless run at a time in a root, taken with an exclusive write (D27). */
-function takeLock() {
+/**
+ * Keep the spec session's record whatever its ending: its id, its cost, how the
+ * headless run ended and what it was asked to build. `run start` reads its usage.
+ */
+function recordSession(ending, why) {
+  const { record, asked, change, startedAt } = unstarted
+  write(SPEC_SESSION_FILE, {
+    ...(record ?? { sessionId: asked }),
+    headless: { ending, why, change, intent: intentBytes.toString('utf8'), startedAt, endedAt: new Date().toISOString() }
+  })
+}
+
+/** The same, on a way out that a record nobody could write must not stop. */
+function recordOnTheWayOut(ending, why) {
+  if (!unstarted.startedAt) return
   try {
-    mkdirSync(join(root, WORK), { recursive: true })
-    writeFileSync(
-      join(root, LOCK_FILE),
-      JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }) + '\n',
-      { flag: 'wx' }
-    )
-    unstarted.locked = true
+    recordSession(ending, why)
   } catch (err) {
-    if (err.code !== 'EEXIST' || !existsSync(join(root, LOCK_FILE))) {
-      refuse(`${WORK} cannot be written (${err.code || err.message}), so ${LOCK_FILE} was not taken`)
-    }
-    let holder = null
-    try {
-      holder = parseJson(readFileSync(join(root, LOCK_FILE), 'utf8'))
-    } catch {
-      // The message below says the holder is not known.
-    }
-    refuse(
-      `another headless run holds ${LOCK_FILE} (pid ${holder?.pid ?? 'not known'}, started ` +
-        `${holder?.startedAt ?? 'not known'}): wait for it, or delete that file once no spec session is running here`
-    )
+    banners.push(`SPEC SESSION NOT RECORDED: ${SPEC_SESSION_FILE} cannot be written (${err.code || err.message})`)
   }
 }
 
@@ -810,38 +776,24 @@ function takeLock() {
  * session that has not returned may still be writing, so its lock is left.
  */
 function haltUnstarted(reason) {
-  const { session, inFlight, change } = unstarted
-  const out = [`SHIP HALTED — ${reason}`, '', '  No run was started, so there is no close and nothing was recorded.']
+  const { session, inFlight, change, asked } = unstarted
+  recordOnTheWayOut('halted', reason)
+  const out = [`SHIP HALTED — ${reason}`, '', '  No run was started, so there is no close.']
   if (change) out.push(`  change: openspec/changes/${change}/`)
-  if (session) {
-    if (session.sessionId) out.push(`  session: ${session.sessionId}`)
-    if (session.lastLine) out.push(`  session said: ${session.lastLine}`)
-    out.push(
-      session.hostCostUsd === null
-        ? '  spec session cost: not reported by the host'
-        : `  spec session cost: ${session.hostCostUsd} USD (the host's own figure)`
-    )
-  }
+  if (session || inFlight) out.push(...sessionLines(session ?? { sessionId: asked }))
   if (inFlight) {
     out.push(`  ${LOCK_FILE} is left: the spec session may still be writing. Delete it once that session has ended.`)
-  } else {
-    releaseLock()
   }
   log([...out, '', ...banners].join('\n'))
   process.exit(1)
 }
 
 /** A stop before code: no run, so nothing to close and nothing to undo (D16). */
-async function declineBuild(verdict, { session, findings }) {
-  let wide = []
-  if (verdict.change) {
-    const asked = await host.runCli(['validate', verdict.change, '--root', '.', '--json'])
-    wide = wideLines(parseJson(asked.stdout))
-  }
+async function declineBuild(verdict, found) {
   // Exit 3 says code looked and declined, which a signalled run did not.
   await pendingSignal()
-  releaseLock()
-  log(stopLines(verdict, { session, findings, banners, wideLines: wide }).join('\n'))
+  recordOnTheWayOut('stopped', verdict.why)
+  log(stopLines(verdict, { ...found, banners }).join('\n'))
   process.exit(EXIT_STOPPED)
 }
 
@@ -850,93 +802,113 @@ async function declineBuild(verdict, { session, findings }) {
  * with the session's record on disk for `run start`; a stop exits here.
  */
 async function headlessPhase() {
-  takeLock()
-  const before = readState()
-  if (before.tree.error) {
-    // Ctrl+C reaches `git` too, and a read it killed is not an unreadable tree.
-    await pendingSignal()
-    refuseRoot(before.tree.error)
-  }
+  // What is known now is refused now: nothing is written and nothing is paid for.
+  const refusal = rootRefusal(root, { commits: !noCommit && !applyOnly, env: hostEnv })
+  if (refusal) await refuseRoot(refusal)
+  const taken = takeLock(root)
+  if (taken) await refuseRoot(taken)
+  locked = true
+  const before = readState(root)
+  if (before.tree.error) await refuseRoot(before.tree.error)
   try {
     writeFileSync(join(root, INTENT_FILE), intentBytes)
   } catch (err) {
-    refuseRoot(`${INTENT_FILE} cannot be written (${err.code || err.message})`)
+    await refuseRoot(`${INTENT_FILE} cannot be written (${err.code || err.message})`)
   }
 
-  // Everything from the lock to here ran with no turn of the event loop, so a
-  // signal sent during it is still waiting. Take it now, while no session is in
-  // flight: the halt then releases the lock and nothing was paid for.
+  // Everything to here ran with no turn of the event loop, so a signal sent during
+  // it is still waiting. Take it now, while no session is in flight: the halt then
+  // removes the lock and nothing was paid for.
   await pendingSignal()
 
   // What the host cannot hold for this one spawn, which no lane's banner covers.
   banners.push(...(host.specSessionBanners || []))
+  const ceiling = flags['max-spend-usd'] === undefined ? null : Number(flags['max-spend-usd'])
+  if (ceiling !== null && !host.specSessionFlags?.budget) banners.push(noBudgetBanner(hostId))
   const timeoutMs = sessionTimeoutMs({ flag: flags['timeout-ms'], env: process.env })
-  log(`spec session started on ${hostId}; timeout ${timeoutMs} ms; nothing more prints until it ends`)
-  unstarted.inFlight = true
+  // Chosen before the session, so that a run cut short still names it.
+  const asked = host.specSessionFlags?.sessionId ? randomUUID() : null
+  const started = Date.now()
+  Object.assign(unstarted, { asked, startedAt: new Date(started).toISOString(), inFlight: true })
+  log(startedLine({ hostId, sessionId: asked, timeoutMs }))
+  const heartbeat = setInterval(
+    () => log(runningLine({ sessionId: asked, elapsedMs: Date.now() - started, timeoutMs })),
+    HEARTBEAT_MS
+  )
   await host.spawn({
     label: SPEC_SESSION_LABEL,
     prompt: specPrompt({ tddMode }),
-    disallowedTools: ['AskUserQuestion'],
-    keepLastLine: true,
-    timeoutMs
-  })
-  unstarted.inFlight = false
-  const record = hostRecords.find(r => r.label === SPEC_SESSION_LABEL)
-  const session = {
-    exitCode: record?.exitCode ?? null,
-    timedOut: record?.timedOut === true,
-    isError: record?.isError === true,
+    disallowedTools: SPEC_SESSION_DENIED,
+    keepLastLine: 'HEADLESS:',
     timeoutMs,
-    sessionId: record?.sessionId ?? null,
-    hostCostUsd: record?.hostCostUsd ?? null,
-    lastLine: record?.lastLine ?? null
-  }
-  unstarted.session = session
+    sessionId: asked,
+    maxBudgetUsd: ceiling,
+    env: specSessionEnv({ env: hostEnv, dataDir: openspecDataDir(hostEnv) }),
+    onStart: pid => noteInLock(root, { sessionPid: pid, sessionId: asked })
+  })
+  clearInterval(heartbeat)
+  const record = hostRecords.find(r => r.label === SPEC_SESSION_LABEL) ?? null
+  const session = sessionOf(record, { asked, timeoutMs, error: specSessionError })
+  Object.assign(unstarted, { inFlight: false, record, session })
 
-  const after = readState()
+  const after = readState(root)
   const changes = newChanges(before.changes, after.changes)
-  const change = changes.length === 1 ? changes[0] : null
+  const change = oneChange(changes)
   unstarted.change = change
   const findings = change ? newestFindings(before.metrics, after.metrics, change) : { file: null, rounds: 0 }
-  const findingsPath = findings.file ? `${METRICS}/${findings.file}` : null
+  const findingsPath = findings.file ? `${METRICS_DIR}/${findings.file}` : null
 
   let mismatch = null
-  if (findings.file) {
+  let ungated = { loaded: [], extra: [] }
+  if (change) {
     try {
-      const kept = join(root, METRICS, 'snapshots', findings.file)
-      const snapshot = existsSync(kept) ? readFileSync(kept, 'utf8') : null
-      mismatch = gateMismatch(snapshot, change, readChangeFiles(join(root, 'openspec', 'changes', change), root))
+      const files = readChangeFiles(join(root, 'openspec', 'changes', change), root)
+      ungated = ungatedFiles(changePaths(root, change), files.map(f => f.path))
+      if (findings.file) {
+        const kept = join(root, METRICS_DIR, 'snapshots', findings.file)
+        mismatch = gateMismatch(existsSync(kept) ? readFileSync(kept, 'utf8') : null, change, files)
+      }
     } catch (err) {
       mismatch = `it cannot be compared: ${firstLine(err)}`
     }
   }
 
   let ready = null
+  let wide = []
+  let ticked = 0
   if (change) {
-    const asked = await host.runCli([
-      'ready',
-      change,
-      ...(findingsPath ? ['--findings', findingsPath] : []),
-      '--root',
-      '.',
-      '--json'
-    ])
-    ready = parseJson(asked.stdout)
+    const gate = findingsPath ? ['--findings', findingsPath] : []
+    ready = parseJson((await host.runCli(['ready', change, ...gate, '--root', '.', '--json'])).stdout)
+    const inspection = parseJson((await host.runCli(['validate', change, '--root', '.', '--json'])).stdout)
+    wide = wideLines(inspection)
+    ticked = inspection?.tasks?.done ?? 0
   }
+  const openspec = change ? validateChange(root, change, { env: hostEnv }) : null
+  const review = findingsPath ? readReview(root, change, findingsPath) : { file: null, gate: null }
+  banners.push(...[reviewBanner(review), ungatedBanner(ungated.extra)].filter(Boolean))
 
   const verdict = decide({
+    openRun: readOpenRun(root),
     session,
     drift: treeDrift(before.tree, after.tree, changes),
     changes,
     findings,
     mismatch,
+    loads: ungated.loaded,
+    ticked,
+    command: { flags, root: root === process.cwd() ? null : rootArg },
     ready,
+    openspec,
+    wide,
     allowHighRisk: flags['allow-high-risk'] === true
   })
-  if (!verdict.build) await declineBuild(verdict, { session, findings: findingsPath })
+  if (!verdict.build) await declineBuild(verdict, { session, findings: findingsPath, wideLines: wide, gate: review.gate })
 
-  write(SPEC_SESSION_FILE, record)
-  banners.push(headlessRunBanner(session), ...verdict.banners)
+  recordSession('built', null)
+  // A change the session has just written has no stored plan: one that is there is
+  // another change's, or was written to be adopted.
+  for (const plan of PLAN_FILES) rmSync(join(root, plan), { force: true })
+  banners.push(headlessRunBanner(session), ...[sessionSaidBanner(session)].filter(Boolean), ...verdict.banners)
   changeArg = verdict.change
   resolvedChange = verdict.change
   // No person read this change, which is what the `continue` mode means (D18).
@@ -944,7 +916,7 @@ async function headlessPhase() {
 }
 
 if (headless) {
-  unstarted = { starting: false, held: null, inFlight: false, locked: false, session: null, change: null }
+  unstarted = { starting: false, held: null, inFlight: false, asked: null, startedAt: null, record: null, session: null, change: null }
   await headlessPhase().catch(err => haltUnstarted((err && err.message) || String(err)))
   unstarted.starting = true
 }
@@ -988,14 +960,14 @@ if (step) runStart = ''
 else if (cliRefusal) runStart = 'none'
 
 // `run start` has answered. With a step there is a run, closed from here on as
-// any other; without one there is none, and the runner ends it (D17).
+// any other; without one there is none, and the runner ends it (D17). The lock
+// stays: until this process ends, a second run here would replace this one's state.
 if (unstarted) {
   const { held } = unstarted
   const heldReason = held && `interlock-run received ${held}`
   if (!step) {
     haltUnstarted(heldReason || (cliRefusal ? `the CLI refused run start: ${cliRefusal}` : 'run start returned no step'))
   }
-  releaseLock()
   unstarted = null
   if (held) {
     signalled = true

@@ -80,8 +80,14 @@ What stays as it is, checked again on 2026-12-26 on top of PR #64:
 
 ## 3. Whole-change checks
 
-- [ ] 3.1 Run the whole suite and the plugin validation, and read the sizes. Fix the code, never a test.
+- [x] 3.1 Run the whole suite and the plugin validation, and read the sizes. Fix the code, never a test.
   - Verify: `npm test` and `npm run validate` pass; `wc -c cli/interlock lib/run.mjs` shows both under 245,760 and `cli/interlock` under its size at the start of the change; `node cli/interlock help batch` prints five verbs; `git diff --stat` names no file outside `proposal.md`'s Impact and this change's own directory.
+
+## 4. Answer the review of pull request 65
+
+- [x] 4.1 The cleaner (D28: the mark, the union of what comments and definitions hide, the header forms), the other-host line (D27), `issue: null` and the card's wording: `lib/batch-issue.mjs`, `lib/batch-cli.mjs`, `lib/batch.mjs`. The tests the settle rounds left owed on headers, invisible characters, definitions and cycles are here too. Tests: `test/spine/batch-issue.test.mjs`, `test/spine/batch.test.mjs`, `test/spine/batch-cli.test.mjs`.
+- [x] 4.2 The procedure (D29 to D31), the plain run and dispatch (D32), `--continue` (D33), the two grants (D2), and one pin for each new rule: `skills/spec/SKILL.md`, `skills/spec/batch.md`, `skills/spec/continuity.md`, `skills/dispatch/SKILL.md`, `skills/explore/SKILL.md`, `shared/CONTEXT-HYGIENE.md`. Tests: `test/skills.test.mjs`. `FORGE_GRANTS` there now pins the narrower pair, which the requirement "The spec skill SHALL gain two read grants and no other" names.
+- [x] 4.3 docs 04, 07, 11, 16 and 18, the README's list of requests other tools make, and the changelog.
 
 ## Workflow follow-up
 

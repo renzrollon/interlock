@@ -19,6 +19,12 @@
 - **WHEN** it receives `SIGTERM` before the close returns
 - **THEN** exactly one close runs and exactly one `run-halt` is recorded
 
+#### Scenario: Failure — the same signal again does not cut the close short
+
+- **GIVEN** a runner that has begun its close after `SIGINT`
+- **WHEN** it receives `SIGINT` again before the close returns
+- **THEN** the close goes on to its end, and the receipt and the `run-halt` are recorded
+
 #### Scenario: Edge case — a signal before the first step still closes truthfully
 
 - **GIVEN** a runner started with a change name that receives `SIGTERM` before `run start` has returned
@@ -54,6 +60,7 @@ When a spawn request names disallowed tools and the installed CLI's help declare
 
 - **WHEN** the help probe reads the line `  --disallowedTools, --disallowed-tools <tools...>`
 - **THEN** the option is declared, and the verdicts for the other probed flags are what they were
+- **AND** a sentence of the help that ends a flag's name with a comma, such as `with --effort, the level`, declares nothing
 
 #### Scenario: A CLI without the option is not sent it
 
@@ -65,6 +72,22 @@ When a spawn request names disallowed tools and the installed CLI's help declare
 
 - **WHEN** the adapter builds the argv for a request that names no disallowed tool
 - **THEN** the argv is what it is today and holds no `--disallowedTools`
+
+### Requirement: The claude adapter SHALL pass a session id and a budget where the CLI takes them
+
+When a spawn request carries a session id or a budget in US dollars and the installed CLI's help declares `--session-id` or `--max-budget-usd`, the claude adapter SHALL add that flag with its value to that spawn's argv. A CLI that does not declare the option SHALL be sent none, and the host SHALL report for each of the two whether it can be passed. A request that carries neither SHALL get the argv it gets today.
+
+#### Scenario: A spawn that carries both gets both
+
+- **GIVEN** a CLI whose help declares both options
+- **WHEN** a spawn that carries a session id and a budget of 5 runs
+- **THEN** its argv holds `--session-id` with that id and `--max-budget-usd 5`
+
+#### Scenario: A CLI that declares neither is sent neither
+
+- **GIVEN** a CLI whose help declares neither and which rejects both
+- **WHEN** the same spawn runs
+- **THEN** its argv holds neither, the spawn returns, and the host reports that neither can be passed
 
 ### Requirement: The claude host SHALL say what it cannot hold for a spec session
 
@@ -78,7 +101,7 @@ The claude host SHALL carry, apart from its other banners, one line `ASK TOOL NO
 
 ### Requirement: The claude host record SHALL carry a session's last line only when asked
 
-When a spawn request asks for it, the host record SHALL carry `lastLine`: the last line of the envelope's result text that is not blank, without control characters and cut at 200 characters, or `null`. The record of any other spawn SHALL not have the field.
+When a spawn request asks for it, the host record SHALL carry `lastLine`: the last line of the envelope's result text that is not blank, without control characters and cut at 200 characters, or `null`. When the request names a prefix, it SHALL be the last line that begins with it, in the result or else in the answers of the session's earlier turns, before any other. The record of any other spawn SHALL not have the field.
 
 #### Scenario: Only the spawn that asks gets its last line
 
@@ -86,9 +109,15 @@ When a spawn request asks for it, the host record SHALL carry `lastLine`: the la
 - **WHEN** the adapter reads it for a spawn that asks and for one that does not
 - **THEN** the first record's `lastLine` has 200 characters and no control character, and the second record has no such field
 
+#### Scenario: A line that another turn followed is still found
+
+- **GIVEN** an envelope whose `earlier_results` hold an answer that ends in `HEADLESS: nothing stopped it`, and whose `result` is the answer to a notice that background work ended
+- **WHEN** the adapter reads it for a spawn that asks for the prefix `HEADLESS:`
+- **THEN** `lastLine` is `HEADLESS: nothing stopped it`
+
 ### Requirement: A spawn SHALL be able to carry its own timeout on the claude adapter
 
-When a spawn request carries a timeout that is a positive whole number of milliseconds, the claude adapter SHALL bound that spawn by it in place of the host's timeout. Any other value SHALL leave the host's timeout in force.
+When a spawn request carries a timeout that is a positive whole number of milliseconds, the claude adapter SHALL bound that spawn by it in place of the host's timeout. Any other value SHALL leave the host's timeout in force. On every host, a timeout longer than a timer holds SHALL count as the longest one that does, never as none left.
 
 #### Scenario: A spawn's own timeout bounds it
 
@@ -101,6 +130,41 @@ When a spawn request carries a timeout that is a positive whole number of millis
 - **GIVEN** the same host and binary
 - **WHEN** a spawn that carries no timeout is started
 - **THEN** it finishes and is not reported as timed out
+
+#### Scenario: A timeout past the timer's range ends nothing at once
+
+- **GIVEN** a host created with a timeout of 9999999999 milliseconds and a binary that sleeps for one second
+- **WHEN** a spawn is started
+- **THEN** it finishes and is not reported as timed out
+
+### Requirement: The runner SHALL refuse a value on a flag that takes none
+
+When `interlock-run` is given a value on a flag that takes none, written `--<flag>=<value>`, it SHALL exit 2, name the flag and the value, and start nothing.
+
+#### Scenario: A no-commit flag with a value builds and commits nothing
+
+- **WHEN** `interlock-run add-a-flag --host claude --no-commit=true` is run
+- **THEN** it exits 2 and names `--no-commit`, no run is started and nothing is committed
+
+### Requirement: The runner SHALL work in one root however it was named
+
+`interlock-run` SHALL resolve `--root` to an absolute path before it starts anything, so that a lane, its worktree and every file of the run are under that one directory on every host.
+
+#### Scenario: A relative root is not applied two times
+
+- **GIVEN** a project directory named relative to the directory the runner is started in
+- **WHEN** a run is started with that name as `--root`
+- **THEN** the run's files and commit are in that directory, and nothing is written under a second copy of the path inside it
+
+### Requirement: The runner SHALL go on when nobody reads its output
+
+When the reader of its standard output or standard error goes away, `interlock-run` SHALL go on to the end it would have had, for a change name and for an intent alike, and SHALL exit with that end's code.
+
+#### Scenario: A reader that goes away ends no run
+
+- **GIVEN** a run whose standard output is closed after its first line
+- **WHEN** its build completes
+- **THEN** the commit is there, the run is closed as complete and the exit code is 0
 
 ### Requirement: The claude host record SHALL carry the session's usage by model
 

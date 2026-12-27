@@ -461,7 +461,7 @@ The layers, top to bottom: **host · guards · prose · drivers · policy · cli
 | `graph-cli` | `interlock-graph` | cli | code | A deterministic import, symbol and spec graph with token-budgeted retrieval | Embeddings, a vector store, the network | `cli/interlock-graph`, `lib/graph/` |
 | `report` | `interlock report` | cli | code | Indicators over the corpora, each with its denominator | Any verdict; any write | `lib/report.mjs` |
 | `hostport` | `lib/host.mjs` | port | code | Three operations: `spawn`, `mapPipeline`, `runCli` | A fourth operation | `lib/host.mjs` |
-| `registry` | `lib/host/registry.mjs` | port | code | Eight capability declarations per adapter | An adapter missing a key | `lib/host/registry.mjs` |
+| `registry` | `lib/host/registry.mjs` | port | code | Ten capability declarations per adapter | An adapter missing a key | `lib/host/registry.mjs` |
 | `adapters` | `claude` · `acp` · `codex` · `qwen` | adapters | code | A transport plus a declaration of what the host cannot do | Wave order, verify judgement, limits, the gate | `lib/host/*.mjs` |
 | `openspec` | the `openspec` CLI and `openspec/` | external | code | Artifact formats, templates, validation, the change lifecycle, `archive` | — | `openspec/` |
 | `stage` | the stage marker | corpora | — | The only channel from a run to a hook | Being written by a driver | `.claude/ship/<change>/stage.json` |
@@ -530,7 +530,7 @@ Subhead for the table: **The hosts**. Pull quote: **What a host cannot do is dec
 
 `lib/host.mjs` states the whole host contract as three operations: spawn one labelled agent, spawn a batch in parallel, and run `interlock` and hand back its exit code and stdout. A host may not decide wave order, judge a verify result, apply a cap or a gate; those live behind the CLI on purpose, so a second host cannot quietly grow a second copy of the rules. The CLI path resolves from the module's own location, never from the PATH or a caller string. A non-zero exit is an answer, not an error: a host that threw on it would turn a halt into a crash.
 
-An adapter under `lib/host/` is a transport plus a declaration of nine capabilities. Every one describes a way a run on that host is weaker than the default, and the run program branches on the declaration, never on the host's name. `/interlock:ship` on the Workflow runtime is the supported path. The runner is experimental, no slash command starts it, and it refuses `--host workflow` from the other side.
+An adapter under `lib/host/` is a transport plus a declaration of ten capabilities. Every one describes a way a run on that host is weaker than the default, and the run program branches on the declaration, never on the host's name. `/interlock:ship` on the Workflow runtime is the supported path. The runner is experimental, no slash command starts it, and it refuses `--host workflow` from the other side.
 
 | Host | Drives | Result schema | Model selection | Plugin hooks | Token usage | Cache accounting | Billing path |
 |---|---|---|---|---|---|---|---|

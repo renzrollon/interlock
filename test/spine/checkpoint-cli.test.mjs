@@ -364,6 +364,7 @@ test('Reading, happy path — a change at its checkpoint is one text in order', 
     '**What changes**',
     WHAT,
     '**Choices**',
+    'ledger: DECISIONS BLOCKING',
     '- D3 still open',
     '- D1 ',
     '**Review before code**',
@@ -371,6 +372,7 @@ test('Reading, happy path — a change at its checkpoint is one text in order', 
     '- warning: A test has no owner',
     '**Work**',
     '2 of 2 task(s) remaining',
+    '- builds on: nothing declared',
     '**To answer**',
     `/interlock:ship ${SHIP}`,
     LAST
@@ -417,6 +419,17 @@ test('Cut, failure — what is missing is named in its place', () => {
   const without = reading([SHIP, '--read'], bare.root)
   assert.match(without, /^proposal\.md was not read \(.+\)$/m)
   assert.ok(!without.includes('has no "## Why"'), without)
+})
+
+test('Reading, edge case — a change over the width cap says so under the work, and the card does not change', () => {
+  const { root, change } = atCheckpoint()
+  const { maxChangeTasks } = JSON.parse(exec(['limits', '--json', '--root', root], tmp).stdout).limits ?? {}
+  const tasks = (Number(maxChangeTasks) || 200) + 1
+  writeFileSync(join(change, 'tasks.md'), `# Tasks\n\n## 1. Work\n\n${Array.from({ length: tasks }, (_, i) => `- [ ] 1.${i + 1} Do it`).join('\n')}\n`)
+  const out = reading([SHIP, '--read'], root)
+  const work = out.slice(out.indexOf('**Work**'), out.indexOf('**To answer**'))
+  assert.match(work, new RegExp(`^- CHANGE WIDE: ${tasks} tasks \\(max \\d+\\)$`, 'm'))
+  assert.doesNotMatch(reading([SHIP], root), /CHANGE WIDE/)
 })
 
 test('Findings, edge case — an earlier run\'s pass names its file', () => {

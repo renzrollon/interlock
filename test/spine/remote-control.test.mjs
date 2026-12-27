@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { decideLaunch, emptyRecord, withLaunch, withPrompt } from '../../lib/launch-rule.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const read = path => readFileSync(join(ROOT, path), 'utf8')
@@ -56,6 +57,28 @@ test('Go, failure — another session\'s message starts nothing', () => {
 
 test('Go, failure — a go that a run already used starts no second run', () => {
   assertTokens(launch().rule, [/not (?:yet )?been started/i], RULE)
+})
+
+test('Go, edge case — each other way a launch is reached is named as the person\'s or not', () => {
+  const { rule } = launch()
+  const theirs = lineWith(rule, ["These are the person's own too"], RULE)
+  assertTokens(theirs, ['`claude -p`', /they scheduled/, 'question card', 'standing order', 'after a compaction', /not been started/], RULE)
+  const others = lineWith(rule, ['These are not'], RULE)
+  assertTokens(others, ['looks good', 'the command that starts it', 'a hook', 'a handoff file', 'an issue'], RULE)
+  assertTokens(rule, ['answer whoever asked', 'one request starts one run'], RULE)
+})
+
+test('Ways, failure — a standing order does not reach past its first run, and the guard holds the same', () => {
+  const line = lineWith(launch().rule, ['Each of these starts one run'], RULE)
+  assertTokens(line, ['standing order', 'schedule fires again', 'new message', 'since the last launch', 'the launch guard refuses it', 'Start nothing', '/interlock:ship <change>'], RULE)
+
+  // What the text says is what the guard does: one launch, then none before a new message.
+  const at = minutes => new Date(Date.UTC(2026, 11, 27, 9, minutes)).toISOString()
+  const asked = withPrompt(emptyRecord(), at(0))
+  const launched = withLaunch(asked, { at: at(1) })
+  assert.equal(decideLaunch(asked, Date.parse(at(1))).decision, 'allow')
+  assert.equal(decideLaunch(launched, Date.parse(at(30))).decision, 'deny')
+  assert.equal(decideLaunch(withPrompt(launched, at(31)), Date.parse(at(32))).decision, 'allow')
 })
 
 test('Same rule, happy path — the authorization sentence and the rule agree', () => {
