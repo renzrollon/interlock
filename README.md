@@ -4,12 +4,12 @@
 
 Spec-driven development for [Claude Code](https://claude.com/claude-code), on [OpenSpec](https://github.com/Fission-AI/OpenSpec).
 
-[![npm](https://img.shields.io/npm/v/%40renzrollon%2Finterlock?label=npm)](https://www.npmjs.com/package/@renzrollon/interlock)
-[![downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Frenzrollon.github.io%2Finterlock%2Fbadges%2Fdownloads.json)](https://www.npmjs.com/package/@renzrollon/interlock)
+[![npm](https://renzrollon.github.io/interlock/badges/npm.svg)](https://www.npmjs.com/package/@renzrollon/interlock)
+[![downloads](https://renzrollon.github.io/interlock/badges/downloads.svg)](https://www.npmjs.com/package/@renzrollon/interlock)
 [![CI](https://github.com/renzrollon/interlock/actions/workflows/ci.yml/badge.svg)](https://github.com/renzrollon/interlock/actions/workflows/ci.yml)
-[![Claude Code ≥ 2.1.154](https://img.shields.io/badge/Claude%20Code-%E2%89%A5%202.1.154-blue)](docs/01-first-hour.md#before-you-start)
-[![MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
-[![Site](https://img.shields.io/badge/site-renzrollon.github.io%2Finterlock-1d5bd6)](https://renzrollon.github.io/interlock/)
+[![Claude Code ≥ 2.1.154](https://renzrollon.github.io/interlock/badges/claude-code.svg)](docs/01-first-hour.md#before-you-start)
+[![MIT](https://renzrollon.github.io/interlock/badges/license.svg)](./LICENSE)
+[![Site](https://renzrollon.github.io/interlock/badges/site.svg)](https://renzrollon.github.io/interlock/)
 
 <p align="center">
   <img src="docs/assets/spec-and-ship.gif" alt="One real run on a demo repository, 34 seconds: /interlock:spec asks one question, writes the change and stops at the checkpoint; /interlock:ship runs two waves of parallel agents, the demo repository's suite passes 180 of 180, one commit." width="838">
@@ -331,7 +331,7 @@ Interlock makes no network request of its own and reads no credential. The plugi
 The plugin puts all four on Claude Code's `PATH`, and `openspec` too when it provisioned it. To put the four on yours:
 
 ```bash
-npm install --location=global @renzrollon/interlock@1.28.0
+npm install --location=global @renzrollon/interlock@1.28.1
 ```
 
 The reference and every environment variable are in [07 — CLI and configuration](docs/07-cli-and-configuration.md).
