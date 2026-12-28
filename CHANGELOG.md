@@ -10,6 +10,8 @@ this project adheres to Semantic Versioning 2.0.0.
 ### Fixed
 
 - A ship run on `/interlock:ship` no longer halts because the relay miscounted the closing brackets of the file it wrote. The CLI refused such a `results.json`, the one retry could make the same mistake again, and the run ended in `RELAY UNREADABLE` with finished work left uncommitted. When the file's own closing `]}` is lost, or closing brackets are written twice, and nothing else is wrong, `interlock run` now reads it, and the summary says so with `RELAY COPY MENDED:`. A file cut anywhere else is refused as before ([04](docs/04-when-it-stops.md#relay-unreadable)).
+- The agent that writes a step's results to disk on `/interlock:ship` is told whose they are. It was handed another agent's test results with no word of where they came from, so it could decline them as forged, or Claude Code's auto mode could deny the write as a CI bypass, and a second refusal ended the run. The prompt now names the agents that returned the results and says how the CLI checks a reported exit code. Auto mode and the agent still decide.
+- A ship that halts because that agent was blocked, or declined, says so. The reason read `the relay copied nothing`; it now quotes the agent: `the relay said "…"`.
 
 ## [1.28.0] - 2026-12-28
 

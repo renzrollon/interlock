@@ -545,11 +545,11 @@ An input a driver hands a `run` subcommand through `--results`, `--host-banners`
 
 A file that does not parse MUST be read as the envelope it holds when the only fault in it is at its end: the envelope's own closing brackets, the `]` of a list `value` and the last `}`, are missing, or closing brackets follow the end of the envelope. The check of `answers` applies to it unchanged. On a run that is still open the subcommand MUST then record a `RELAY COPY MENDED` banner that names the flag, the file, the step and what was mended, and the close MUST carry it. A file cut inside a result, a file with any other fault, and an input that is not an envelope MUST be refused with the parser's reason, and the refusal MUST change nothing.
 
-Once the Workflow driver has read a step, every write it asks a relay to make MUST be an envelope answering that step's `seq`. The relay prompt MUST tell the relay to make every write before it runs the command, to run the command once, and to copy a non-zero exit's output without running the command again. When a relay's copy does not parse as a step, the driver MUST read the CLI's own record — `last-close.json` for a `run close`, `last-step.json` otherwise — through a relay that runs a read-only command, and then:
+Once the Workflow driver has read a step, every write it asks a relay to make MUST be an envelope answering that step's `seq`. The relay prompt MUST tell the relay to make every write before it runs the command, to run the command once, and to copy a non-zero exit's output without running the command again. When the write holds what a step's agents returned, the prompt MUST also name those agents by their labels and say that the relay did not produce it; for a `run judge` it MUST say what the CLI holds a reported exit code to. The prompt MUST state only what the CLI does, MUST NOT say that a person approved the write or the command, and MUST ask a relay that is blocked, or that decides against it, to say why. When a relay's copy does not parse as a step, the driver MUST read the CLI's own record — `last-close.json` for a `run close`, `last-step.json` otherwise — through a relay that runs a read-only command, and then:
 
 - continue from that record when its `seq` is one greater than the last step the driver read, or for `run close` any greater;
 - relay the original call once more, with the same writes, when that record's `seq` equals the last step the driver read, because the call never took effect, or when the call is a `run close` and the record is no later step, because a run is closed once however often it is asked;
-- otherwise stop through the close, with a reason that quotes up to the first 200 characters the relay copied and names the record file.
+- otherwise stop through the close, with a reason that quotes up to the first 200 characters the relay copied and names the record file, and that quotes, on one line of at most 300 characters, the reason each relay gave for returning no step, when it gave one.
 
 A relay of `run start`, which has no earlier step to compare against, MUST be relayed once more when its copy does not parse.
 
@@ -605,6 +605,19 @@ A relay of `run start`, which has no earlier step to compare against, MUST be re
 - **WHEN** the driver stops the run
 - **THEN** the halt reason names the relay's label and subcommand, says how many characters it copied, quotes up to their first 200, and names `.claude/ship/last-step.json`
 - **AND** a `RELAY UNREADABLE` banner carries the same text to the close
+
+#### Scenario: Happy path — a relay is told whose results it writes
+
+- **GIVEN** a `verify` step whose agent `verify` returned the unit suite's exit code and counts
+- **WHEN** the driver relays `interlock run judge` with that result
+- **THEN** the prompt names `verify` as the agent that returned it, says the relay did not produce it, and says the CLI compares the exit code with the one it recorded itself when the command ran
+- **AND** a relay of `run start`, which writes no results, is told nothing of the kind
+
+#### Scenario: Failure — a relay that is blocked or declines is quoted in the halt
+
+- **GIVEN** a relay whose write was denied by the host, and whose second relay declined
+- **WHEN** the driver stops the run
+- **THEN** the halt reason quotes the words of both
 
 #### Scenario: Edge case — a host that writes bare inputs is unaffected
 

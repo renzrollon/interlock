@@ -320,6 +320,9 @@ let relayFailure = ''
 // names it, so a file left by an earlier call is refused by the CLI rather than
 // recorded; and a lost copy is recovered by comparing it with the CLI's record.
 let lastSeq = null
+// The labels of the agents whose results the next call carries, for the relay that writes
+// them to disk. Set with the results, in the loop; a call with no results names nobody.
+let returnedBy = ''
 
 /** A control-plane ping: mechanical, cheap, and never asked to decide anything. */
 const ping = (name, prompt, schema) => agent(prompt, { label: name, schema, ...pingExtra })
@@ -397,7 +400,7 @@ async function spawnAll(step) {
 
 const RELAY_SCHEMA = {
   type: 'object',
-  properties: { cliStdout: { type: 'string' }, action: { type: 'string' } }
+  properties: { cliStdout: { type: 'string' }, action: { type: 'string' }, problem: { type: 'string' } }
 }
 
 const COPY_RULES =
@@ -406,17 +409,43 @@ const COPY_RULES =
   `edited in transit is indistinguishable afterwards from the step the CLI emitted.\n`
 
 /**
+ * Whose results a relay is about to write, in the words of its prompt.
+ *
+ * A relay is a fresh agent that saw none of the run. Handed "582 passed" with no word of
+ * who counted, it declined as if asked to forge a test run, or auto mode denied the write
+ * as a CI bypass: 12 of 120 relays of `run judge` on record. So the prompt says where the
+ * results come from, and for a check what the CLI holds them to. Every sentence has to
+ * stay true of `lib/run-judge.mjs`, and none names a command in backticks, which reads as
+ * one to run (`extractInstructedCommands` in `lib/doctor.mjs`). None of them claims that a person approved the
+ * write: this script cannot know that, and saying it would be the forgery.
+ */
+function provenance(subcommand) {
+  return (
+    `${RESULTS} holds what other agents of this run returned to that script (${returnedBy}). You did ` +
+    `not produce it, and writing it does not say that you did: you pass their report on to the CLI.` +
+    (subcommand === 'run judge'
+      ? ` The CLI compares each reported exit code with the one it recorded itself when that command ` +
+        `ran: a recorded failure stands whatever the report says, and a check with no record is named ` +
+        `in the run's output.`
+      : '') +
+    `\n\n`
+  )
+}
+
+/**
  * One relay of one command line, and the step its copy parses to — or why it
  * does not, with the copy itself so a halt can quote it.
  */
-async function relayOnce(name, command, writes) {
+async function relayOnce(name, command, writes, from) {
   const writeLines = writes
     .map(w => `Write this JSON to ${w.path} exactly as given:\n${JSON.stringify(w.value)}`)
     .join('\n\n')
   const relayed = await ping(
     name,
     `You are a mechanical relay for one command. Do not interpret it, and do not do the work it ` +
-      `describes.\n\n` +
+      `describes. The script that drives this ship run has no shell and cannot write a file, so it ` +
+      `has an agent make each call to the CLI.\n\n` +
+      from +
       (writeLines
         ? `${writeLines}\n\n` +
           `Make every write above before you run anything. If the Write tool refuses because the ` +
@@ -425,7 +454,9 @@ async function relayOnce(name, command, writes) {
       `Then run exactly:\n  ${command}\n\n` +
       `Run it once. ` +
       COPY_RULES +
-      `A non-zero exit is still a result — copy whatever it printed, and do not run the command again.`,
+      `A non-zero exit is still a result — copy whatever it printed, and do not run the command again. ` +
+      `If a write or the command is blocked, or you decide against it, leave cliStdout empty and say ` +
+      `why in problem, in one sentence.`,
     RELAY_SCHEMA
   )
   return readCopy(relayed)
@@ -443,20 +474,33 @@ async function readRecord(name, path) {
   return readCopy(relayed)
 }
 
+/**
+ * Why a relay gave no step, in its own words: `problem`, or a sentence it put in
+ * `action`. One line, cut, because it ends up in the halt's reason.
+ */
+function whyNoStep(relayed) {
+  const said = [relayed.problem, relayed.action]
+    .map(v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''))
+    // One word in `action` is a step's action, copied beside a copy that broke.
+    .find((v, i) => v && (i === 0 || v.includes(' ')))
+  return said ? `; the relay said "${said.length > 300 ? `${said.slice(0, 300)}…` : said}"` : ''
+}
+
 function readCopy(relayed) {
   if (!relayed) return { problem: 'the relay returned nothing', copy: '' }
-  if (typeof relayed.cliStdout !== 'string') return { problem: 'the relay returned no cliStdout', copy: '' }
+  const why = whyNoStep(relayed)
+  if (typeof relayed.cliStdout !== 'string') return { problem: `the relay returned no cliStdout${why}`, copy: '' }
   const copy = relayed.cliStdout
   try {
     const parsed = JSON.parse(relayed.cliStdout)
     if (parsed && typeof parsed.action === 'string') return { step: parsed }
-    return { problem: `${copy.length} relayed chars parsed but carry no "action"`, copy }
+    return { problem: `${copy.length} relayed chars parsed but carry no "action"${why}`, copy }
   } catch (err) {
     // stdout was not JSON. Nothing is inferred from the copy itself; what is
     // kept is WHY — V8's message carries the failing position when it has one —
     // and the copy, so the halt says what broke instead of that something did.
     return {
-      problem: `${copy.length} relayed chars do not parse as JSON (${(err && err.message) || String(err)})`,
+      problem: `${copy.length} relayed chars do not parse as JSON (${(err && err.message) || String(err)})${why}`,
       copy
     }
   }
@@ -497,15 +541,16 @@ async function cli(argv, results, extraWrites = []) {
     if (Number.isInteger(step.seq)) lastSeq = step.seq
     return step
   }
+  const from = results !== undefined && returnedBy ? provenance(subcommand) : ''
   // Shown with the subcommand it relays (`cli-12 · run next`), so a stalled
   // relay can be read off the progress view; `label` stays what errors name.
-  const first = await relayOnce(`${label} · ${subcommand}`, command, writes)
+  const first = await relayOnce(`${label} · ${subcommand}`, command, writes, from)
   if (first.step) return accept(first.step)
 
   const record = isClose(argv) ? LAST_CLOSE : LAST_STEP
   let recovery = ''
   if (subcommand === 'run start') {
-    const again = await relayOnce(`${label} · ${subcommand} · again`, command, writes)
+    const again = await relayOnce(`${label} · ${subcommand} · again`, command, writes, from)
     if (again.step) return accept(again.step)
     recovery = `; relayed again: ${again.problem}`
   } else if (answers !== null) {
@@ -515,7 +560,7 @@ async function cli(argv, results, extraWrites = []) {
     // A close is sent again whatever the record says: it is closed once however often it is
     // asked, and one that never ran leaves a landed commit reported as absent.
     if (isClose(argv) || (seq !== null && seq === answers)) {
-      const again = await relayOnce(`${label} · ${subcommand} · again`, command, writes)
+      const again = await relayOnce(`${label} · ${subcommand} · again`, command, writes, from)
       if (again.step) return accept(again.step)
       recovery = `; ${isClose(argv) ? 'the close could not be read back' : 'the call had not taken effect'}, and relaying it again failed too: ${again.problem}`
     } else {
@@ -672,6 +717,7 @@ while (step && step.then) {
   }
 
   const results = await spawnAll(step)
+  returnedBy = (step.spawns || []).map(s => s.label).join(', ')
   // The close is the one continuation that needs more than the spawn results:
   // it reads what only this host observed. Appending here rather than at the
   // one call site `stop()` uses is what keeps a CLEAN run's banners and token
