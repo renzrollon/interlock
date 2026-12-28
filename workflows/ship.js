@@ -391,10 +391,14 @@ async function spawnOne(s) {
   return { ...result, briefing: s.promptSha256 }
 }
 
-/** Spawn everything a step names, in parallel. */
+/**
+ * Spawn everything a step names, in parallel. A step that names nobody (a skipped check)
+ * has no results, so its relay is asked for no file: the CLI reads none as an empty list,
+ * and an empty list miscopied at its end reads like one that lost every result.
+ */
 async function spawnAll(step) {
   const spawns = Array.isArray(step.spawns) ? step.spawns : []
-  if (!spawns.length) return []
+  if (!spawns.length) return undefined
   return await pipeline(spawns, s => spawnOne(s))
 }
 
@@ -476,14 +480,14 @@ async function readRecord(name, path) {
 
 /**
  * Why a relay gave no step, in its own words: `problem`, or a sentence it put in
- * `action`. One line, cut, because it ends up in the halt's reason.
+ * `action`. One line of at most 300 characters, because it ends up in the halt's reason.
  */
 function whyNoStep(relayed) {
   const said = [relayed.problem, relayed.action]
     .map(v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''))
     // One word in `action` is a step's action, copied beside a copy that broke.
     .find((v, i) => v && (i === 0 || v.includes(' ')))
-  return said ? `; the relay said "${said.length > 300 ? `${said.slice(0, 300)}…` : said}"` : ''
+  return said ? `; the relay said "${said.length > 300 ? `${said.slice(0, 299)}…` : said}"` : ''
 }
 
 function readCopy(relayed) {

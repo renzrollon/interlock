@@ -5,9 +5,10 @@
 // from: a relay that drops the last two characters, twice in a row, no longer ends a run.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mendEnvelope } from '../../lib/relay-input.mjs'
+import { mendEnvelope, relayedInput } from '../../lib/relay-input.mjs'
 import { handoffFor, runShip } from '../helpers/ship-harness.mjs'
 
 const RESULTS = '.claude/ship/results.json'
@@ -23,6 +24,9 @@ test('mend: Failure — an input that lost any part of a result is not mended', 
     'inside a string': whole.slice(0, whole.indexOf('whole.') + 3),
     'after a comma, with a result still to come': whole.slice(0, whole.indexOf(',{"files"') + 1),
     'inside a number that may have had more digits': '{"answers":7,"value":[1,2',
+    // An empty list and a list that lost every result end alike, so neither is read as empty.
+    'right after the bracket that opens the list': '{"answers":7,"value":[',
+    'inside a null': '{"answers":7,"value":[nul',
     'inside an object payload': '{"answers":7,"value":{"agents":[{"id":1}]'
   }
   for (const [name, text] of Object.entries(cuts)) assert.equal(mendEnvelope(text), null, name)
@@ -48,11 +52,40 @@ test('mend: Happy path — the closers lost at the end are put back, and the pay
   assert.deepEqual(mendEnvelope(pretty.slice(0, pretty.lastIndexOf(']'))).input, { answers: 7, value }, 'indented by the relay')
 })
 
+test('mend: Edge case — a list that ends in the null of an agent that returned nothing is mended', () => {
+  for (const list of [[null], [value[0], null]]) {
+    const text = JSON.stringify({ answers: 7, value: list })
+    const mended = mendEnvelope(text.slice(0, -2))
+    assert.deepEqual(mended && mended.input, { answers: 7, value: list }, text)
+  }
+})
+
 test('mend: Edge case — closers written twice are dropped', () => {
   for (const extra of [']}', '}]', '}', '\n]}\n']) {
     const mended = mendEnvelope(whole + extra)
     assert.deepEqual(mended && mended.input, { answers: 7, value }, JSON.stringify(extra))
     assert.match(mended.fault, /^repeated its closing brackets/)
+  }
+})
+
+test('relayed input: Edge case — the banner is true of every flag it names, not only of a list of results', () => {
+  const root = mkdtempSync(join(tmpdir(), 'interlock-relay-input-'))
+  try {
+    for (const [flag, payload] of [
+      ['--results', value],
+      ['--host-banners', ['HOST NOTE: one', 'HOST NOTE: two']],
+      ['--host-observed', { agents: [{ id: 'a' }] }]
+    ]) {
+      const manifest = { seq: 7, seqStart: 1 }
+      const text = JSON.stringify({ answers: 7, value: payload }).slice(0, -1)
+      const read = relayedInput(root, manifest, text, { what: `${flag} <file|->`, from: 'in.json', close: true })
+      assert.deepEqual(read, { value: payload }, flag)
+      assert.equal(manifest.banners.length, 1, flag)
+      assert.ok(manifest.banners[0].startsWith(`RELAY COPY MENDED: ${flag} in.json (for step 7) lost its closing \`}\``), manifest.banners[0])
+      assert.match(manifest.banners[0], /; everything in it is whole, so it was read and the run went on$/, flag)
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })
 
@@ -78,6 +111,30 @@ const shipWith = text => runShip({
   }
 })
 const recordCalls = commands => commands.filter(argv => argv[1] === 'record-batch').length
+
+test('relayed input: Failure — a file that lost every result is refused and written again, so a finished task is not recorded as failed', async () => {
+  const { output, commands, root } = await runShip({
+    keepRepo: true,
+    responses: {
+      'cli-3': {
+        relay: async (io, n) => {
+          if (n === 1) io.put(RESULTS, '{"answers":2,"value":[')
+          else io.write()
+          const r = await io.run()
+          return r.stdout || r.stderr
+        }
+      }
+    }
+  })
+  try {
+    assert.match(output, /SHIP COMPLETE/, output)
+    assert.match(output, /wave 1 \(run-batch\): 1 ok, 0 failed/)
+    assert.doesNotMatch(output, /LEFTOVERS|RELAY COPY MENDED/)
+    assert.equal(recordCalls(commands), 2, 'refused once, then relayed again')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
 for (const [name, text] of [
   ['lost', batchFor(2).slice(0, -2)],

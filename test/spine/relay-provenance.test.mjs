@@ -38,10 +38,20 @@ test('relay prompt: Edge case — only the judge\'s relay says how the CLI check
   assert.doesNotMatch(relays(prompts, 'record-batch')[0].prompt, checks)
   assert.doesNotMatch(relays(prompts, 'close')[0].prompt, checks)
 
-  // A judge with no check to judge is handed an empty list, and nothing is claimed for it.
-  const unchecked = relays((await runShip()).prompts, 'judge')[0].prompt
-  assert.match(unchecked, /"value":\[\]/)
-  assert.doesNotMatch(unchecked, /other agents of this run|reported exit code/)
+})
+
+test('relay prompt: Edge case — after a step that spawned no agent the relay is asked for no results file, and nothing is claimed for one', async () => {
+  // No test profile, so every check is skipped and the judge has nothing to judge. An empty
+  // list miscopied at its end cannot be told from one that lost every result.
+  const { prompts, output } = await runShip()
+  assert.match(output, /SHIP COMPLETE/, output)
+  const judges = relays(prompts, 'judge')
+  assert.ok(judges.length, 'the skipped check is still judged')
+  for (const { prompt } of judges) {
+    assert.match(prompt, /interlock run judge --context \S+ --json/)
+    assert.doesNotMatch(prompt, /results\.json|--results|Write this JSON/)
+    assert.doesNotMatch(prompt, /other agents of this run|reported exit code/)
+  }
 })
 
 test('relay prompt: Failure — what the judge\'s relay is told is what the CLI does: a reported pass does not replace a recorded failure', async () => {
@@ -85,7 +95,9 @@ test('relay refusal: Failure — a halt quotes why each relay gave no step', asy
 
 test('relay refusal: Edge case — a long reason is cut, and a bare action word is no reason', async () => {
   const long = await shipRefusing(() => ({ cliStdout: '', problem: `blocked ${'x'.repeat(900)}` }))
-  assert.match(long.output, /the relay said "blocked x{292}…"/)
+  assert.match(long.output, /the relay said "blocked x{291}…"/, '300 characters with the mark that says it was cut')
+  const whole = await shipRefusing(() => ({ cliStdout: '', problem: `blocked ${'x'.repeat(292)}` }))
+  assert.match(whole.output, /the relay said "blocked x{292}"/, 'and one of exactly 300 is quoted whole')
   const bare = await shipRefusing(() => ({ cliStdout: '{ "schema"', action: 'run-batch' }))
   assert.match(bare.output, /10 relayed chars do not parse as JSON/)
   assert.doesNotMatch(bare.output, /the relay said/)
