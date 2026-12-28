@@ -716,7 +716,9 @@ export async function runShip(opts = {}) {
       // copied. `io` is `{ write, run, put }`: the writes the prompt asked for,
       // the command, and a file of the fixture's own (a stale leftover).
       if (relayFixture && typeof relayFixture === 'object' && typeof relayFixture.relay === 'function') {
-        return { cliStdout: await relayFixture.relay({ write: performWrites, run: runIt, put: write }, n) }
+        const copied = await relayFixture.relay({ write: performWrites, run: runIt, put: write }, n)
+        // A string is what it copied; an object is the whole result, for a relay that says why it copied nothing.
+        return typeof copied === 'string' ? { cliStdout: copied } : copied
       }
       performWrites()
       const result = await runIt()
