@@ -543,6 +543,8 @@ Every step a `run` subcommand emits against a run manifest MUST carry `seq`, an 
 
 An input a driver hands a `run` subcommand through `--results`, `--host-banners` or `--host-observed` MAY be an envelope: a JSON object whose only keys are `answers`, an integer, and `value`, the payload. The subcommand MUST read `value` as the input. It MUST refuse an envelope whose `answers` is not the `seq` of the last step emitted — for `run close`, one that names no step of the current run — by exiting non-zero with a reason on stderr that names the file, the step it answers and the current step, before it changes the run manifest, the run state, the trajectory, the task list or any record file. An input that is not an envelope MUST be read as before.
 
+A file that does not parse MUST be read as the envelope it holds when the only fault in it is at its end: the envelope's own closing brackets, the `]` of a list `value` and the last `}`, are missing, or closing brackets follow the end of the envelope. The check of `answers` applies to it unchanged. On a run that is still open the subcommand MUST then record a `RELAY COPY MENDED` banner that names the flag, the file, the step and what was mended, and the close MUST carry it. A file cut inside a result, a file with any other fault, and an input that is not an envelope MUST be refused with the parser's reason, and the refusal MUST change nothing.
+
 Once the Workflow driver has read a step, every write it asks a relay to make MUST be an envelope answering that step's `seq`. The relay prompt MUST tell the relay to make every write before it runs the command, to run the command once, and to copy a non-zero exit's output without running the command again. When a relay's copy does not parse as a step, the driver MUST read the CLI's own record — `last-close.json` for a `run close`, `last-step.json` otherwise — through a relay that runs a read-only command, and then:
 
 - continue from that record when its `seq` is one greater than the last step the driver read, or for `run close` any greater;
@@ -574,9 +576,22 @@ A relay of `run start`, which has no earlier step to compare against, MUST be re
 
 #### Scenario: Edge case — a relay whose call never took effect is relayed again once
 
-- **GIVEN** a relay whose results file did not parse, so the CLI refused it and emitted nothing, and which copied an empty result
+- **GIVEN** a relay whose results file was cut inside a result, so the CLI refused it and emitted nothing, and which copied an empty result
 - **WHEN** the driver reads `.claude/ship/last-step.json` and finds the `seq` of the step it last read
 - **THEN** it relays the same call once more with the same writes, and continues from the step that relay copies
+
+#### Scenario: Happy path — closing brackets the relay lost or repeated do not halt the run
+
+- **GIVEN** a run at step 7 and a `.claude/ship/results.json` holding the envelope that answers it, once without its closing `]}` and once with that pair written twice
+- **WHEN** the relay runs `interlock run record-batch --results .claude/ship/results.json --json`
+- **THEN** the batch is recorded from the results as they were written, and the call is not relayed again
+- **AND** the close's summary carries `RELAY COPY MENDED:` with the file, step 7 and what was mended
+
+#### Scenario: Failure — a file cut inside a result is not mended
+
+- **GIVEN** the same envelope cut before the bracket that closes its last result
+- **WHEN** the relay runs the command
+- **THEN** it exits non-zero with the parser's reason, no banner is recorded, and the run state, the task list and the trajectory are unchanged
 
 #### Scenario: Edge case — a close whose first relay never ran is sent once more
 

@@ -54,7 +54,6 @@ import {
   MANIFEST_PATH,
   RUN_SCHEMA,
   STATE_PATH,
-  answeredInput,
   checkSequence,
   isCloseReplay,
   isRefusal,
@@ -77,6 +76,7 @@ import {
 } from '../lib/run.mjs'
 import { startRefused } from '../lib/run.mjs'
 import { RUN_START_VALUES } from '../lib/close-unstarted.mjs'
+import { relayedInput } from '../lib/relay-input.mjs'
 import { headlessAtWork } from '../lib/headless-root.mjs'
 import { cliVersion } from '../lib/version.mjs'
 import { drawPlanBoard, drawPlanMermaid } from '../lib/draw-plan.mjs'
@@ -4557,16 +4557,13 @@ async function main() {
           if (problem) die(problem)
         }
       }
-      // A driver's input may name the step it answers (`answeredInput`). One
+      // A driver's input may name the step it answers (`relayedInput`). One
       // written for any other call is refused here, before a subcommand has
       // read anything into the run, so the refusal changes nothing.
       const readRunInput = (value, what) => {
-        const answered = answeredInput(runManifest, readInput(value, what), {
-          what: `${what.split(' ')[0]} ${value === '-' ? '(stdin)' : value}`,
-          close: sub === 'close'
-        })
-        if (answered.problem) die(answered.problem)
-        return answered.value
+        const read = relayedInput(root, runManifest, readRawInput(value, what), { what, from: value, close: sub === 'close' })
+        if (read.problem) die(read.problem)
+        return read.value
       }
 
       const results = flags.results ? readRunInput(flags.results, '--results <file|->') : []

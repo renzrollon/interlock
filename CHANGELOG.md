@@ -5,6 +5,12 @@ All notable changes to this project are documented here.
 The format follows Keep a Changelog 1.1.0, and
 this project adheres to Semantic Versioning 2.0.0.
 
+## [Unreleased]
+
+### Fixed
+
+- A ship run on `/interlock:ship` no longer halts because the relay miscounted the closing brackets of the file it wrote. The CLI refused such a `results.json`, the one retry could make the same mistake again, and the run ended in `RELAY UNREADABLE` with finished work left uncommitted. When the file's own closing `]}` is lost, or closing brackets are written twice, and nothing else is wrong, `interlock run` now reads it, and the summary says so with `RELAY COPY MENDED:`. A file cut anywhere else is refused as before ([04](docs/04-when-it-stops.md#relay-unreadable)).
+
 ## [1.28.0] - 2026-12-28
 
 ### Added
