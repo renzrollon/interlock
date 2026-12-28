@@ -213,11 +213,11 @@ test('ci.yml runs the unit suite on Node 18, 20, 22 and 24', () => {
 
 test('ci.yml runs the unit suite under the npm the release job installs, read from release.yml', () => {
   // v1.15.0's release job failed on npm 12's `npm pack --json` shape, which no
-  // pull-request leg ran: the release upgrades npm before its `npm test`.
+  // pull-request leg ran: the release upgrades npm and CI did not.
   const release = jobNamed(workflowNamed('release.yml'), 'publish')
   const pins = [...new Set([...release.matchAll(/npm install -g npm@(\d+\.\d+\.\d+)\b/g)].map(m => m[1]))]
-  assert.equal(pins.length, 1, `release.yml must install exactly one exact npm version before its tests; found ${pins.join(', ') || 'none'}`)
-  assert.ok(release.indexOf('npm install -g npm@') < release.indexOf('npm test'), 'release.yml must upgrade npm before it tests')
+  assert.equal(pins.length, 1, `release.yml must install exactly one exact npm version before it publishes; found ${pins.join(', ') || 'none'}`)
+  assert.ok(release.indexOf('npm install -g npm@') < release.indexOf('npm publish'), 'release.yml must upgrade npm before it publishes')
 
   const ci = workflowNamed('ci.yml')
   const leg = jobNamed(ci, 'test-release-npm')

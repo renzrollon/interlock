@@ -11,8 +11,9 @@
 # long-lived token in this repository to leak or to rotate.
 #
 # The version published is whatever `package.json` carries; the tag is only the
-# trigger. `test/spine/package.test.mjs` is what keeps the three version-bearing
-# manifests in lockstep, and `npm test` below runs it before anything is pushed.
+# trigger. This job runs no tests: `ci.yml` runs the suite on the commit, under
+# this job's npm too (`test (release npm)`). Nothing here waits for that run,
+# so push a tag only once CI is green on its commit.
 
 name: Release
 
@@ -42,8 +43,5 @@ jobs:
       # Node ^22.22.2, which setup-node's '22' resolves above.
       - name: Upgrade npm for trusted publishing
         run: npm install -g npm@12.2.0
-      # No dependencies to install — the whole toolchain is stdlib Node.
-      - name: Test
-        run: npm test
       - name: Publish
         run: npm publish --provenance --access public

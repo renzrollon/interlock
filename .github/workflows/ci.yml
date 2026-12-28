@@ -25,12 +25,12 @@ jobs:
       - name: Test
         run: npm test
 
-  # The release job upgrades npm before its own `npm test` (release.yml,
-  # "Upgrade npm for trusted publishing"), so a tag could fail on an npm no pull
-  # request ever ran. v1.15.0 did: npm 12 prints `npm pack --json` as an object,
-  # not an array, and the scan-pack tests only met it at tag time. This leg runs
-  # the suite under that same npm, READ from release.yml and spelled nowhere in
-  # this file, so moving the release pin moves this leg with no edit here.
+  # The release job publishes with an upgraded npm (release.yml, "Upgrade npm for
+  # trusted publishing") and runs no tests of its own, so this leg is where the
+  # suite meets that npm. v1.15.0 is why: npm 12 prints `npm pack --json` as an
+  # object, not an array, and no pull request had run it. The version is READ
+  # from release.yml and spelled nowhere in this file, so moving the release pin
+  # moves this leg with no edit here.
   # Advisory until the main ruleset requires it.
   test-release-npm:
     name: test (release npm)

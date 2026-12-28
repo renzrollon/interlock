@@ -63,13 +63,13 @@ What a published Interlock package must hold so it installs and runs anywhere it
 
 ### Requirement: A release SHALL be published from a version tag with provenance and no stored token
 
-The release workflow MUST trigger only on tags matching `v[0-9]*`, MUST run the test suite before publishing, MUST publish with `--provenance` using the workflow's OIDC identity, and MUST NOT read a registry token from repository secrets. When trusted publishing is not configured for the repository, the publish step MUST fail with the registry's error rather than skipping.
+The release workflow MUST trigger only on tags matching `v[0-9]*`, MUST NOT run the test suite (the CI workflow runs it on the commit), MUST publish with `--provenance` using the workflow's OIDC identity, and MUST NOT read a registry token from repository secrets. When trusted publishing is not configured for the repository, the publish step MUST fail with the registry's error rather than skipping.
 
 #### Scenario: Happy path — a tag publishes
 
 - **GIVEN** trusted publishing is configured for this repository and workflow file, and tag `v0.3.0` is pushed with lockstep manifests at `0.3.0`
 - **WHEN** the release workflow runs
-- **THEN** `npm test` passes and `npm publish` succeeds with a provenance attestation
+- **THEN** `npm publish` succeeds with a provenance attestation
 - **AND** the published version is `0.3.0`
 
 #### Scenario: Failure — trusted publishing is not configured
