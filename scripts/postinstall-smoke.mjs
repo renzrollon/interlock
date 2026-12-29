@@ -434,6 +434,29 @@ export const INVENTORY = [
     keys: ['head', 'commands', 'checks', 'adherence', 'gaps', 'visual', 'cut'],
     check: r => (stepOf(r).commands.rows.length === 1 && stepOf(r).commands.rows[0].exit === 0 ? '' : 'the planned step was not shown with its observed exit')
   },
+  // The answer pass over a posted review: the listing, the cut and the reply. Like the
+  // handoff check they write only under the inputs, so the scratch project is left as it was.
+  {
+    bin: I,
+    argv: ['settle', 'answer-comments', '--github', '{in}/settle-answer-comments.json', '--list', '--json'],
+    codes: [0],
+    keys: ['platform', 'comments'],
+    check: r => (stepOf(r).comments.length === 1 ? '' : 'the one comment was not listed')
+  },
+  {
+    bin: I,
+    argv: ['settle', 'answer-cut', '--comments', '{in}/settle-posted-comments.json', '--findings', '{in}/settle-posted-findings.json', '--head', SETTLE_HEAD, '--out', '{in}/settle-posted-out.json', '--json'],
+    codes: [0],
+    keys: ['head', 'counts', 'words', 'lines'],
+    check: r => (stepOf(r).counts.admitted === 1 ? '' : 'the High finding was not in the cut')
+  },
+  {
+    bin: I,
+    argv: ['settle', 'answer-reply', '--posted', '{in}/settle-posted.json', '--head', SETTLE_HEAD, '--json'],
+    codes: [0],
+    keys: ['head', 'startHead', 'round', 'rows', 'counts'],
+    check: r => (stepOf(r).round === 'none' && stepOf(r).counts.open === 1 ? '' : 'the finding no round took does not read open')
+  },
   // The description the settle skill writes: the facts it is written from, and the
   // check of the copy the platform holds, piped in as `gh pr view <id> --json body` prints it.
   {
@@ -709,6 +732,17 @@ function prepare(scratch, repo) {
   input('settle-results.json', [{ kind: 'unit', command: 'npm test', exitCode: 0, total: 1, passed: 1, failed: 0, skipped: 0 }])
   input('settle-verify.json', { head: SETTLE_HEAD, halt: false, reason: null, context: 'final', skipped: [{ kind: 'e2e', reason: 'e2e-not-requested' }], signals: [], banners: [] })
   input('settle-exec.jsonl', JSON.stringify({ kind: 'unit', command: 'npm test', exitCode: 0, durationMs: 1200, at: '2026-11-23T08:00:00.000Z' }) + '\n')
+  const posted = { number: '1', url: 'https://github.com/o/r/pull/7#issuecomment-1' }
+  input('settle-answer-comments.json', { comments: [{ url: posted.url, author: { login: 'r' }, authorAssociation: 'OWNER', createdAt: '2026-12-01T00:00:00Z', body: '| H1 | src/a.mjs:2 | y is unused |' }] })
+  input('settle-posted-comments.json', { platform: 'github', comments: [{ ...posted, bodyPath: 'posted/1.md', body: '| H1 | src/a.mjs:2 | y is unused |' }] })
+  input('settle-posted-findings.json', { findings: [{ comment: '1', ref: 'H1', severity: 'High', file: 'src/a.mjs', line: 2, title: 'y is unused' }] })
+  input('settle-posted.json', {
+    source: 'posted',
+    head: SETTLE_HEAD,
+    comments: [posted],
+    surviving: [{ id: 'F-00000001', severity: 'blocker', postedSeverity: 'High', refs: [{ comment: '1', ref: 'H1' }], file: 'src/a.mjs', line: 2, title: 'y is unused' }],
+    unsorted: []
+  })
   input('batch.json', batchResults())
   input('lcov.info', 'TN:\nSF:src/a.mjs\nDA:1,1\nDA:2,0\nLF:2\nLH:1\nend_of_record\n')
   input('big.txt', 'x'.repeat(20000))

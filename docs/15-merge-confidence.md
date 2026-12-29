@@ -317,7 +317,7 @@ A ship run ends at a local commit. The step after it is the pull request, and th
 
 **Create.** With `--create` the skill pushes before it creates: `git push -u origin HEAD` when the branch has no upstream, `git push` when it has one and is ahead. With `--create --review` it creates the pull request as a **draft**, because code owners are not requested on a draft, so they are asked once, for the head they will read, and no approval is dismissed by a fix commit the loop was always going to make. It is marked ready after the loop's last push and re-review, whatever the verdict. With `--create` alone the pull request is created ready, as before. Without `--create` the skill pushes nothing: its stop message says nothing was pushed and to re-run with `--create`.
 
-**The loop, in order.** Only `--review` enters it; without the flag the skill assesses as before and passes nothing from `.claude/ship/settle/`. Before anything else the pass checks two preconditions. The first is a CLI refusal: `git status --porcelain=v1 -z --untracked-files=all | interlock settle tree-check --change <change> --status -` must exit 0. It tolerates only the two paths the loop writes itself, the change's `settle-summary.md` and `docs/notes/compound.md`; anything else prints `WORKING TREE NOT CLEAN`, and the loop does not start, so a fix commit can never carry work the person had in progress. The second is the skill's own comparison, not code: the platform's head (`gh pr view <n> --json headRefOid --jq .headRefOid`) must be `git rev-parse HEAD`, or the skill prints `HEAD NOT ON THE PLATFORM` and skips the loop. Either way the assessment still runs, without the loop's records. Then the pass removes `.claude/ship/settle/`, so a stale `review-r2.json` from last week cannot outlive a fresh `review-r0.json`. The loop's GitHub lines ran end to end on PR #25 (2026-10-26, head `161f955`); the GitLab lines keep their own `not exercised` markers.
+**The loop, in order.** Only `--review` enters it, apart from the answer pass of `--answer` ([below](#answering-a-posted-review)), which runs one round of it; without either flag the skill assesses as before and passes nothing from `.claude/ship/settle/`. Before anything else the pass checks two preconditions. The first is a CLI refusal: `git status --porcelain=v1 -z --untracked-files=all | interlock settle tree-check --change <change> --status -` must exit 0. It tolerates only the two paths the loop writes itself, the change's `settle-summary.md` and `docs/notes/compound.md`; anything else prints `WORKING TREE NOT CLEAN`, and the loop does not start, so a fix commit can never carry work the person had in progress. The second is the skill's own comparison, not code: the platform's head (`gh pr view <n> --json headRefOid --jq .headRefOid`) must be `git rev-parse HEAD`, or the skill prints `HEAD NOT ON THE PLATFORM` and skips the loop. Either way the assessment still runs, without the loop's records. Then the pass removes `.claude/ship/settle/`, so a stale `review-r2.json` from last week cannot outlive a fresh `review-r0.json`. The loop's GitHub lines ran end to end on PR #25 (2026-10-26, head `161f955`); the GitLab lines keep their own `not exercised` markers.
 
 1. **Review the diff.** `review-code` against the target branch with `--out .claude/ship/settle/review-r0.json`: the lean depth's dimensions plus `blast-radius` (it asks who calls a changed exported symbol outside the diff, through `interlock-graph consumers`), or the wider set with `--strict`; the two depths are the `review depth:` rows of `interlock limits`, and skeptics are spawned per review as that depth says. The review is recorded with `interlock review --head <sha> --dimensions <file> --out <file>`, so the record says which head and which dimensions it describes. Reviewers and skeptics run as `interlock:reviewer` (the plugin's `agents/reviewer.md`), which holds no tool that edits a file, spawns an agent or invokes a skill; a review that cannot spawn them prints `REVIEW FAILED: reviewer type unavailable`, records nothing, and ends the loop early.
 2. **Post the findings.** `interlock settle comment` renders the surviving findings, each with a stable id `F-` plus eight hex characters, and the skill posts it with `gh pr comment <n> --body-file -`. An empty list still renders a comment saying the review ran on the head and found nothing. The skill posts only what the CLI rendered.
@@ -372,6 +372,33 @@ On a mods host, `/interlock-settle` draws this loop live, section by section, fr
 **What the loop never does.** It never merges and never approves, and it resolves no review thread, re-requests no review and reads no branch rule. The findings and the replies are ordinary comments. The block's legend line says the same of `MERGE`: a `MERGE` after the loop is a statement about the local signals for the pushed head, and the branch rules, required approvals, code owners and a merge queue still decide.
 
 **GitLab.** The GitLab lines (`glab mr note`, `glab mr create --draft`, `glab mr update --ready`, and polling `glab ci get --merge-request <iid> --output json` until the head pipeline settles, never `glab ci status --live`, which follows the branch pipeline) are written from documentation and marked `not exercised` in the skill, as the GitLab recipes below are. GitLab has no comment-reply primitive, so replies are one note.
+
+## Answering a posted review
+
+```bash
+/interlock:settle --answer <comment> [--answer <comment>] [--answer-all]
+```
+
+`--answer` takes a review somebody posted on the pull request and runs one fix round over it. You name each conversation comment by its URL or the number that ends it; with `--answer` and no comment the skill lists them and stops. Only what you name is read, because a comment's text reaches the agent that edits code. Review bodies, review threads and GitLab are not read.
+
+**The cut.** The session copies each finding, and the CLI checks its id and path against the comment and sorts its severity word. The pass prints the cut, with each word read and its count, before any file is edited, so you can compare it with the review and stop. By default the round takes only the upper bands and the rest are left; `--answer-all` takes the lower band too. A severity in words the CLI's map lacks is listed as `not sorted` and is never briefed, under `--answer-all` too. The words are in the `answer-cut` row of [07](./07-cli-and-configuration.md#the-settle-loop-interlock-settle).
+
+**One round.** The round is the loop's own: the same briefing, fixer, protected test paths, staged verification, commit and push. It ends at its push. The pass runs no review and no second round, and a fix round writes no test, so an answer can leave tests owed. For an independent read, run `/interlock:settle --review`.
+
+**The reply.** One comment, rendered by the CLI, with a row per posted finding:
+
+| Status | Meaning |
+|---|---|
+| `fixed` | The fixer's claim, on a commit that was pushed. No review read it |
+| `declined` | The fixer gave a reason not to change it, shown in the note |
+| `left for a person` | The round's briefing deferred it, with the reason |
+| `left` | Its severity is below the cut |
+| `not sorted` | Its severity is a word the map does not know |
+| `open` | Above the cut, and no change of this pass answers it |
+
+The pass then assesses as a pass without `--review` does: a posted record is not a review, and the verdict does not read it. `--answer` beside `--review` or `--create` starts nothing.
+
+**When it stops.** `ANSWER NOT STARTED:` means the pass stopped before the round: nothing was edited, assessed or published, and the line says why. `ANSWER NOT POSTED:` means the round began but no reply went out; the line says why, and when only the posting failed the skill prints the command to run again.
 
 ## Platform recipes
 

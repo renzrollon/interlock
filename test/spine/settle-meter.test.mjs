@@ -1712,7 +1712,13 @@ const UNKEYED_PREFIXES = [
 // Moved pin (change post-the-proof-beside-the-findings, design D17): the meter keys
 // neither `handoff-check` nor `validation`, and the `validation meter:` guard test
 // pins that their lines draw nothing, as it does for the description verbs.
-const UNKEYED_SETTLE_VERBS = ['description-brief', 'description-check', 'handoff-check', 'validation']
+// Moved pin (change answer-a-posted-review-in-settle, "The settle meter SHALL observe
+// only" of specs/hooks/settle-meter/spec.md): the three answer verbs are unkeyed too,
+// and the `answer meter:` guard test pins that their lines draw nothing.
+const UNKEYED_SETTLE_VERBS = [
+  'description-brief', 'description-check', 'handoff-check', 'validation',
+  'answer-comments', 'answer-cut', 'answer-reply'
+]
 const isUnkeyedSettleVerb = stage => UNKEYED_SETTLE_VERBS.some(v => stage.startsWith(`interlock settle ${v} `))
 
 test('the skill-lines pin: every stage of every fenced line of the settle and review-code skills is keyed or written down', () => {
@@ -1795,6 +1801,26 @@ test('validation meter: the handoff-check, summary and posting lines are unkeyed
       }
     }
   }
+})
+
+test('answer meter: the answer lines draw no row and end no run, and the round files under resolve', () => {
+  const skill = fencedLines('skills/settle/SKILL.md', ['interlock', 'gh'])
+  const lines = skill.filter(l => /\binterlock settle answer-(?:comments|cut|reply)\b/.test(l.line))
+  assert.equal(lines.length, 4, 'the shipped skill carries four fenced answer lines')
+  const s = live(0, false)
+  for (const { line } of lines) {
+    for (const { kind, segment } of settleLines(line)) assert.equal(kind ?? null, null, `${segment} is keyed`)
+    for (const result of [okBash(line, 'ANSWER CUT: 3 entries read'), errBash(line, 1, 'interlock: could not read --posted')]) {
+      cross(s, result, 2)
+      assert.equal(s.phase, 'live', `${line} ended the run`)
+      assert.deepEqual(s.groups, [], `${line} drew a row or opened a section`)
+    }
+  }
+  cross(s, R.BASH_SETTLE_BRIEF, 3)
+  cross(s, okBash('interlock settle fixer-result --result .claude/ship/settle/remediate-r1.json --review .claude/ship/settle/review-r0.json --round 1 --head abc1234 --brief .claude/ship/settle/brief-r1.json', 'ok'), 4)
+  assert.match(R.BASH_SETTLE_BRIEF.command, /remediate-brief .*--round 1\b/)
+  assert.deepEqual(s.groups.map(g => g.key), ['resolve'], 'no round 1 section opens')
+  assert.equal(s.groups[0].rows.length, 2)
 })
 
 // --- the purity pin ------------------------------------------------------------
