@@ -90,7 +90,11 @@ ANSWER CUT: <n> entries read from <k> comment(s) at <sha>
   words read: `High` → blocker ×3; `Med` → suggestion ×4; `To investigate` → not sorted ×1
 ANSWER CUT WIDENED: --all records <v> finding(s) of the suggestion band as warnings
 COMMENT YIELDED NO FINDING: <number>
+ANSWER CUT TARGETS: <b + w> finding(s) in a band the fix round takes, each with the file it names
+  <id> blocker `lib/a.mjs:12` `<title>`
 ```
+
+The `TARGETS` lines are there because the comment's author controls the body, so a path that occurs in it can still be one nobody expects to see edited, a CI workflow for example. A path outside the repository is refused; one inside it is shown before any edit. `cutFindings` returns them as `targets`, beside `lines`, and the command prints both.
 
 The `WIDENED` line is printed only with `--all`, and one `NO FINDING` line per comment that gave no entry. `counts` in `--json` is `{ read, blockers, warnings, suggestions, unsorted, widened, admitted }`: `read` counts entries, the others count findings after entries with one identity are joined, `admitted` is `blockers + warnings`, and under `--all` a widened finding counts in `warnings` and in `widened`, not in `suggestions`. It is not called `briefed`: the round's own briefing decides that, after its deferrals. `cutFindings` joins entries by `findingKey` itself, so `refs` holds every id; the round then reads the record through `survivingOf` (`lib/comment-parts.mjs:35`), which finds nothing left to join.
 
@@ -109,9 +113,9 @@ The round's revert of protected paths runs as in any round. A posted finding in 
 
 ### D16, D18 — what the pass does around the round
 
-- `--answer` with `--review` or `--create` starts nothing (D18): one pass runs one loop, and a pull request just created has no posted review.
+- `--answer` with `--review` or `--create` starts nothing (D18): one pass runs one loop, and a pull request just created has no posted review. The check stands at the flag table, before §1, because §4 pushes and §5 reviews on their own flags.
 - The pass starts as the review loop starts: the tree check, the clearing of `.claude/ship/settle/`, and the head comparison. These are §5's own paragraphs, which the answer section names and does not repeat. One thing differs, and the section says it: when one of them fails, the skill prints the loop's line and `ANSWER NOT STARTED:` with the reason, and ends. The living tree-check requirement says the assessment still runs then, so its MODIFIED block names this exception.
-- `--answer-all` without `--answer` starts nothing and says why, and `--strict` beside `--answer` changes nothing, because no `review-code` runs (D22).
+- `--answer-all` without `--answer` starts nothing and says why, and `--strict` beside `--answer` changes nothing, because no `review-code` runs (D22). The first is checked beside D18's: the answer section runs only with `--answer`, so a refusal there would not be read.
 - **Which stops end the skill (D20).** Every stop before the round starts (a refusal, a start step, the comments line, the cut line) ends the skill with nothing assessed or published: the person asked for an answer and got none. From the round on, a stop goes on to §6, because a commit may have been pushed. The round starts with §5c's first line, its own tree check included.
 - **Coming back from §5c.** §5c sends a stop to §5d. In an answer pass it comes back to the answer section instead: to the reply after a `STOP:`, a push or a round with nothing staged, and to `ANSWER NOT POSTED:` after an early stop. §5d, §5e and §5f do not run, so a draft stays a draft.
 - After the reply, when the round pushed, the pass waits for the platform's checks with §5g's line, and reads the changed-file list of §3 again, which §5e does in a loop pass. The verdict would hold without it, because `merge-confidence` adds git's own list when a base is named; the drift line has no base.
@@ -128,7 +132,7 @@ Files of an answer pass, all under `.claude/ship/settle/`, which git ignores and
 
 ### The three commands
 
-Rules in `lib/settle-answer.mjs` (no `node:` import; it imports `./findings.mjs` for `findingId` and `findingKey`, `./merge-confidence.mjs` for `inertSpan`, as `lib/comment-parts.mjs:11` does, `./settle-validation.mjs` for `isCommitSha` and `sameCommit`, which that module now exports, and `./limits.mjs`):
+Rules in `lib/settle-answer.mjs` (no `node:` import; it imports `./findings.mjs` for `findingId` and `findingKey`, `./merge-confidence.mjs` for `inertSpan`, as `lib/comment-parts.mjs:11` does, `./risk.mjs` for `canonicalizePath`, `./settle-validation.mjs` for `isCommitSha` and `sameCommit`, which that module now exports, and `./limits.mjs`):
 
 | Export | What it is |
 |---|---|
@@ -138,7 +142,7 @@ Rules in `lib/settle-answer.mjs` (no `node:` import; it imports `./findings.mjs`
 | `commentNumberOf(ref)` | `{ number }` or `{ refusal }` |
 | `selectComments(doc, refs, bodiesDir)` | `{ comments }` or `{ refusal }`; computes each `bodyPath`, writes nothing |
 | `listComments(doc)` | the lines of `--list` |
-| `cutFindings(commentsRecord, entries, { head, all })` | `{ record, counts, words, lines }` or `{ refusal }` |
+| `cutFindings(commentsRecord, entries, { head, all })` | `{ record, counts, words, lines, targets }` or `{ refusal }` |
 | `answerRows(posted, { head, brief, result })` | `{ round, rows }`: `none`, `kept-nothing` or `pushed`, and one row per finding with its status and reason |
 | `renderAnswerReply({ head, posted, round, rows, bound })` | `{ text, dropped, shortened }`; `cutFindings` calls it to learn the shortest size: every row that cannot be dropped at `left for a person`, the longest status, both heads at 64 digits, and the longer round line and the `CUT:` line in the text |
 
@@ -211,6 +215,8 @@ Branch order on a non-zero exit of any of the three lines, because more than one
 ### D12 — the settle meter
 
 `lib/settle-meter.mjs` is not edited. The three verbs join `UNKEYED_SETTLE_VERBS` in `test/spine/settle-meter.test.mjs:1716`, and a guard test beside the `validation meter:` one (`:1778`) pins that the four answer lines draw no row and end no run. `gh pr view <n> --json comments` already has no kind, because `<n>` is not a branch lookup (`lib/settle-meter.mjs:318-324`). The round's own lines are keyed as today. In a pass loaded without `--review` the meter opens no round section (`lib/settle-meter.mjs:576`), so they draw as rows of `resolve`; the guard test pins that too. The living requirement that lists the unkeyed verbs gains the three.
+
+A pass that stops before its round never reaches §11, so nothing would end the meter's run. Those stops run `interlock drift --changed "" --json` as their last step: it is read-only, it is the line the meter already ends a run at, and it leaves the three verbs unkeyed.
 
 ### D13 — no settle record
 

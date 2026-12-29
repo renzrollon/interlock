@@ -139,6 +139,16 @@ With `--json`, `answer-comments` SHALL print `{ platform, comments }` in place o
 - **WHEN** the command runs for each
 - **THEN** each exits 1 with nothing on standard output, and no standard error carries `STOP:`
 
+### Requirement: A path `answer-cut` takes SHALL be inside the repository
+
+`answer-cut` SHALL exit 1, naming the entry, when its `file` is absolute, starts with `~`, escapes the repository through `..`, or holds a line break or another control character.
+
+#### Scenario: Failure — a path outside the repository
+
+- **GIVEN** a comment whose body holds `/Users/someone/.zshrc`, `~/.zshrc` and `../sibling/x.mjs`, and a findings file whose entry carries each as its `file` in turn
+- **WHEN** the command runs for each
+- **THEN** each exits 1 naming the entry and the path and saying it is not inside the repository, with nothing on standard output and no file at `--out`
+
 ### Requirement: An id an entry gives SHALL be the comment's own, given one time
 
 `answer-cut` SHALL exit 1, naming the entry, when its `ref` does not occur in the comment's body as a whole token, with no letter or digit directly before or after it, or when two entries of one comment give the same `ref`. A null `ref` is never a duplicate.
@@ -284,6 +294,17 @@ On success `answer-cut` SHALL print a line opening `ANSWER CUT:` with the number
 - **GIVEN** entries that are all rated `Low`
 - **WHEN** the command runs
 - **THEN** it exits 0, the cut says zero findings are in a band the fix round takes, and `interlock settle remediate-brief --round 1` on the record exits 1 with standard error beginning `interlock: STOP:`
+
+### Requirement: `answer-cut` SHALL name the files the fix round is pointed at
+
+When a finding is in a band the fix round takes, `answer-cut` SHALL print, after the cut's fixed lines, a line opening `ANSWER CUT TARGETS:` with their number, then one line for each with its id, its band, its file and line, and its title, the last two as inert text. `lines` under `--json` SHALL hold them too.
+
+#### Scenario: Happy path — the files the round is pointed at
+
+- **GIVEN** a finding rated `High` on `.github/workflows/ci.yml`, one rated `High` with no file, and one rated `Low` on `lib/b.mjs`
+- **WHEN** the command runs
+- **THEN** the lines under `ANSWER CUT TARGETS:` name `.github/workflows/ci.yml` and both `High` titles, one line each, the second saying it has no file
+- **AND** they do not name `lib/b.mjs`
 
 ### Requirement: `answer-cut` SHALL refuse a cut whose reply could not be posted
 
@@ -479,9 +500,19 @@ With `--answer`, after the pull request exists, the `settle` skill SHALL run the
 - **THEN** it finds `ANSWER NOT STARTED:` and, in the same paragraph, `--review`, `--create`, `GitHub` and a change that did not resolve
 - **AND** it finds a fenced `interlock settle answer-comments` line that carries `--list`, and prose saying the skill stops after printing it, above the paragraph that names the start steps
 
+### Requirement: The skill SHALL refuse flags that do not go together before anything acts
+
+The refusals of `--answer` beside `--review` or `--create`, and of `--answer-all` without `--answer`, SHALL stand before the skill's first section, so nothing is pushed, created or reviewed first.
+
+#### Scenario: Failure — the flag refusals come before anything acts
+
+- **GIVEN** the shipped skill
+- **WHEN** it is read from the top
+- **THEN** the refusals of `--answer` beside `--review` or `--create`, and of `--answer-all` without `--answer`, stand above the first `git push` line and above the review loop's section
+
 ### Requirement: A flag with nothing to act on in an answer pass SHALL be said
 
-`--answer-all` without `--answer` SHALL start nothing: the skill SHALL print one line opening `ANSWER NOT STARTED:` that says `--answer-all` widens `--answer` and names no comment, and stop before the working-tree check. `--strict` beside `--answer` SHALL change nothing, because the pass runs no `review-code`, and the answer section SHALL say so.
+`--answer-all` without `--answer` SHALL start nothing: the skill SHALL print one line opening `ANSWER NOT STARTED:` that says `--answer-all` widens `--answer` and names no comment, and stop before its first section. `--strict` beside `--answer` SHALL change nothing, because the pass runs no `review-code`, and the answer section SHALL say so.
 
 #### Scenario: Failure — the all flag with no comment named
 
@@ -492,7 +523,7 @@ With `--answer`, after the pull request exists, the `settle` skill SHALL run the
 
 ### Requirement: A stop before the fix round SHALL end the skill
 
-Every stop of an answer pass before its fix round starts SHALL end the skill: no assessment, description or label follows. When the working-tree check fails, or the platform's head is not the local head, the skill SHALL print the review loop's own line for that failure, then `ANSWER NOT STARTED:` with the same reason.
+Every stop of an answer pass before its fix round starts SHALL end the skill: no assessment, description or label follows. As its last step it SHALL run an `interlock drift --changed` line, which is where the settle meter ends a run, and SHALL report nothing from it. When the working-tree check fails, or the platform's head is not the local head, the skill SHALL print the review loop's own line for that failure, then `ANSWER NOT STARTED:` with the same reason.
 
 #### Scenario: Failure — the start steps' two failures are named
 

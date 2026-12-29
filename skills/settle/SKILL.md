@@ -32,6 +32,11 @@ The merge-confidence verdict in the description, and the labels beside it, are *
 | `--strict` | Pass `--strict` to every `review-code` pass of the loop, so each review runs the full review instead of the CLI's published default (§5). Do not add it because the diff looks large |
 | `--gate-check <name>` | Leave the check of that exact name out of the pipeline input. Repeatable. For the check whose own result waits on the verdict; see §6 |
 
+**Flags that do not go together.** Check this first, before §1 and before anything is pushed, created or reviewed. Each of these starts nothing: print its line, end the skill as §5A's stops end, and run no other section.
+
+- `--answer` with `--review` or `--create`: `ANSWER NOT STARTED: --answer runs alone, without --review and --create`.
+- `--answer-all` without `--answer`, whatever else is given: `ANSWER NOT STARTED: --answer-all widens --answer and names no comment`.
+
 **Session suggestion.** Unless another Interlock skill invoked this one, run `interlock suggest settle` once, now, and print every line it returns verbatim. If it exits non-zero, print `SESSION SUGGESTION UNAVAILABLE: <first line of its output>` and continue. It is advice and never a gate: do not change the model or the effort yourself, and do not wait for the person to.
 
 ---
@@ -491,7 +496,9 @@ Not `glab ci status --live`: it follows the branch pipeline, and GitLab's merge 
 
 ## 5A. Answer a posted review (`--answer`)
 
-Only with `--answer`, and only once the pull request exists (§2). Without it the skill runs nothing in this section. Start nothing, print one line `ANSWER NOT STARTED: <reason>`, and stop, when `--review` or `--create` is also given, when the platform is not GitHub, or when §2 did not resolve a change.
+Only with `--answer`, and only once the pull request exists (§2). Without it the skill runs nothing in this section. Start nothing, print one line `ANSWER NOT STARTED: <reason>`, and stop, when the platform is not GitHub, or when §2 did not resolve a change. With `--review` or `--create` also given the skill stopped at the flag table, before §1, and never reaches this section.
+
+**Every stop that prints `ANSWER NOT STARTED:` ends the same way**, those of the flag table included: run the one line §11 gives for a stopped answer pass, say nothing about what it prints, and end the skill. Nothing else ends the settle meter's run for a pass that stops here.
 
 With `--answer` and no comment named after it, list the pull request's comments, print what the line printed, then `ANSWER NOT STARTED: no comment was named`, and stop. This comes before the tree check, so listing needs no clean tree and clears nothing.
 
@@ -499,7 +506,7 @@ With `--answer` and no comment named after it, list the pull request's comments,
 gh pr view <n> --json comments | interlock settle answer-comments --github - --list
 ```
 
-`--answer-all` without `--answer` starts nothing: print `ANSWER NOT STARTED: --answer-all widens --answer and names no comment`, and stop before the tree check. `--strict` beside `--answer` changes nothing, because this pass runs no `review-code`.
+`--answer-all` without `--answer` starts nothing: the flag table's check already printed `ANSWER NOT STARTED: --answer-all widens --answer and names no comment` and stopped, before §1. `--strict` beside `--answer` changes nothing, because this pass runs no `review-code`.
 
 The pass starts as the review loop starts, with the start steps of §5 and their lines as written there: the working-tree check, then the clearing of `.claude/ship/settle/`, then the platform's head compared with the local head. One thing differs. When a step fails, print the loop's own line (`WORKING TREE NOT CLEAN: …` or `HEAD NOT ON THE PLATFORM: …`), then `ANSWER NOT STARTED:` with the same reason, and the skill ends there with no assessment. Every stop before the fix round starts ends the skill in the same way: nothing is assessed, described or labelled.
 
@@ -527,7 +534,7 @@ Then cut the findings at the head (`git rev-parse HEAD`). `[--all]` is a placeho
 interlock settle answer-cut --comments .claude/ship/settle/posted.json --findings .claude/ship/settle/posted-findings.json --head <sha> --out .claude/ship/settle/review-r0.json [--all]
 ```
 
-Print its output as printed, and go on without waiting; the person can stop the pass here, before any file is edited. When it exits non-zero naming an entry, correct the findings file one time and run the line once more. A second refusal, or a refusal that names no entry, prints `ANSWER NOT STARTED:` with the first line of standard error and stops the pass: edit, commit, push and post nothing.
+Print its output as printed, the `ANSWER CUT TARGETS:` lines included, and go on without waiting; those lines name each file the round is pointed at, and the person can stop the pass here, before any file is edited. When it exits non-zero naming an entry, correct the findings file one time and run the line once more. For a `file` refused as not inside the repository, write the part of it that is a path in this repository, or null when no part is. A second refusal, or a refusal that names no entry, prints `ANSWER NOT STARTED:` with the first line of standard error and stops the pass: edit, commit, push and post nothing.
 
 Run one fix round as §5c runs a round, the first round only, with `r` = 1 and `review-r0.json` as the record the cut wrote. The round starts with the first line of §5c, its tree check included. Where §5c ends the loop or stops it early, this pass goes on from here instead: to the reply after a `STOP:`, after a push or after a round that left nothing staged, and to `ANSWER NOT POSTED:` after an early stop. §5d, §5e and §5f do not run, so a draft stays a draft. The pass runs no review and no second round.
 
@@ -844,6 +851,14 @@ interlock drift --changed <files> --json
 ```
 
 **Never blocks.** It exits 0 whatever it finds — do not branch on the exit code here, and do not refuse to publish because of it.
+
+**An answer pass that stopped with `ANSWER NOT STARTED:`** (§5A) runs this line in place of the one above, and nothing else of this section:
+
+```bash
+interlock drift --changed "" --json
+```
+
+The settle meter ends a run at the drift line, so without it the meter would go on drawing a pass that has stopped. The empty list is meant: the stop reports no drift, so its output is not read.
 
 Five findings, in descending order of how much they deserve the reader's attention. Report only what is non-empty:
 

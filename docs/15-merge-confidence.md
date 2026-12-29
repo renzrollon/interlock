@@ -381,7 +381,7 @@ On a mods host, `/interlock-settle` draws this loop live, section by section, fr
 
 `--answer` takes a review somebody posted on the pull request and runs one fix round over it. You name each conversation comment by its URL or the number that ends it; with `--answer` and no comment the skill lists them and stops. Only what you name is read, because a comment's text reaches the agent that edits code. Review bodies, review threads and GitLab are not read.
 
-**The cut.** The session copies each finding, and the CLI checks its id and path against the comment and sorts its severity word. The pass prints the cut, with each word read and its count, before any file is edited, so you can compare it with the review and stop. By default the round takes only the upper bands and the rest are left; `--answer-all` takes the lower band too. A severity in words the CLI's map lacks is listed as `not sorted` and is never briefed, under `--answer-all` too. The words are in the `answer-cut` row of [07](./07-cli-and-configuration.md#the-settle-loop-interlock-settle).
+**The cut.** The session copies each finding, and the CLI checks its id and path against the comment, refuses a path outside the repository, and sorts its severity word. The pass prints the cut, with each word read and its count and the file and title of each finding the round would take, before any file is edited, so you can compare it with the review and stop. By default the round takes only the upper bands and the rest are left; `--answer-all` takes the lower band too. A severity in words the CLI's map lacks is listed as `not sorted` and is never briefed, under `--answer-all` too. The words are in the `answer-cut` row of [07](./07-cli-and-configuration.md#the-settle-loop-interlock-settle).
 
 **One round.** The round is the loop's own: the same briefing, fixer, protected test paths, staged verification, commit and push. It ends at its push. The pass runs no review and no second round, and a fix round writes no test, so an answer can leave tests owed. For an independent read, run `/interlock:settle --review`.
 
@@ -396,7 +396,7 @@ On a mods host, `/interlock-settle` draws this loop live, section by section, fr
 | `not sorted` | Its severity is a word the map does not know |
 | `open` | Above the cut, and no change of this pass answers it |
 
-The pass then assesses as a pass without `--review` does: a posted record is not a review, and the verdict does not read it. `--answer` beside `--review` or `--create` starts nothing.
+The pass then assesses as a pass without `--review` does: a posted record is not a review, and the verdict does not read it. `--answer` beside `--review` or `--create`, and `--answer-all` without `--answer`, start nothing: the skill checks its flags before it pushes, creates or reviews anything.
 
 **When it stops.** `ANSWER NOT STARTED:` means the pass stopped before the round: nothing was edited, assessed or published, and the line says why. `ANSWER NOT POSTED:` means the round began but no reply went out; the line says why, and when only the posting failed the skill prints the command to run again.
 
