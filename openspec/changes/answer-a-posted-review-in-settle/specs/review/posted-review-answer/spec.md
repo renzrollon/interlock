@@ -141,13 +141,20 @@ With `--json`, `answer-comments` SHALL print `{ platform, comments }` in place o
 
 ### Requirement: A path `answer-cut` takes SHALL be inside the repository
 
-`answer-cut` SHALL exit 1, naming the entry, when its `file` is absolute, starts with `~`, escapes the repository through `..`, or holds a line break or another control character.
+`answer-cut` SHALL exit 1, naming the entry, when its `file` is absolute, starts with `~`, escapes the repository through `..`, holds a line break or another control character, or, once `.` and `..` are resolved, has a segment `.git` in any letter case. Git reports no edit inside its own directory, so the round's checks and the pushed diff would never show one.
 
 #### Scenario: Failure — a path outside the repository
 
 - **GIVEN** a comment whose body holds `/Users/someone/.zshrc`, `~/.zshrc` and `../sibling/x.mjs`, and a findings file whose entry carries each as its `file` in turn
 - **WHEN** the command runs for each
 - **THEN** each exits 1 naming the entry and the path and saying it is not inside the repository, with nothing on standard output and no file at `--out`
+
+#### Scenario: Failure — a path inside git's own directory
+
+- **GIVEN** a comment whose body holds `.git/hooks/pre-commit`, `lib/../.GIT/config`, `.github/workflows/ci.yml` and `.gitignore`, and a findings file whose entry carries each as its `file` in turn
+- **WHEN** the command runs for each
+- **THEN** the first two exit 1 naming the entry and the path and saying it is inside git's own directory, with nothing on standard output and no file at `--out`
+- **AND** the last two exit 0
 
 ### Requirement: An id an entry gives SHALL be the comment's own, given one time
 
@@ -624,7 +631,7 @@ The skill SHALL tell the session to read each body file one time and write one e
 
 ### Requirement: A findings file `answer-cut` refuses SHALL be corrected one time at most
 
-When `answer-cut` exits non-zero naming an entry, the session SHALL correct the findings file one time and run the line once more. A second refusal, and any refusal that names no entry, SHALL stop the pass: the skill SHALL print `ANSWER NOT STARTED:` with the first line of standard error, and SHALL edit, commit, push and post nothing.
+When `answer-cut` exits non-zero naming an entry, the session SHALL correct the findings file one time and run the line once more. A second refusal, any refusal that names no entry, and a `file` refused as inside git's own directory SHALL stop the pass: the skill SHALL print `ANSWER NOT STARTED:` with the first line of standard error, and SHALL edit, commit, push and post nothing.
 
 #### Scenario: Failure — a refused findings file is corrected one time
 
