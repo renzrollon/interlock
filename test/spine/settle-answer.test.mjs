@@ -426,6 +426,135 @@ test('answer rules: Edge case — rows that cannot be dropped are shortened', as
   assert.ok(last.startsWith('CUT:') && last.includes(`${r.shortened} row(s) shortened`), last)
 })
 
+// --- the files a cut may name (the PR #68 review, rounds 0 to 2) --------------
+
+/** The comment's body holds every path, so only the path rules can refuse an entry. */
+const PATHS_BODY = [
+  '.github/workflows/ci.yml', 'lib/a.mjs', 'lib/./a.mjs', 'lib/b.mjs', 'lib/./b.mjs', '~/.zshrc', './~/.zshrc', 'a/../~/.claude/settings.json',
+  '$HOME/.zshrc', '../sibling/x.mjs', '/etc/passwd', '.git/hooks/pre-commit', 'lib/../.GIT/config', 'app/routes/$id.tsx',
+  'docs/~notes.md', '.gitignore', 'node_modules/.bin/tsc'
+].join(' ')
+
+async function cutPaths(entries, opts = {}) {
+  const { cutFindings } = await load()
+  return cutFindings(commentsRecord([FIRST], PATHS_BODY), entries, { head: HEAD, ...opts })
+}
+
+/** What `git check-ignore --verbose --non-matching -z --stdin` prints for these paths. */
+const gitAnswers = rows => rows.map(([path, pattern = '']) => (pattern ? `.gitignore\x003\0${pattern}\0${path}\0` : `\0\0\0${path}\0`)).join('')
+
+test('answer rules: Happy path — the files the round is pointed at', async () => {
+  const r = await cutPaths([
+    entry('High', 'The workflow runs unpinned', { file: '.github/workflows/ci.yml', line: 7 }),
+    entry('High', 'Nothing names a file here'),
+    entry('Low', 'A small thing', { file: 'lib/b.mjs' })
+  ])
+  assert.equal(r.refusal, undefined, r.refusal)
+  const [first, second] = r.record.surviving
+  assert.deepEqual(r.targets, [
+    'ANSWER CUT TARGETS: 2 finding(s) in a band the fix round takes, each with the file it names',
+    `  ${first.id} blocker \`.github/workflows/ci.yml:7\` \`The workflow runs unpinned\``,
+    `  ${second.id} blocker (no file) \`Nothing names a file here\``
+  ])
+  assert.ok(!r.targets.join('\n').includes('lib/b.mjs'))
+  // Under the all flag the finding that was left is a target too, and a title stays inert text.
+  const all = await cutPaths([entry('Low', 'A `tick` | and a pipe', { file: 'lib/b.mjs' })], { all: true })
+  assert.match(all.targets[0], /^ANSWER CUT TARGETS: 1 finding/)
+  assert.match(all.targets[1], /warning `lib\/b\.mjs` /)
+  assert.ok(!all.targets[1].slice(all.targets[1].indexOf('warning')).includes(' `tick` '), 'the title\'s own backticks do not end its span')
+  assert.deepEqual((await cutPaths([entry('Low', 'A small thing')])).targets, [], 'a cut that takes nothing prints no targets')
+})
+
+test('answer rules: Failure — a path outside the repository', async () => {
+  for (const file of ['/etc/passwd', '~/.zshrc', './~/.zshrc', 'a/../~/.claude/settings.json', '$HOME/.zshrc', '../sibling/x.mjs']) {
+    const r = await cutPaths([entry('High', 'Fine', { file: 'lib/a.mjs' }), entry('High', 'Elsewhere', { file })])
+    assert.match(r.refusal ?? '', /^entry 2 /, file)
+    assert.ok(r.refusal.includes(JSON.stringify(file)) && r.refusal.includes('is not a path inside the repository'), r.refusal)
+  }
+  for (const file of ['lib/a.mjs\nlib/b.mjs', 'lib/\ta.mjs', 'lib/a.mjs\u2029']) {
+    const r = await cutPaths([entry('High', 'Broken', { file })])
+    assert.match(r.refusal ?? '', /^entry 1 [\s\S]*control character$/, JSON.stringify(file))
+  }
+  // Only the first segment is read for `~` and `$`: deeper, each is a file's own name.
+  for (const file of ['app/routes/$id.tsx', 'docs/~notes.md']) {
+    assert.equal((await cutPaths([entry('High', 'Named so', { file })])).refusal, undefined, file)
+  }
+})
+
+test('answer rules: Failure — a path inside git\'s own directory', async () => {
+  for (const file of ['.git/hooks/pre-commit', 'lib/../.GIT/config']) {
+    const r = await cutPaths([entry('High', 'Inside', { file })])
+    assert.match(r.refusal ?? '', /^entry 1 .*inside git's own directory/, file)
+    assert.ok(r.refusal.includes(JSON.stringify(file)), r.refusal)
+  }
+  for (const file of ['.github/workflows/ci.yml', '.gitignore']) {
+    assert.equal((await cutPaths([entry('High', 'Beside', { file })])).refusal, undefined, file)
+  }
+})
+
+test('answer rules: Edge case — the record holds the canonical path, and one file is one finding', async () => {
+  const r = await cutPaths([entry('High', 'Same thing', { file: 'lib/./a.mjs', line: 4 }), entry('Med', 'Same thing', { file: 'lib/a.mjs' })])
+  assert.equal(r.refusal, undefined, r.refusal)
+  assert.equal(r.record.surviving.length, 1)
+  assert.equal(r.record.surviving[0].file, 'lib/a.mjs')
+  assert.equal(r.record.surviving[0].id, findingId({ file: 'lib/a.mjs', title: 'Same thing' }))
+  assert.ok(r.targets[1].includes('`lib/a.mjs:4`'), r.targets[1])
+})
+
+test('answer rules: Happy path — git\'s answers are read record by record', async () => {
+  const { ignoreAnswers, entryPaths } = await load()
+  const { answers, refusal } = ignoreAnswers(gitAnswers([['lib/a.mjs'], ['node_modules/.bin/tsc', 'node_modules/'], ['kept.local.json', '!kept.local.json']]))
+  assert.equal(refusal, undefined)
+  assert.deepEqual([...answers], [['lib/a.mjs', false], ['node_modules/.bin/tsc', true], ['kept.local.json', false]])
+  assert.deepEqual([...ignoreAnswers('').answers], [], 'no path asked about, no answer')
+  for (const text of ['lib/a.mjs\0', 'lib/a.mjs\n', '\0\0\0lib/a.mjs\0\0']) {
+    assert.match(ignoreAnswers(text).refusal ?? '', /git check-ignore --verbose --non-matching -z --stdin/, JSON.stringify(text))
+  }
+  const entries = [
+    entry('High', 'One', { file: 'lib/./a.mjs' }), entry('Low', 'Two', { file: 'lib/a.mjs' }), entry('High', 'Three'),
+    entry('High', 'Four', { file: '~/.zshrc' }), entry('High', 'Five', { file: '.git/config' }), entry('High', 'Six', { file: 'lib/b.mjs' }), null
+  ]
+  assert.deepEqual(entryPaths(entries), ['lib/a.mjs', 'lib/b.mjs'], 'canonical, one time each, and never a path the cut refuses')
+  assert.deepEqual(entryPaths(undefined), [])
+})
+
+test('answer rules: Failure — a file git ignores', async () => {
+  const { ignoreAnswers } = await load()
+  const entries = [entry('High', 'Fine', { file: 'lib/a.mjs' }), entry('Low', 'Unseen', { file: 'node_modules/.bin/tsc' })]
+  const asked = rows => ignoreAnswers(gitAnswers(rows)).answers
+  const ignoredOne = await cutPaths(entries, { ignored: asked([['lib/a.mjs'], ['node_modules/.bin/tsc', 'node_modules/']]) })
+  assert.match(ignoredOne.refusal ?? '', /^entry 2 has "file" "node_modules\/\.bin\/tsc", which git ignores: an edit there would show in no diff$/)
+  const takenBack = await cutPaths(entries, { ignored: asked([['lib/a.mjs'], ['node_modules/.bin/tsc', '!node_modules/.bin/tsc']]) })
+  assert.equal(takenBack.refusal, undefined, takenBack.refusal)
+  assert.ok(!takenBack.lines.some(l => l.startsWith('ANSWER CUT NOT CHECKED:')), 'git was asked')
+  // An answer that is missing is not an answer of "not ignored", and it is no entry's fault.
+  const unanswered = await cutPaths(entries, { ignored: asked([['lib/a.mjs']]) })
+  assert.match(unanswered.refusal ?? '', /^--ignored holds no answer for "node_modules\/\.bin\/tsc": /)
+  assert.doesNotMatch(unanswered.refusal, /entry \d/)
+  // Another fault of the entry is said first: the entry is what a person can correct.
+  const both = await cutPaths([entry('High', 'Nowhere', { file: 'lib/zzz.mjs' })], { ignored: asked([]) })
+  assert.match(both.refusal ?? '', /^entry 1 .*does not hold$/)
+})
+
+test('answer rules: Edge case — a cut nobody asked git about says so', async () => {
+  const withFiles = await cutPaths([entry('High', 'Fine', { file: 'lib/a.mjs' }), entry('Low', 'Also', { file: 'lib/b.mjs' }), entry('Low', 'Again', { file: 'lib/./b.mjs' })])
+  assert.equal(
+    withFiles.lines.at(-1),
+    'ANSWER CUT NOT CHECKED: no --ignored input was given, so git was not asked whether it ignores the 2 file(s) named'
+  )
+  const without = await cutPaths([entry('High', 'No file')])
+  assert.ok(!without.lines.some(l => l.startsWith('ANSWER CUT NOT CHECKED:')), 'no file was named, so there was nothing to ask')
+})
+
+test('answer rules: Edge case — the reply counts the statuses the rules module names', async () => {
+  const { STATUSES } = await load()
+  assert.deepEqual([...STATUSES], ['fixed', 'declined', 'left for a person', 'left', 'not sorted', 'open'])
+  assert.ok(Object.isFrozen(STATUSES))
+  const cli = readFileSync(join(ROOT, 'lib', 'settle-answer-cli.mjs'), 'utf8')
+  assert.match(cli, /import \{[^}]*\bSTATUSES\b[^}]*\} from '\.\/settle-answer\.mjs'/, 'the command module reads the list, and keeps no copy')
+  assert.doesNotMatch(cli, /'left for a person'/, 'a status spelled in the command module is a second list')
+})
+
 // --- the bound and the module ------------------------------------------------
 
 test('answer rules: Happy path — the bound is published', () => {

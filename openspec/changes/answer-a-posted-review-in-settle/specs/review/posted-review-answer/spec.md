@@ -141,13 +141,15 @@ With `--json`, `answer-comments` SHALL print `{ platform, comments }` in place o
 
 ### Requirement: A path `answer-cut` takes SHALL be inside the repository
 
-`answer-cut` SHALL exit 1, naming the entry, when its `file` is absolute, starts with `~`, escapes the repository through `..`, holds a line break or another control character, or, once `.` and `..` are resolved, has a segment `.git` in any letter case. Git reports no edit inside its own directory, so the round's checks and the pushed diff would never show one.
+`answer-cut` SHALL exit 1, naming the entry, when its `file` is absolute, escapes the repository through `..`, holds a line break or another control character, or, once `.` and `..` are resolved, has a first segment that opens with `~` or `$`, or a segment `.git` in any letter case. Git reports no edit inside its own directory, so the round's checks and the pushed diff would never show one.
 
 #### Scenario: Failure — a path outside the repository
 
-- **GIVEN** a comment whose body holds `/Users/someone/.zshrc`, `~/.zshrc` and `../sibling/x.mjs`, and a findings file whose entry carries each as its `file` in turn
+- **GIVEN** a comment whose body holds `/Users/someone/.zshrc`, `~/.zshrc`, `../sibling/x.mjs`, `./~/.zshrc`, `a/../~/.claude/settings.json`, `$HOME/.zshrc` and `app/routes/$id.tsx`, and a findings file whose entry carries each as its `file` in turn
 - **WHEN** the command runs for each
-- **THEN** each exits 1 naming the entry and the path and saying it is not inside the repository, with nothing on standard output and no file at `--out`
+- **THEN** each but the last exits 1 naming the entry and the path and saying it is not inside the repository, with nothing on standard output and no file at `--out`
+- **AND** the last exits 0: a later segment that opens with `$` is a file's own name
+- **AND** an entry whose `file` holds a line break or another control character exits 1 saying so, whether or not the comment's body holds it
 
 #### Scenario: Failure — a path inside git's own directory
 
@@ -155,6 +157,60 @@ With `--json`, `answer-comments` SHALL print `{ platform, comments }` in place o
 - **WHEN** the command runs for each
 - **THEN** the first two exit 1 naming the entry and the path and saying it is inside git's own directory, with nothing on standard output and no file at `--out`
 - **AND** the last two exit 0
+
+### Requirement: `answer-cut` SHALL refuse a file git ignores
+
+Git reports no edit to a path it ignores, so an edit there would show in no diff. With `--ignored <file|->`, `answer-cut` SHALL read what `git check-ignore --verbose --non-matching -z --stdin` printed and SHALL exit 1, naming the entry, when git ignores its `file`. It SHALL exit 1, naming no entry, when the input is not in that form or holds no answer for a file the findings name. The answers are piped in: the command starts no process.
+
+#### Scenario: Failure — a file git ignores
+
+- **GIVEN** a repository whose `.gitignore` holds `ignored/`, `*.local.json` and `!kept.local.json`, and a findings file whose second entry carries `ignored/x.mjs`, `settings.local.json`, `sub/deep.local.json` and `lib/../ignored/x.mjs` as its `file` in turn
+- **WHEN** the paths line, `git check-ignore --verbose --non-matching -z --stdin` and the cut with `--ignored -` run as one pipe for each
+- **THEN** each exits 1 naming the second entry and the path, and saying git ignores it and an edit there would show in no diff, with nothing on standard output and no file at `--out`
+- **AND** an entry rated below the cut is refused in the same way
+
+#### Scenario: Happy path — a file git does not ignore is taken, tracked or not
+
+- **GIVEN** the same repository, and entries that name `lib/a.mjs`, `new/file.mjs` and `kept.local.json`, which a later pattern takes back in, and one entry with no file
+- **WHEN** the pipe runs
+- **THEN** it exits 0, the record holds the four findings, and standard output holds no `ANSWER CUT NOT CHECKED:`
+
+#### Scenario: Failure — answers that are not git's, or that leave a file out
+
+- **GIVEN** a findings file that names `lib/a.mjs` and `lib/b.mjs`
+- **WHEN** the cut runs with `--ignored -` over empty input, over an answer for `lib/a.mjs` alone, over text that is not in git's four-field form, and with `--ignored` naming a file that does not exist
+- **THEN** each exits 1 with nothing on standard output and no file at `--out`, and the first two name the file with no answer and name no entry
+- **AND** a findings file that names no file exits 0 over empty input
+
+### Requirement: Without git's answers `answer-cut` SHALL say that nobody asked
+
+When `--ignored` is absent and a finding names a file, `answer-cut` SHALL print one line opening `ANSWER CUT NOT CHECKED:` with the number of files named, after the cut's fixed lines, and `lines` under `--json` SHALL hold it. It SHALL print no such line when no finding names a file.
+
+#### Scenario: Edge case — without git's answers the cut says nobody asked
+
+- **GIVEN** entries that name `lib/a.mjs` and `lib/b.mjs`, and another findings file whose entry names no file
+- **WHEN** the cut runs without `--ignored` for each
+- **THEN** the first prints `ANSWER CUT NOT CHECKED:` naming `--ignored` and 2 file(s), in the text form and in `lines`, and the second prints no such line
+
+### Requirement: `answer-cut --paths` SHALL print the files the findings name and cut nothing
+
+`interlock settle answer-cut --findings <file> --paths` SHALL print each file the entries name one time, in its resolved form and ended by a NUL, leaving out a path the cut would refuse, and SHALL write nothing. With `--json` it SHALL print `{ paths }`. It SHALL exit 1 when given with `--comments`, `--head`, `--out`, `--ignored` or `--all`.
+
+#### Scenario: Edge case — the paths line prints each file one time, NUL-ended, and cuts nothing
+
+- **GIVEN** a findings file whose entries name `lib/a.mjs`, `lib/./a.mjs`, no file, `~/.zshrc` and `lib/b.mjs`
+- **WHEN** the command runs with `--paths`, with `--paths --json`, and with `--paths` beside each of the flags it is not given with
+- **THEN** the first prints `lib/a.mjs` and `lib/b.mjs`, each ended by a NUL, and writes no file; the second prints `{ "paths": ["lib/a.mjs", "lib/b.mjs"] }`; and each of the rest exits 1 naming both flags
+
+### Requirement: The record SHALL hold each path in its resolved form
+
+The `file` of a finding in the record `answer-cut` writes SHALL be the path with `.` and `..` resolved, so the string the fix round is briefed with is the string that was checked. Entries that name one file in two spellings and share a title SHALL be one finding.
+
+#### Scenario: Edge case — the record and the briefing hold the canonical path
+
+- **GIVEN** entries that name `./lib/x/../b.mjs` and `lib/b.mjs` with one title
+- **WHEN** the cut runs, and then `interlock settle remediate-brief --round 1` on its record
+- **THEN** the record holds one finding whose `file` is `lib/b.mjs`, the targets line shows `lib/b.mjs`, and the briefing names `lib/b.mjs` and not `lib/x/`
 
 ### Requirement: An id an entry gives SHALL be the comment's own, given one time
 
@@ -256,6 +312,23 @@ A record whose `source` is `posted` holds claims nobody adjudicated. `settle com
 - **WHEN** `interlock merge-confidence --review <the record> --json` runs, and then runs without `--review`
 - **THEN** the first says on standard error that the record is a posted review's record and is not used, and the two print the same signals
 
+#### Scenario: Happy path — the fix round's result check reads a posted record
+
+- **GIVEN** a posted record with two findings in a band the fix round takes, the briefing record `interlock settle remediate-brief --round 1 --out` wrote from it, and a fixer result that lists one finding fixed and the other not fixed with a reason
+- **WHEN** `interlock settle fixer-result --review <the record> --round 1 --brief <the briefing record>` runs on that result, and then on a result that leaves the second finding out
+- **THEN** the first exits 0 and prints `round 1: 1 fixed, 1 not fixed`, and the second exits 1 naming the finding left out
+
+### Requirement: `review proof` and `evals capture --review` SHALL name a posted record as one
+
+`interlock review proof --review` SHALL exit 2 on a posted record, saying it is a posted review's record and not that another version wrote it. `interlock evals capture --review` SHALL exit 1 on one, saying so, and SHALL draft no case from it: a grader drafted from an unadjudicated claim would pin the claim as a finding.
+
+#### Scenario: Failure — the proof and the capture readers name a posted record
+
+- **GIVEN** a record `answer-cut` wrote
+- **WHEN** `interlock review proof --review` and `interlock evals capture --review … --out drafts/case` each run on it
+- **THEN** the first exits 2 and the second exits 1, each naming a posted review's record, and no directory is created at `drafts`
+- **AND** `evals capture --review` on a record with the same findings and no `source` drafts its graders as before
+
 ### Requirement: Entries that share the finding identity SHALL be one finding
 
 Two entries whose file and title give one finding identity, as `findingKey` computes it, SHALL be recorded as one finding: at the highest band among them, with the severity word of the entry that gave that band, holding each entry's `{ comment, ref }` in `refs`. An entry sorted and an entry not sorted that share an identity SHALL be one sorted finding.
@@ -312,6 +385,12 @@ When a finding is in a band the fix round takes, `answer-cut` SHALL print, after
 - **WHEN** the command runs
 - **THEN** the lines under `ANSWER CUT TARGETS:` name `.github/workflows/ci.yml` and both `High` titles, one line each, the second saying it has no file
 - **AND** they do not name `lib/b.mjs`
+
+#### Scenario: Edge case — a cut that takes nothing prints no targets
+
+- **GIVEN** one finding rated `Low` on `lib/b.mjs`
+- **WHEN** the command runs
+- **THEN** it exits 0 and standard output holds no `ANSWER CUT TARGETS:` line
 
 ### Requirement: `answer-cut` SHALL refuse a cut whose reply could not be posted
 
@@ -489,6 +568,12 @@ With `--json`, `answer-reply` SHALL print `{ head, startHead, round, comments, r
 - **WHEN** each command runs
 - **THEN** each exits 1 with nothing on standard output, standard error names the flag or the path, and none carries `STOP:`
 
+#### Scenario: Failure — an `--out` that is a directory replaces no body file
+
+- **GIVEN** `answer-comments --comment <ref>` whose `--out` names an existing directory, and a body file already at the path the command would write under `--bodies`
+- **WHEN** the command runs
+- **THEN** it exits 1 naming the `--out` path, the body file holds what it held before, and no temporary file stays beside it
+
 ### Requirement: The skill SHALL run an answer pass only with `--answer`, on GitHub, and alone
 
 With `--answer`, after the pull request exists, the `settle` skill SHALL run the answer pass; without it the skill SHALL run none of it. It SHALL start nothing, print one line opening `ANSWER NOT STARTED:` with the reason, and stop, when `--review` or `--create` is also given, when the platform is not GitHub, or when no change resolved. With `--answer` and no comment named, it SHALL print what `answer-comments --list` prints, then that line, and stop, before the working-tree check.
@@ -538,15 +623,28 @@ Every stop of an answer pass before its fix round starts SHALL end the skill: no
 - **WHEN** the skill suite reads the paragraph that names the start steps
 - **THEN** it finds `WORKING TREE NOT CLEAN`, `HEAD NOT ON THE PLATFORM` and `ANSWER NOT STARTED:`, and that a stop before the round ends the skill with no assessment
 
+#### Scenario: Failure — every stop before the round runs the drift line that ends the meter's run
+
+- **GIVEN** the shipped skill
+- **WHEN** the skill suite reads the answer section above its start steps, and the skill's closing section
+- **THEN** the answer section says every stop that prints `ANSWER NOT STARTED:`, those of the flag table included, runs the one line the closing section gives and ends the skill
+- **AND** the closing section holds a fenced `interlock drift --changed "" --json` line after its ordinary drift line, and says a stopped answer pass runs it in place of that line and nothing else of the section
+
 ### Requirement: A comments line that fails SHALL stop the pass before anything is edited
 
-When `answer-comments` exits non-zero, the skill SHALL print `ANSWER NOT STARTED:` with the first line of its standard error, and SHALL edit, commit, push and post nothing.
+When `answer-comments` exits non-zero, the skill SHALL print `ANSWER NOT STARTED:` with the first line of its standard error, and SHALL edit, commit, push and post nothing. On exit 0 it SHALL print what the line printed, as printed, so the person sees each named comment's author and the association the platform reports before its text reaches the fix round.
 
 #### Scenario: Failure — a reference the comments line refuses
 
 - **GIVEN** the shipped skill
 - **WHEN** the skill suite reads the paragraph after the comments line
 - **THEN** it says a non-zero exit prints `ANSWER NOT STARTED:` with the first line of standard error and stops the pass, with nothing edited, committed, pushed or posted
+
+#### Scenario: Happy path — the named comments' authors are printed
+
+- **GIVEN** the shipped skill
+- **WHEN** the skill suite reads the paragraph after the comments line
+- **THEN** it says that on exit 0 the line's output is printed as printed, and names the author and the association
 
 ### Requirement: An older CLI SHALL be told apart first on each answer line
 
@@ -583,6 +681,13 @@ The answer pass SHALL run, in this order: the working-tree check and then the cl
 - **THEN** the answer section holds no fenced `remediate-brief`, `fixer-result`, `git commit` or `git push` line of its own and names the round's section as where the round is run
 - **AND** the round's section says that in an answer pass the round ends at its push
 - **AND** its paragraph for a round that left nothing staged says that an answer pass posts the answer reply in place of the reply table and runs no `interlock settle replies` line
+
+#### Scenario: Happy path — the cut line asks git which files it ignores
+
+- **GIVEN** the shipped skill
+- **WHEN** the skill suite reads the fenced cut line and the paragraph before it
+- **THEN** the line is one pipe of three stages: `interlock settle answer-cut --findings .claude/ship/settle/posted-findings.json --paths`, then `git check-ignore --verbose --non-matching -z --stdin`, then the `interlock settle answer-cut` stage that carries `--ignored -` beside its other flags, with `[--all]` last
+- **AND** the section holds no other fenced `answer-cut` line, and the paragraph before it says the line is one pipe of three stages
 
 #### Scenario: Edge case — the answer-all flag reaches the cut
 
@@ -631,13 +736,20 @@ The skill SHALL tell the session to read each body file one time and write one e
 
 ### Requirement: A findings file `answer-cut` refuses SHALL be corrected one time at most
 
-When `answer-cut` exits non-zero naming an entry, the session SHALL correct the findings file one time and run the line once more. A second refusal, any refusal that names no entry, and a `file` refused as inside git's own directory SHALL stop the pass: the skill SHALL print `ANSWER NOT STARTED:` with the first line of standard error, and SHALL edit, commit, push and post nothing.
+When `answer-cut` exits non-zero naming an entry, the session SHALL correct the findings file one time and run the line once more. A second refusal, any refusal that names no entry, and a `file` refused as inside git's own directory or as one git ignores SHALL stop the pass: the skill SHALL print `ANSWER NOT STARTED:` with the first line of standard error, and SHALL edit, commit, push and post nothing.
 
 #### Scenario: Failure — a refused findings file is corrected one time
 
 - **GIVEN** the shipped skill
 - **WHEN** the skill suite reads the paragraph after the cut line
 - **THEN** it says a refusal is corrected one time, that the line is run once more, and that a second refusal prints `ANSWER NOT STARTED:` and stops the pass
+
+#### Scenario: Failure — a file git ignores stops the pass and is not corrected
+
+- **GIVEN** the shipped skill
+- **WHEN** the skill suite reads the paragraph after the cut line
+- **THEN** one sentence names a `file` refused as inside git's own directory and one refused as a file git ignores, and says neither is corrected, because an edit there would show in no diff
+- **AND** the paragraph says a refusal that names no entry stops the pass
 
 ### Requirement: The skill SHALL post the reply only for a round that ended, and SHALL say when it posted none
 

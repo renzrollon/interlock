@@ -5921,6 +5921,115 @@ test('answer pass: the skill spells no severity word, the map being the CLI\'s',
   assert.doesNotMatch(parseFrontmatter(text).values.description, SEVERITY_WORDS)
 })
 
+// --- the PR #68 review's pins (rounds 0 to 2) ---
+
+test('answer pass: Failure — the flag refusals come before anything acts', () => {
+  const text = skillText('settle')
+  const firstSection = text.search(/^## 1\. /m)
+  assert.ok(firstSection !== -1, 'the skill has no §1')
+  const above = text.slice(0, firstSection)
+  const refusals = above.slice(above.indexOf('Flags that do not go together'))
+  assert.ok(above.includes('Flags that do not go together'), 'nothing above §1 says which flags do not go together')
+  holdsAll(refusals.split(/\n\s*\n/)[0], [/\bfirst\b/i, /before §1/, /pushed/, /created/, /reviewed/, /starts nothing/i], 'the paragraph that opens the refusals')
+  const items = refusals.split('\n').filter(l => l.startsWith('- '))
+  paragraphHolding(items, [/`--answer` with/, '--review', '--create', 'ANSWER NOT STARTED:'], 'the refusals above §1')
+  paragraphHolding(items, ['--answer-all', /without `--answer`/, 'ANSWER NOT STARTED:', /names no comment/], 'the refusals above §1')
+  // Above every line that pushes, creates or reviews, and above the loop's and the answer's sections.
+  const at = text.indexOf('Flags that do not go together')
+  for (const [what, pattern] of [
+    ['the first fenced git push', /^git push\b/m],
+    ['the first gh pr create', /^gh pr create\b/m],
+    ['the review loop\'s section', /^## 5\. /m],
+    ['the answer section', /^## 5A\. /m]
+  ]) {
+    const found = text.search(pattern)
+    assert.ok(found !== -1, `the skill has no ${what}`)
+    assert.ok(at < found, `the flag refusals stand below ${what}`)
+  }
+  // §5A says it is never reached with those flags, and no longer refuses them a second time as the first refusal.
+  paragraphHolding(answerSection().paragraphs, ['--review', '--create', /flag table/, /before §1/, /never reaches/], '§5A opening')
+})
+
+test('answer pass: Failure — every stop before the round runs the drift line that ends the meter\'s run', () => {
+  const text = skillText('settle')
+  const closing = sectionOfSkill(text, /^## 11\. /m)
+  const lines = closing.split('\n').map(l => l.trim())
+  const stopLine = lines.indexOf('interlock drift --changed "" --json')
+  assert.ok(stopLine !== -1, '§11 has no fenced `interlock drift --changed "" --json` line')
+  const ordinary = lines.indexOf('interlock drift --changed <files> --json')
+  assert.ok(ordinary !== -1 && ordinary < stopLine, 'the stopped pass\'s line comes after the ordinary drift line')
+  const paragraphs = closing.split(/\n\s*\n/)
+  paragraphHolding(paragraphs, ['ANSWER NOT STARTED:', '§5A', /in place of/i, /nothing else of this section/i], '§11 stopped answer pass')
+  paragraphHolding(paragraphs, [/settle meter/i, /ends a run/i, /empty list/i, /not read/i], '§11 why the line is run')
+  const s = answerSection()
+  const stop = paragraphHolding(s.paragraphs, ['ANSWER NOT STARTED:', '§11', /every stop/i, /flag table/i, /settle meter/i], '§5A stops')
+  assert.match(stop, /end the skill/i)
+  assert.ok(s.paragraphs.indexOf(stop) < startStepsAt(s), 'the rule for every stop stands above the start steps')
+})
+
+const CHECK_IGNORE_STAGE = 'git check-ignore --verbose --non-matching -z --stdin'
+
+test('answer pass: Happy path — the cut line asks git which files it ignores', () => {
+  const s = answerSection()
+  const line = s.blocks[s.need(ANSWER_CUT_LINE, '`answer-cut`')].text
+  const stages = line.split(' | ')
+  assert.equal(stages.length, 3, `the cut line is one pipe of three stages: ${line}`)
+  assert.match(stages[0], /^interlock settle answer-cut --findings \.claude\/ship\/settle\/posted-findings\.json --paths$/, 'the first stage prints the paths, its bare flag last')
+  assert.equal(stages[1], CHECK_IGNORE_STAGE)
+  assert.match(stages[2], /^interlock settle answer-cut (?=.*--comments \.claude\/ship\/settle\/posted\.json\b)(?=.*--findings \.claude\/ship\/settle\/posted-findings\.json\b)(?=.*--head <sha>)(?=.*--ignored -(?: |$))(?=.*--out \.claude\/ship\/settle\/review-r0\.json\b)/)
+  assert.match(stages[2], / \[--all\]$/, 'the bare flag is last on the line')
+  assert.equal(s.blocks.filter(b => b.fenced && /\banswer-cut\b/.test(b.text)).length, 1, 'the cut is written one time')
+  const cut = s.need(ANSWER_CUT_LINE, '`answer-cut`')
+  const before = s.blocks.slice(0, cut).filter(b => !b.fenced).at(-1).text
+  holdsAll(before, [/one pipe/i, /three stages/i, /ignores/i, 'git rev-parse HEAD'], 'the paragraph before the cut line')
+})
+
+test('answer pass: Failure — a file git ignores stops the pass and is not corrected', () => {
+  const s = answerSection()
+  const cut = s.need(ANSWER_CUT_LINE, '`answer-cut`')
+  const after = s.blocks.slice(cut + 1).find(b => !b.fenced).text
+  holdsAll(
+    after,
+    ['ANSWER CUT TARGETS:', /not inside the repository/, /git's own directory/, /git ignores/, /is not corrected/, /no diff/, /names no entry/, 'ANSWER NOT STARTED:'],
+    'the paragraph after the cut line'
+  )
+  const sentence = after.split(/(?<=\.) /).find(x => /git ignores/.test(x))
+  assert.match(sentence, /git's own directory.*git ignores.*is not corrected/, 'the two refusals no correction answers are named together')
+})
+
+test('answer pass: Happy path — the named comments\' authors are printed', () => {
+  const s = answerSection()
+  const at = s.need(ANSWER_COMMENTS_LINE, '`answer-comments … --comment`')
+  const after = s.blocks.slice(at + 1).find(b => !b.fenced).text
+  holdsAll(after, [/exit 0/i, 'as printed', /author/, /association/], 'the paragraph after the comments line')
+})
+
+test('answer pass: Edge case — the round\'s prose says what differs in an answer pass', () => {
+  const round = sectionOfSkill(skillText('settle'), /^### 5c\. /m).split(/\n\s*\n/)
+  const deferred = paragraphHolding(round, ['Deferred this round', /answer pass/i, 'left for a person'], '§5c deferred findings')
+  assert.match(deferred, /answer pass[^.]*`left for a person`[^.]*verdict does not read/i)
+  const dimensions = paragraphHolding(round, ['reReviewDimensions', /answer pass/i], '§5c reReviewDimensions')
+  assert.match(dimensions, /answer pass[^.]*no re-review/i)
+})
+
+test('answer docs: Edge case — the pages name the checks on a file and who else refuses a posted record', async () => {
+  const read = (...p) => readFileSync(join(ROOT, ...p), 'utf8')
+  const cutRow = read('docs', '07-cli-and-configuration.md').split('\n').find(l => l.startsWith('| `interlock settle answer-cut'))
+  assert.ok(cutRow, 'docs/07 has no answer-cut row')
+  holdsAll(cutRow, ['--paths', '--ignored', 'git check-ignore', /git ignores/, 'ANSWER CUT NOT CHECKED:', 'ANSWER CUT TARGETS:', /`~` or `\$`/], 'the answer-cut row of docs/07')
+  const section = sectionOfSkill(read('docs', '15-merge-confidence.md'), /^## Answering a posted review/m)
+  holdsAll(section, [/git ignores/, /no diff/, 'ANSWER CUT TARGETS:'], 'the docs/15 section')
+  const firstHour = read('docs', '01-first-hour.md')
+  const line = firstHour.split('\n').find(l => l.includes('only creates or updates the pull request and assesses it'))
+  assert.ok(line, 'docs/01 no longer says what a pass without the loop does')
+  holdsAll(line, ['--review', '--answer', /15-merge-confidence\.md#answering-a-posted-review/], 'that line of docs/01')
+  assert.match(line, /Without `--review` and `--answer`/)
+  const changelog = read('CHANGELOG.md')
+  const entry = changelog.split('\n').find(l => l.includes('--answer <comment>'))
+  assert.ok(entry, 'CHANGELOG has no --answer entry')
+  holdsAll(entry, [/git ignores/, 'ANSWER CUT TARGETS:'], 'the --answer entry of the changelog')
+})
+
 test('answer docs: Edge case — the documentation names the three', async () => {
   const read = (...p) => readFileSync(join(ROOT, ...p), 'utf8')
   const { POSTED_BANDS } = await import('../lib/settle-answer.mjs')

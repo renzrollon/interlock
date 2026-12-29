@@ -428,6 +428,188 @@ test('answer-cut: Edge case — nothing for a fix round', () => {
   assert.ok(stopped.stderr.startsWith('interlock: STOP:'), stopped.stderr)
 })
 
+// --- the files a cut may name (the PR #68 review, rounds 0 to 2) ------------------
+
+/** A directory whose one named comment has `body`, so an entry's `file` can be any path the body holds. */
+function namedBody(body) {
+  const d = workspace()
+  writeJson(d, 'doc.json', { comments: [comment(FIRST, body, 27, 'first-reviewer')] })
+  ok(settle(d, 'answer-comments', [...COMMENTS_ARGS, '--comment', FIRST, ...OUT_ARGS]))
+  return d
+}
+
+const filed = (file, over = {}) => entry({ file, title: `About ${file}`, ...over })
+
+test('answer-cut: Happy path — the files the round is pointed at', () => {
+  const d = namedBody('.github/workflows/ci.yml lib/b.mjs')
+  const findings = [
+    filed('.github/workflows/ci.yml', { line: 7, title: 'The workflow runs unpinned' }),
+    entry({ title: 'Nothing names a file here' }),
+    filed('lib/b.mjs', { severity: 'Low', title: 'A small thing' })
+  ]
+  const r = ok(cutIn(d, findings))
+  const lines = r.stdout.trimEnd().split('\n')
+  const at = lines.findIndex(l => l.startsWith('ANSWER CUT TARGETS:'))
+  assert.ok(at !== -1, r.stdout)
+  assert.match(lines[at], /^ANSWER CUT TARGETS: 2 finding\(s\)/)
+  const targets = lines.slice(at + 1)
+  assert.equal(targets.length, 2, 'one line for each finding the round takes, and none for the one it leaves')
+  const record = readJson(d, 'out/review-r0.json')
+  assert.ok(targets[0].includes(titled(record, 'The workflow runs unpinned').id), targets[0])
+  assert.ok(targets[0].includes('`.github/workflows/ci.yml:7`') && targets[0].includes('`The workflow runs unpinned`'), targets[0])
+  assert.ok(targets[1].includes('(no file)') && targets[1].includes('`Nothing names a file here`'), targets[1])
+  for (const line of targets) assert.match(line, /^ {2}F-[0-9a-f]{8} blocker /)
+  assert.ok(!targets.join('\n').includes('lib/b.mjs'), 'a finding the round leaves is not a target')
+  assert.ok(lines.findIndex(l => l.startsWith('ANSWER CUT:')) < at, 'the targets come after the cut\'s fixed lines')
+  const j = JSON.parse(ok(cutIn(d, findings, ['--json'])).stdout)
+  assert.deepEqual(j.lines, lines, '--json carries the lines the text form prints, the targets included')
+})
+
+test('answer-cut: Edge case — a cut that takes nothing prints no targets', () => {
+  const d = namedBody('lib/b.mjs')
+  const r = ok(cutIn(d, [filed('lib/b.mjs', { severity: 'Low' })]))
+  assert.ok(!r.stdout.includes('ANSWER CUT TARGETS:'), r.stdout)
+})
+
+test('answer-cut: Failure — a path outside the repository', () => {
+  const outside = ['/Users/someone/.zshrc', '~/.zshrc', '../sibling/x.mjs', './~/.zshrc', 'a/../~/.claude/settings.json', '$HOME/.zshrc']
+  const d = namedBody([...outside, 'app/routes/$id.tsx', 'lib/a.mjs'].join(' '))
+  for (const file of outside) {
+    const r = cutRefused(d, [filed('lib/a.mjs'), filed(file)], JSON.stringify(file), 'not a path inside the repository')
+    assert.match(r.stderr, SECOND_ENTRY, file)
+  }
+  // The body need not hold it: a path with a line break is refused before the body is searched.
+  for (const file of ['lib/a.mjs\nlib/b.mjs', 'lib/a\u0007.mjs', 'lib/a.mjs\u2028']) {
+    const r = cutRefused(d, [filed('lib/a.mjs'), entry({ file })], 'control character')
+    assert.match(r.stderr, SECOND_ENTRY, JSON.stringify(file))
+  }
+  // A later segment that opens with `$` is a file name, as a route file is.
+  ok(cutIn(d, [filed('app/routes/$id.tsx')]))
+})
+
+test('answer-cut: Failure — a path inside git\'s own directory', () => {
+  const inside = ['.git/hooks/pre-commit', 'lib/../.GIT/config', 'sub/.git/config']
+  const beside = ['.github/workflows/ci.yml', '.gitignore', 'lib/.gitkeep']
+  const d = namedBody([...inside, ...beside].join(' '))
+  for (const file of inside) {
+    const r = cutRefused(d, [filed('.gitignore'), filed(file)], JSON.stringify(file), "inside git's own directory")
+    assert.match(r.stderr, SECOND_ENTRY, file)
+  }
+  for (const file of beside) {
+    rmSync(join(d, 'out', 'review-r0.json'), { force: true })
+    ok(cutIn(d, [filed(file)]))
+    assert.ok(existsSync(join(d, 'out', 'review-r0.json')), file)
+  }
+})
+
+test('answer-cut: Edge case — the record and the briefing hold the canonical path', () => {
+  const d = namedBody('./lib/x/../b.mjs lib/b.mjs')
+  const r = ok(cutIn(d, [filed('./lib/x/../b.mjs', { line: 3, title: 'Written the long way' }), filed('lib/b.mjs', { title: 'Written the long way' })]))
+  const record = readJson(d, 'out/review-r0.json')
+  assert.equal(record.surviving.length, 1, 'two spellings of one file and one title are one finding')
+  assert.equal(record.surviving[0].file, 'lib/b.mjs')
+  assert.ok(r.stdout.includes('`lib/b.mjs:3`'), r.stdout)
+  const briefed = ok(brief(d)).stdout
+  assert.ok(briefed.includes('lib/b.mjs') && !briefed.includes('lib/x/'), 'the string briefed is the string that was checked')
+})
+
+// --- a file git ignores ------------------------------------------------------------
+
+// No global or system git configuration: a developer's own excludes file must not decide a case.
+const PLAIN_GIT = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+const CHECK_IGNORE = ['check-ignore', '--verbose', '--non-matching', '-z', '--stdin']
+
+/** A directory that is a git repository, with a `.gitignore`, whose one named comment has `body`. */
+function ignoringRepo(body) {
+  const d = namedBody(body)
+  const init = spawnSync('git', ['init', '-q'], { cwd: d, env: PLAIN_GIT, encoding: 'utf8' })
+  assert.equal(init.status, 0, init.stderr)
+  writeFileSync(join(d, '.gitignore'), ['ignored/', '*.local.json', '!kept.local.json', ''].join('\n'))
+  return d
+}
+
+/** The skill's cut line, stage by stage: the paths, git's answers to them, the cut. */
+function cutThroughGit(d, findings, extra = []) {
+  writeJson(d, 'out/findings.json', { findings })
+  const paths = settle(d, 'answer-cut', ['--findings', 'out/findings.json', '--paths'])
+  const git = spawnSync('git', CHECK_IGNORE, { cwd: d, env: PLAIN_GIT, encoding: 'utf8', input: paths.stdout })
+  // 0: a path is ignored. 1: none is. Neither is a failure of git.
+  assert.ok(git.status === 0 || git.status === 1, `git check-ignore: ${git.status} ${git.stderr}`)
+  return settle(d, 'answer-cut', cutArgs(['--ignored', '-', ...extra]), { input: git.stdout })
+}
+
+const IGNORED_BODY = 'ignored/x.mjs lib/../ignored/x.mjs settings.local.json sub/deep.local.json kept.local.json new/file.mjs lib/a.mjs'
+
+test('answer-cut: Failure — a file git ignores', () => {
+  const d = ignoringRepo(IGNORED_BODY)
+  for (const file of ['ignored/x.mjs', 'settings.local.json', 'sub/deep.local.json', 'lib/../ignored/x.mjs']) {
+    const r = refused(cutThroughGit(d, [filed('lib/a.mjs'), filed(file)]), JSON.stringify(file), 'git ignores', 'no diff')
+    assert.match(r.stderr, SECOND_ENTRY, file)
+    assert.ok(!existsSync(join(d, 'out', 'review-r0.json')), file)
+  }
+  // Below the cut too: `--all` would brief it.
+  refused(cutThroughGit(d, [filed('ignored/x.mjs', { severity: 'Low' })]), 'git ignores')
+})
+
+test('answer-cut: Happy path — a file git does not ignore is taken, tracked or not', () => {
+  const d = ignoringRepo(IGNORED_BODY)
+  const r = ok(cutThroughGit(d, [filed('lib/a.mjs'), filed('new/file.mjs'), filed('kept.local.json'), entry({ title: 'No file' })]))
+  assert.ok(!r.stdout.includes('ANSWER CUT NOT CHECKED:'), r.stdout)
+  assert.match(r.stdout, /^ANSWER CUT TARGETS: 4 finding\(s\)/m)
+  assert.equal(readJson(d, 'out/review-r0.json').surviving.length, 4)
+})
+
+test('answer-cut: Edge case — the paths line prints each file one time, NUL-ended, and cuts nothing', () => {
+  const d = namedBody('lib/a.mjs lib/./a.mjs lib/b.mjs ~/.zshrc')
+  writeJson(d, 'out/findings.json', { findings: [filed('lib/a.mjs'), filed('lib/./a.mjs'), entry({ title: 'No file' }), filed('~/.zshrc'), filed('lib/b.mjs')] })
+  const r = ok(settle(d, 'answer-cut', ['--findings', 'out/findings.json', '--paths']))
+  assert.equal(r.stdout, 'lib/a.mjs\0lib/b.mjs\0', 'a path the cut would refuse is not handed to git')
+  assert.ok(!existsSync(join(d, 'out', 'review-r0.json')))
+  assert.deepEqual(JSON.parse(ok(settle(d, 'answer-cut', ['--findings', 'out/findings.json', '--paths', '--json'])).stdout), { paths: ['lib/a.mjs', 'lib/b.mjs'] })
+  for (const beside of [['--out', 'out/review-r0.json'], ['--head', HEAD], ['--comments', 'out/posted.json'], ['--ignored', '-']]) {
+    refused(settle(d, 'answer-cut', ['--findings', 'out/findings.json', ...beside, '--paths']), '--paths', beside[0])
+  }
+  refused(settle(d, 'answer-cut', ['--paths']), '--findings')
+})
+
+test('answer-cut: Failure — answers that are not git\'s, or that leave a file out', () => {
+  const d = namedBody('lib/a.mjs lib/b.mjs')
+  writeJson(d, 'out/findings.json', { findings: [filed('lib/a.mjs'), filed('lib/b.mjs')] })
+  const cut = input => settle(d, 'answer-cut', cutArgs(['--ignored', '-']), { input })
+  const none = refused(cut(''), '--ignored', 'no answer', '"lib/a.mjs"', '"lib/b.mjs"', 'git check-ignore')
+  assert.doesNotMatch(none.stderr, /\bentry \d/, 'nothing in the findings file is at fault, so no entry is named')
+  refused(cut('\0\0\0lib/a.mjs\0'), 'no answer', '"lib/b.mjs"')
+  refused(cut('lib/a.mjs\0lib/b.mjs\0'), '--ignored', 'git check-ignore')
+  refused(settle(d, 'answer-cut', cutArgs(['--ignored', 'out/absent'])), '--ignored', 'out/absent')
+  assert.ok(!existsSync(join(d, 'out', 'review-r0.json')))
+  // A file of answers is read as standard input is, and a pattern that takes a path back in does not ignore it.
+  writeFileSync(join(d, 'answers'), '\0\0\0lib/a.mjs\0.gitignore\x002\0!lib/b.mjs\0lib/b.mjs\0')
+  ok(settle(d, 'answer-cut', cutArgs(['--ignored', 'answers'])))
+  // No file named: there is nothing to ask git, and empty answers are enough.
+  writeJson(d, 'out/findings.json', { findings: [entry({ title: 'No file' })] })
+  ok(cut(''))
+})
+
+test('answer-cut: Edge case — without git\'s answers the cut says nobody asked', () => {
+  const d = namedBody('lib/a.mjs lib/b.mjs')
+  const r = ok(cutIn(d, [filed('lib/a.mjs'), filed('lib/b.mjs', { severity: 'Low' })]))
+  assert.match(r.stdout, /^ANSWER CUT NOT CHECKED: .*--ignored.* 2 file\(s\)/m)
+  const j = JSON.parse(ok(cutIn(d, [filed('lib/a.mjs')], ['--json'])).stdout)
+  assert.ok(j.lines.some(l => l.startsWith('ANSWER CUT NOT CHECKED:')), '--json says it too')
+  // Nothing to ask about: nothing to say.
+  assert.ok(!ok(cutIn(d, [entry({ title: 'No file' })])).stdout.includes('ANSWER CUT NOT CHECKED:'))
+})
+
+test('answer-comments: Failure — an --out that is a directory replaces no body file', () => {
+  const d = workspace()
+  mkdirSync(join(d, 'o', 'record.json'), { recursive: true })
+  writeJson(d, `o/b/${FIRST}.md`, 'what was there')
+  refused(settle(d, 'answer-comments', [...COMMENTS_ARGS, '--comment', FIRST, '--out', 'o/record.json', '--bodies', 'o/b']), 'o/record.json', 'directory')
+  assert.equal(readFileSync(join(d, 'o', 'b', `${FIRST}.md`), 'utf8'), 'what was there', 'the body file is the one that was there')
+  assert.deepEqual(readdirSync(join(d, 'o', 'b')), [`${FIRST}.md`], 'no temporary file stays')
+  assert.deepEqual(readdirSync(join(d, 'o', 'record.json')), [])
+})
+
 // --- answer-reply --------------------------------------------------------------
 
 /** One blocker to fix, one to decline, a warning to defer, a suggestion and an unsorted finding. */
@@ -607,6 +789,35 @@ test('posted record: Failure — a posted record is not rendered or carried as a
     assert.equal(r.stdout, '', what)
     assert.match(r.stderr, /posted review/i, `${what}: ${r.stderr}`)
   }
+})
+
+test('posted record: Happy path — the fix round\'s result check reads a posted record', () => {
+  const { d, record } = cutRecord([H1, entry({ title: 'Second blocker' })])
+  const [first, second] = [titled(record, H1.title).id, titled(record, 'Second blocker').id]
+  ok(brief(d, ['--out', 'out/brief-r1.json', '--json']))
+  assert.deepEqual(readJson(d, 'out/brief-r1.json').findings.slice().sort(), [first, second].sort())
+  writeJson(d, 'out/remediate-r1.json', { ok: true, fixed: [first], notFixed: [{ id: second, reason: 'needs a design decision' }] })
+  const args = ['--result', 'out/remediate-r1.json', '--review', 'out/review-r0.json', '--round', '1', '--head', HEAD, '--brief', 'out/brief-r1.json']
+  const r = ok(settle(d, 'fixer-result', args))
+  assert.match(r.stdout, /^round 1: 1 fixed, 1 not fixed$/m)
+  // The same record, and a result that leaves a briefed finding out: the check is the round's own.
+  writeJson(d, 'out/remediate-r1.json', { ok: true, fixed: [first], notFixed: [] })
+  const short = settle(d, 'fixer-result', args)
+  assert.equal(short.code, 1, short.stdout)
+  assert.ok(short.stderr.includes(second), short.stderr)
+})
+
+test('posted record: Failure — the proof and the capture readers name a posted record', () => {
+  const { d } = cutRecord([H1])
+  const proof = run(d, ['review', 'proof', '--review', 'out/review-r0.json'])
+  assert.equal(proof.code, 2, proof.stderr)
+  assert.equal(proof.stdout, '')
+  assert.match(proof.stderr, /posted review's record/)
+  assert.doesNotMatch(proof.stderr, /this version of interlock review/, 'the record is not an old one')
+  const capture = run(d, ['evals', 'capture', '--review', 'out/review-r0.json', '--base', HEAD, '--head', OTHER_HEAD, '--out', 'drafts/case'])
+  assert.equal(capture.code, 1, capture.stdout + capture.stderr)
+  assert.match(capture.stdout + capture.stderr, /posted review's record/)
+  assert.ok(!existsSync(join(d, 'drafts')), 'no case is drafted')
 })
 
 test('posted record: Failure — the verdict does not read a posted record', () => {

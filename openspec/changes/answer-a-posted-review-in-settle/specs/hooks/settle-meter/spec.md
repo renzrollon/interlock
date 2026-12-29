@@ -33,6 +33,7 @@ The settle meter's rules SHALL live in one pure module, `lib/settle-meter.mjs`, 
 - **WHEN** the four fenced answer lines of the settle skill cross the meter, and then a first round's `remediate-brief` and `fixer-result` lines
 - **THEN** the answer lines open no section, draw no row and end no run
 - **AND** those two lines are filed as rows of the `resolve` section, and no `round 1` section opens
+- **AND** the `git check-ignore` stage of the cut line is a command prefix the test writes down, and draws nothing
 
 ### Requirement: The settle run SHALL end at the drift line, start over on a second load, and reset at the session boundary, and the module's one status line SHALL rank a live run above a finished one
 
