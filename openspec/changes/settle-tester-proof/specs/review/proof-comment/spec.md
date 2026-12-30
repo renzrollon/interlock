@@ -43,7 +43,7 @@ covered by task 3.3
 
 ### Requirement: The session's record SHALL account for every image, and a finding SHALL carry evidence
 
-`--findings <file>` SHALL name a JSON object with `looked`, `unseen`, `checks`, `findings` and `owed`. The verb SHALL refuse it, with `PROOF NOT CHECKED:` and one line per problem, exit 1 and no manifest, when a `look:` image is in neither `looked` nor `unseen`, when either names a path that is no artefact, when a finding's severity is not `blocker` or `suggestion`, or when a finding's `where`, `what` or `evidence` is empty.
+`--findings <file>` SHALL name a JSON object with `looked`, `unseen`, `checks`, `findings` and `owed`. The verb SHALL refuse it, with `PROOF NOT CHECKED:` and one line per problem, exit 1 and no manifest, when a `look:` image is in neither `looked` nor `unseen`, when either names a path that is no artefact, when a finding's severity is not `blocker` or `suggestion`, or when a finding's `where`, `what` or `evidence`, a check's `check` or `result`, or an owed row's `before` or `what` is empty.
 
 #### Scenario: Happy path — every image looked at
 
@@ -159,6 +159,19 @@ covered by task 2.4
 - **THEN** the archive is not marked for upload, with the reason `the scan cannot read this type`, and the image is
 
 covered by task 2.5
+
+### Requirement: Every part of an Office document SHALL be scanned, or the document left out
+
+A document inside an Office document SHALL be scanned as one, and a text inside it as a file. A document that holds a part with no rule, or documents nested too deep, SHALL be left out with that reason.
+
+#### Scenario: Failure — a workbook inside a deck
+
+- **GIVEN** a deck whose `ppt/embeddings/` holds a workbook with a creator, and one that holds an `.emf` image
+- **WHEN** each is scanned
+- **THEN** the first has the hit `document property creator`
+- **AND** the second is left out because it holds a part the scan cannot read
+
+covered by task 2.4
 
 ### Requirement: The scan SHALL find a name wherever a JPEG or a PDF can keep one
 
@@ -592,6 +605,18 @@ covered by task 3.4
 
 covered by task 3.4
 
+### Requirement: A file whose name can end a line SHALL not be uploaded
+
+An artefact whose path holds a control character or a line separator SHALL be left out of the upload with the reason `its name holds a control character`, because the upload line would hold it. An image with such a name SHALL be listed as not looked at.
+
+#### Scenario: Failure — a file name that holds a command
+
+- **GIVEN** a GitLab pass whose recipe left a `.json` file with a line break and a shell command in its name
+- **WHEN** the manifest is built and `--upload-lines` runs
+- **THEN** the artefact reads left out with that reason, and no printed line holds the command
+
+covered by task 2.5
+
 ### Requirement: A proof SHALL be published only on the pull request it was made for
 
 With `--upload-lines` and with `--out`, `interlock settle proof` SHALL need `--pr <n>`, the number the skill resolved in its section 2. When the manifest's pull request has another number, the verb SHALL print `PROOF NOT RENDERED:` with both numbers, write nothing, print no upload line and exit 1.
@@ -709,6 +734,18 @@ covered by task 2.7
 - **THEN** the line says the proof was made for the head and not posted, and names no address
 
 covered by task 2.7
+
+### Requirement: The skill SHALL print the summary line of every proof that was made
+
+The tester's file SHALL run the `--summary` line in every pass that wrote the manifest: after a post, after `PROOF NOT POSTED:`, and at a stop that comes after the manifest was written.
+
+#### Scenario: Failure — a proof that was made and not posted
+
+- **GIVEN** the shipped `skills/settle/tester.md`
+- **WHEN** the skill suite reads the two `PROOF NOT POSTED:` rules and the Stops section
+- **THEN** each leads to the `--summary` line before the scratch directory is removed
+
+covered by task 4.1
 
 ### Requirement: The skill SHALL post one proof comment, as rendered, on the pull request it settles
 

@@ -255,6 +255,19 @@ covered by task 2.3
 
 covered by task 2.3
 
+### Requirement: Two linked pull requests SHALL never share a mount
+
+A linked pull request whose mount is, holds or lies in the mount of an earlier planned one SHALL read `not tested`, with that reason, and SHALL have no step.
+
+#### Scenario: Failure — two linked pull requests at one mount
+
+- **GIVEN** two linked documents of one repository, whose entry has a `mount` and a gate command
+- **WHEN** the brief is planned
+- **THEN** the first reads `planned` with its gate step, and the second reads `not tested` with none
+- **AND** a `LINKED PR NOT TESTED:` line names the second and the first's URL
+
+covered by task 2.3
+
 ### Requirement: A pull request's project SHALL be read from its URL in one way, everywhere it is compared
 
 One function SHALL give the host, the project path and the number of a pull or merge request URL, and the host and project of a `repo` value. It SHALL ignore the scheme, letter case, a trailing `.git` or slash, GitLab's `/-/` segment, whatever follows the number, a query and a fragment. The match of a linked document to its entry, the search for this pull request's own URL in its description, and the search for one passed with `--with` SHALL all use it.
@@ -341,6 +354,31 @@ covered by task 3.2
 - **GIVEN** a brief with two `prepare` steps and a gate step, where `p1` was declined and so has no record
 - **WHEN** the verb runs `p2`, and then the gate step
 - **THEN** each exits 1 with `PROOF GROUND MISSING:` naming `p1`, starts nothing, and `halt.json` holds that line
+
+covered by task 3.2
+
+### Requirement: A record a step's code changed SHALL stop the pass
+
+`proof-brief`, `merge-tree --out` and each `proof-run` that ran its step SHALL end standard error with `proof seal: <seal>`, a digest of the brief, the tree record and the step records. `proof-run` SHALL compare the files after its step with what it read before it, and halt on a difference.
+
+#### Scenario: Failure — a step appends a passing record for a failed gate
+
+- **GIVEN** a gate step that exited 1 and a capture step whose command appends a line with `exitCode` 0 to the gate step's record file
+- **WHEN** the verb runs the capture step, and then `proof-check` runs with the last seal
+- **THEN** the first exits 1 with `PROOF GROUND MISSING:` naming the gate step's record and prints no seal
+- **AND** the second exits 1 with `PROOF NOT CHECKED:` and writes no manifest
+
+covered by task 3.2
+
+### Requirement: A verb SHALL refuse a brief and records its seal was not printed for
+
+`merge-tree --out`, `proof-run` and `proof-check` SHALL take the last seal as `--seal` and refuse files it was not printed for. Without `--seal`, `proof-run` SHALL say `PROOF SEAL NOT GIVEN:` and start no step marked `unsandboxed`. A gate step SHALL not run when the test profile changed since the brief.
+
+#### Scenario: Failure — a brief rewritten between two steps
+
+- **GIVEN** a brief whose unsandboxed step's command was changed after its seal was printed
+- **WHEN** the verb runs that step with the seal, and without one
+- **THEN** each exits 1 and starts nothing
 
 covered by task 3.2
 
