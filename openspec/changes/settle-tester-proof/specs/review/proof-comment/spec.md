@@ -625,6 +625,42 @@ covered by task 3.4
 
 covered by task 3.4
 
+### Requirement: The address of a pull request SHALL be no hit of the git user name
+
+The git user name SHALL not be a hit where it stands in the host and project of a pull request the manifest names: this one, a linked one, or one whose URL the description holds. Anywhere else in the same text it SHALL be one.
+
+#### Scenario: Edge case — a user name that is the repository owner's login
+
+- **GIVEN** the git user name `renzrollon`, a linked pull request of `github.com/renzrollon/kit` with a gate step, and a third one named only in the description
+- **WHEN** `proof-check` runs with a clean record, and again with a finding that names `renzrollon`
+- **THEN** the first writes the manifest, and the second names that finding alone
+
+covered by task 3.3
+
+### Requirement: A secret of the machine SHALL not be published
+
+`proof-check` SHALL report a hit for a file or a shown text that holds the value of a secret variable of its environment, or of one in a `.env` file git does not track. The hit SHALL never print the value. When such a file cannot be read, the manifest SHALL say it was not checked.
+
+#### Scenario: Failure — a transcript that holds a line of `.env`
+
+- **GIVEN** an untracked `.env` that sets `DB_PASSWORD`, and a transcript that holds its value
+- **WHEN** `proof-check` runs
+- **THEN** it prints `PROOF NOT UPLOADED:` and a line naming the transcript without the value, and writes no manifest
+
+covered by task 3.3
+
+### Requirement: No answer of the platform SHALL be written through a link a step left
+
+`proof --upload-lines` SHALL make the uploads directory anew before it prints a line, and `proof --out` SHALL remove `rendered.json` and `posted.json`. `proof-check` SHALL refuse with `PROOF NOT CHECKED:`, and those two modes with `PROOF NOT RENDERED:`, when the directory of the records is not the one the brief was written for.
+
+#### Scenario: Failure — links at the paths of the answers
+
+- **GIVEN** a step that put a link to a file outside at `posted.json`, and one to a directory outside at `uploads`
+- **WHEN** both modes ran and the platform's answers are redirected into those paths
+- **THEN** the file and the directory outside hold what they held
+
+covered by task 3.4
+
 ### Requirement: A manifest its seal was not printed for SHALL publish nothing
 
 `proof-check` SHALL end standard error with `proof seal: <seal>`, a digest of the manifest without its `comment`. `interlock settle proof` SHALL take it as `--seal` and refuse another manifest with `PROOF NOT RENDERED:` and exit 1. Without it, `--upload-lines` and `--out` SHALL say `PROOF SEAL NOT GIVEN:`. An artefact outside its recipe's `out` directory, or behind a link, SHALL read `PROOF FILE CHANGED:`.
@@ -683,7 +719,7 @@ covered by task 3.3
 
 ### Requirement: On GitHub the comment SHALL embed nothing and SHALL list the files for a person
 
-For a GitHub manifest the verb SHALL render no image embed and no upload link. `### Artefacts` SHALL list every image and file with its name, size and hash, under a sentence saying that nothing was uploaded and a person can attach them. The tester's file SHALL keep the `out` directory on GitHub and print where it is.
+For a GitHub manifest the verb SHALL render no image embed and no upload link. `### Artefacts` SHALL list every image and file with its name, size and hash, under a sentence saying that nothing was uploaded and a person can attach them. The tester's file SHALL keep the `out` directory on GitHub, and on GitLab when a file was not uploaded, and print where it is.
 
 #### Scenario: Happy path — a GitHub proof
 

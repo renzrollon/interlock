@@ -206,6 +206,30 @@ covered by task 2.3
 
 covered by task 2.3
 
+### Requirement: A step SHALL not be given the secrets of whoever runs the tester
+
+A `prepare` or `capture` step SHALL get only the variables a command needs to start and the `INTERLOCK_*` ones named above. A gate step SHALL get every variable but those that read as a secret. A name in `capture.env` SHALL be passed, when git tracks the profile only if the profile on `origin/<target>` lists it too. `proof-run` SHALL say how many variables it did not pass on.
+
+#### Scenario: Failure — a recipe that writes out its environment
+
+- **GIVEN** an environment that holds `AWS_SECRET_ACCESS_KEY` and `EDITOR_THEME`, and a capture step and a gate step that each write their environment into a file
+- **WHEN** the verb runs each
+- **THEN** the capture step's file holds neither, and the gate step's holds `EDITOR_THEME` alone
+
+covered by task 3.2
+
+### Requirement: A command the target branch does not hold SHALL be printed before it runs
+
+When git tracks the test profile, `proof-brief` SHALL print each `prepare`, linked gate and capture command that the profile on `origin/<target>` does not hold, whole, on a `STEP COMMAND ADDED:` line. A `capture.env` name that profile does not hold SHALL be a `STEP VARIABLE NOT PASSED:` line.
+
+#### Scenario: Failure — a recipe the pull request added
+
+- **GIVEN** a target branch whose profile holds one recipe, and a pull request whose profile adds a second marked `always` and a `capture.env` name
+- **WHEN** the brief is planned
+- **THEN** one line holds the whole command of the second recipe, none holds the first's, and one names the variable
+
+covered by task 2.3
+
 ### Requirement: A pull request SHALL not take its own command out of the sandbox
 
 When git tracks the test profile, a step it marks `unsandboxed` SHALL be planned so only when the profile on `origin/<target>` marks the same command in the same phase and directory and, for a gate step, gives it the same `env`. Any other SHALL print `UNSANDBOXED STEP REFUSED:` and SHALL not be started. Each command planned with the sandbox off SHALL be printed whole, under a line saying that the pull request's own code can run in it.

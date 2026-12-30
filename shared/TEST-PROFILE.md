@@ -97,6 +97,7 @@ Optional. Only `/interlock:settle --tester` reads it: it says how to make pictur
 
 ```json
 "capture": {
+  "env": [],
   "prepare": [{ "command": "cp -cR \"$INTERLOCK_PROOF_ROOT/node_modules\" node_modules", "timeout_ms": 120000 }],
   "gate": { "unsandboxed": ["unit"], "hosts": [], "ports": [] },
   "recipes": [{
@@ -114,6 +115,7 @@ Optional. Only `/interlock:settle --tester` reads it: it says how to make pictur
 | Key | Meaning |
 |-----|---------|
 | `prepare` | Commands that make the merged tree able to run, in order, before anything else. A failed one stops the tester |
+| `env` | Names of variables of your shell that a step needs and is not given by itself (see below). A name, never a value. When git tracks the profile, a name counts only when the target branch's profile lists it too, and any other is a `STEP VARIABLE NOT PASSED:` line |
 | `gate` | What the project's own gate steps (from `unit`, `build` and the other sections) need: `unsandboxed` names their kinds, `hosts` and `ports` what they reach |
 | `recipes` | Each with a unique `id`, a `kind`, at least one `steps` entry, and optionally `always`, `requires`, `hosts`, `ports` and, for a `document` recipe, `corrections`. A recipe runs when a test case's `Capture:` line names it or when `always` is true |
 | `linked` | One entry per repository a linked pull request may be in: `repo`, the local `clone`, an optional `mount` inside the merged tree (two linked pull requests never share one: the second is not tested), and its `gate` commands. With neither a `gate` nor a `mount` nothing runs in it, and the comment says so |
@@ -124,6 +126,8 @@ A step is `{ command, cwd, timeout_ms, unsandboxed }`; `cwd` stays inside the tr
 Only a `prepare` entry, a recipe step and a linked `gate` entry may be marked `unsandboxed`. The gate's own commands are named by kind in `gate.unsandboxed`. When git tracks the profile, the mark counts only for a command that the profile on the pull request's target branch marks too (and, for a gate step, gives the same `env`), so a pull request cannot take its own command out of the sandbox. Its code can still run there, inside a command the target branch marked: mark only what cannot work sandboxed. A `linked` entry is held to the same rule, because a fetch runs with the sandbox off: its `clone` is used only when that profile names it for the same `repo`.
 
 Every step gets `INTERLOCK_PROOF_ROOT` (the working copy), `INTERLOCK_PROOF_TREE` (the merged tree), `INTERLOCK_PROOF_LINKED` (the linked trees that have no mount), `INTERLOCK_PROOF_OUT` (what a recipe wants published), `INTERLOCK_PROOF_WORK` (its intermediate files, never published) and `INTERLOCK_CAPTURE` (Interlock's own capture scripts).
+
+**A step does not get your whole environment**, because its code is the pull request's and what it writes to `INTERLOCK_PROOF_OUT` is published. A `prepare` or recipe step gets `PATH`, `HOME`, the locale, the temporary directory, proxy and certificate settings, git's settings and where common tool chains are installed. A gate step, of this project or a linked one, gets every variable but those that read as a secret, by name (`…TOKEN`, `…SECRET`, `…PASSWORD`, `…KEY`) or by a password in a URL; this project's own gate also gets each one `unit.env` or `e2e.env` names, on the target branch too when git tracks the profile. List any other in `capture.env`. The scan refuses a file or a text that holds the value of a secret variable, or of one in an untracked `.env` file. It finds the value as it is written, not one the code has encoded.
 
 **A step's processes end with it.** Its process group is ended when the step ends, so a recipe that needs a server starts it, uses it and stops in one step. Two things can outlive a step, because they start a group of their own: Playwright's browsers and `webServer`, and the container of a killed `docker run`. Give each a time limit of its own, below the step's. A step that is cancelled from outside leaves all of its processes running, because nothing passes the signal on: the tester then prints an `lsof` line for you to run.
 
