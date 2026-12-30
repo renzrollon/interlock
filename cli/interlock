@@ -286,7 +286,7 @@ Usage:
                   [--handoff <f>]           repository and the files named, never
                   [--pipeline <f>]          a hosting platform (see
                   [--coverage <f>]          "merge-confidence:" below)
-                  [--run <f>] [--probe <f>]
+                  [--run <f>] [--probe <f>] [--proof <f>]
                   [--base <ref>] [--require-merge]
                   [--markdown]
                   [--metrics <change> [--pr <n>]]
@@ -839,6 +839,7 @@ merge-confidence:
                          coverage".
   --probe <file>         The result of "interlock verify probe --out"; reported
                          with no band, for this head and base only.
+  --proof <file>         A settle tester proof or halt record; no band.
   --run <file>           The evidence file a ship run's close writes
                          (.claude/ship/merge-confidence.json). Supplies what only
                          the run observed: the adjudicated review, the final
@@ -3478,6 +3479,7 @@ async function main() {
       }
       const coverage = readMergeInput(flags, 'coverage')
       const probeFile = readMergeInput(flags, 'probe')
+      const proofFile = readMergeInput(flags, 'proof')
       const runFile = readMergeInput(flags, 'run')
       if (flags.base === true) die('--base needs a ref')
       const base = typeof flags.base === 'string' ? flags.base : null
@@ -3558,6 +3560,7 @@ async function main() {
           handoff,
           pipeline,
           probe: probeFile,
+          proof: proofFile,
           coverage: coverage ?? fromRun.coverage ?? null,
           // A run record exists only where a run wrote one; by hand there is none.
           run: fromRun.run ?? null

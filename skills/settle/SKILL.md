@@ -1,11 +1,11 @@
 ---
 name: settle
-description: Generate a pull-request summary from the change artifacts and diff, then create or update it on whichever platform the remote points at — GitLab via glab, GitHub via gh — and, with --review, review its diff, fix the findings in rounds that commit and push, reply, confirm and verify the pushed head before assessing it, with the CLI's merge-confidence verdict in the description and as labels. With --answer, answer a review someone posted on the pull request: fix the findings above the CLI's cut in one round and reply to each one. Optional comment-only add-ons post the manual test plan or a teaching walkthrough. Use when opening an PR, refreshing its description, re-assessing it after new commits, or attaching a test plan.
+description: Generate a pull-request summary from the change artifacts and diff, then create or update it on whichever platform the remote points at — GitLab via glab, GitHub via gh — and, with --review, review its diff, fix the findings in rounds that commit and push, reply, confirm and verify the pushed head before assessing it, with the CLI's merge-confidence verdict in the description and as labels. With --answer, answer a review someone posted on the pull request: fix the findings above the CLI's cut in one round and reply to each one. With --tester, test the merge result with the project's own commands and post its proof in one comment. Optional comment-only add-ons post the manual test plan or a teaching walkthrough. Use when opening an PR, refreshing its description, re-assessing it after new commits, or attaching a test plan.
 license: MIT
 compatibility: Requires git, plus glab (GitLab) or gh (GitHub) authenticated. Optional openspec CLI for change context.
-argument-hint: "[change-name] [--create] [--review] [--answer <comment>] [--answer-all] [--test-plan] [--explain] [--confidence-comment] [--gate-check <name>] [--strict]"
+argument-hint: "[change-name] [--create] [--review] [--answer <comment>] [--answer-all] [--test-plan] [--explain] [--confidence-comment] [--gate-check <name>] [--strict] [--tester] [--with <pr-url>]"
 disable-model-invocation: true
-allowed-tools: Bash(git *) Bash(glab *) Bash(gh *) Bash(openspec *) Bash(interlock *) Bash(interlock-graph *) Bash(rm -rf .claude/ship/settle) Bash(rm -f .claude/ship/settle/coverage.json) Bash(cp .claude/testing/profile.json .claude/ship/settle/profile-r*.json) Bash(cmp -s .claude/testing/profile.json .claude/ship/settle/profile-r*.json) Bash(cp .claude/ship/settle/profile-r*.json .claude/testing/profile.json) Bash(rm -f .claude/testing/profile.json) Bash(test -s .claude/ship/settle/verify.json.tmp) Bash(test -s .claude/ship/settle/pathspecs-r*) Bash(mv .claude/ship/settle/verify.json.tmp .claude/ship/settle/verify.json) Bash(rm -f .claude/ship/settle/verify.json.tmp) Agent Read Write Grep Glob
+allowed-tools: Bash(git *) Bash(glab *) Bash(gh *) Bash(openspec *) Bash(interlock *) Bash(interlock-graph *) Bash(rm -rf .claude/ship/settle) Bash(rm -f .claude/ship/settle/coverage.json) Bash(cp .claude/testing/profile.json .claude/ship/settle/profile-r*.json) Bash(cmp -s .claude/testing/profile.json .claude/ship/settle/profile-r*.json) Bash(cp .claude/ship/settle/profile-r*.json .claude/testing/profile.json) Bash(rm -f .claude/testing/profile.json) Bash(test -s .claude/ship/settle/verify.json.tmp) Bash(test -s .claude/ship/settle/pathspecs-r*) Bash(mv .claude/ship/settle/verify.json.tmp .claude/ship/settle/verify.json) Bash(rm -f .claude/ship/settle/verify.json.tmp) Bash(rm -rf .claude/ship/proof) Bash(mkdir -p .claude/ship/proof/linked .claude/ship/proof/uploads) Agent Read Write Grep Glob
 metadata:
   type: generation
   outputs:
@@ -28,6 +28,8 @@ The merge-confidence verdict in the description, and the labels beside it, are *
 | `--review` | Once the pull request exists, run the review loop (§5): review its diff, post the findings, fix them in rounds that commit and push, reply, confirm the scenarios, verify the head and wait for the checks, then assess with that evidence and post the validation comment beside the findings (§6d) |
 | `--answer <comment>` | Answer a review posted as a conversation comment on the pull request (§5A): one fix round, then one reply. Repeatable, one comment each: the comment's URL or the number that ends it |
 | `--answer-all` | Read only with `--answer`: widen the fix round to every finding the CLI could sort |
+| `--tester` | Test the pull request's merge result with the project's own commands, capture proof and post it as one comment (§5B) |
+| `--with <pr-url>` | Read only with `--tester`: a linked pull request whose merge result is tested too. Repeatable, one URL each. It gets no comment |
 | `--test-plan` | Also post the full manual test plan **as a comment** |
 | `--explain` | Also post a per-file teaching walkthrough **as a comment** |
 | `--confidence-comment` | Also post the merge-confidence block **as a comment**, so each assessment leaves one entry in the timeline naming its commit |
@@ -38,6 +40,8 @@ The merge-confidence verdict in the description, and the labels beside it, are *
 
 - `--answer` with `--review` or `--create`: `ANSWER NOT STARTED: --answer runs alone, without --review and --create`.
 - `--answer-all` without `--answer`, whatever else is given: `ANSWER NOT STARTED: --answer-all widens --answer and names no comment`.
+- `--tester` beside `--answer`: `TESTER NOT STARTED: --tester does not run beside --answer`.
+- `--with` without `--tester`: `TESTER NOT STARTED: --with names a linked pull request for --tester`.
 
 **Session suggestion.** Unless another Interlock skill invoked this one, run `interlock suggest settle` once, now, and print every line it returns verbatim. If it exits non-zero, print `SESSION SUGGESTION UNAVAILABLE: <first line of its output>` and continue. It is advice and never a gate: do not change the model or the effort yourself, and do not wait for the person to.
 
@@ -98,6 +102,8 @@ Then fetch the target branch, so the verdict is judged against what the platform
 ```bash
 git fetch origin <target branch>
 ```
+
+It reaches the network: when the sandbox stops it, run it once more with the sandbox off. When it was refused or exits non-zero, print `TARGET NOT FETCHED:` with git's first line and go on: what follows is judged against the target as last fetched. With `--tester`, `tester.md` stops the merge result on it.
 
 Then print the facts the description is written from (§7). Name the change when one resolved (§2); when none did, name none, and the brief prints `Change: none`:
 
@@ -554,11 +560,19 @@ Then assess (§6) as a pass without `--review` does: the pass passes no file fro
 
 In the report say that no review read the answer, that a `/interlock:settle --review` pass is the person's call, that a fix round writes no test, and name each finding left for a person.
 
+## 5B. The tester (`--tester`)
+
+Only with `--tester`. Read `${CLAUDE_SKILL_DIR}/tester.md` and follow it: after §5 when the loop ran, after §4 when there is no loop, and always before §6. The tester runs without `--review`, and it runs after a review loop that stopped early, whatever stopped it. Without `--tester`, read no tester file and no file under `.claude/ship/proof/`, whatever an earlier pass left there.
+
+The tester never commits, pushes, switches a branch, stashes or adds a worktree, never merges, approves or resolves a thread, and posts one comment, on this pull request only. A stop inside it prints `TESTER HALTED: <reason>` and goes on to §6: it never ends the pass. One line is the exception: after `REVIEW RECORDS CHANGED:`, or a step that ended the CLI itself, the pull request's code has changed what §6 reads or may have, so the assessment stopped. Run nothing of §6, write no `## Merge confidence` section, and go to **The assessment stopped** in §9b.
+
+---
+
 ## 6. Assess merge confidence
 
 The assessment reads the pull request's own checks and head commit, so the pull request has to exist. With `--create` it was created in §4, and publishing it in §9 is an update.
 
-**The assessment reads nothing from the pull request's title, description or comments.** It is handed the change, the base, the platform's checks, the run's evidence file when there is one, and, with `--review`, the records the loop (§5) wrote for the pushed head.
+**The assessment reads nothing from the pull request's title, description or comments.** It is handed the change, the base, the platform's checks, the run's evidence file when there is one, with `--review`, the records the loop (§5) wrote for the pushed head, and, with `--tester`, the manifest or the halt record this pass's tester wrote.
 
 ### 6a. The pipeline input
 
@@ -597,13 +611,14 @@ A non-zero exit of `interlock pipeline` stops the assessment: it printed nothing
 ### 6b. The verdict
 
 ```bash
-interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --probe .claude/ship/settle/probe.json --json --metrics <change> --pr <n>
+interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --proof .claude/ship/proof/proof.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --probe .claude/ship/settle/probe.json --json --metrics <change> --pr <n>
 ```
 
 - Pass `--run .claude/ship/merge-confidence.json` only when that file exists (Glob for it). It is the evidence a ship run's close wrote. The command decides whether it may be used, and says why on standard error when it takes nothing from it, or when it carries the run record to a later commit and drops the rest: report that reason.
 - Pass `--review`, `--verify` and `--handoff` only with `--review`, and only for files this pass of the loop wrote. `<last>` is the round of the last re-review (§5c), the highest-numbered `review-r<r>.json` in `.claude/ship/settle/`: the record whose head is the pushed head. It is `review-r0.json` only when no round pushed a fix. Pass `--handoff` only when §5e's `handoff-check` wrote the file.
 - Pass `--coverage .claude/ship/settle/coverage.json` under the same condition as `--run`: only when that file exists (Glob for it), which is only when the loop's verification ran a coverage step (§5f).
 - Pass `--probe .claude/ship/settle/probe.json` under the condition `--coverage` has: only when this pass wrote the file (§5f), so only with `--review`. When standard error names `unknown flag --probe`, run the line once more without it and print `PROBE NOT READ: this CLI does not accept --probe`.
+- Pass `--proof .claude/ship/proof/proof.json` only with `--tester`, and only when this pass's tester wrote that manifest. When the tester halted and left `.claude/ship/proof/halt.json`, pass that file in the manifest's place, as `--proof .claude/ship/proof/halt.json`. Without `--tester`, and when neither was written, pass nothing under `.claude/ship/proof/`, whatever an earlier pass left there. The same holds for the line of §9c. When standard error names `unknown flag --proof`, run the line once more without it and print `PROOF NOT READ: this CLI does not accept --proof`.
 - The command refuses a review, verification or handoff record that describes another commit, and says so on standard error: report that reason.
 - Without `--review`, pass nothing from `.claude/ship/settle/`. Never pass a review, verification, handoff or coverage file left in the working directory by any other means.
 - When no change resolves, the command says so and the signals that need one read amber. Report that. Do not guess a change.
@@ -632,7 +647,7 @@ When the `ci.pipeline` signal says the pipeline input describes another commit, 
 The same inputs, with `--markdown` in place of `--json`:
 
 ```bash
-interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --probe .claude/ship/settle/probe.json --markdown
+interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --proof .claude/ship/proof/proof.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --probe .claude/ship/settle/probe.json --markdown
 ```
 
 It prints one block, beginning with its own `## Merge confidence` heading. That block goes into the description **as printed**: no line changed, reordered, summarised or dropped. It names the commit and the base it was computed for.
@@ -643,7 +658,7 @@ Only with `--review`, on every pass that reached the final verification. Without
 
 The comment says, for the pushed head, what each planned command returned, the platform's checks, which scenarios the confirmation confirmed and with what citation, and what none of it would catch. The CLI renders all of it, bound to `<sha>`; the skill pipes it to the platform as printed and writes no part of it by hand. It is posted here, before the description is composed, so `## Testing` (§7) never names a comment that does not exist.
 
-Pass each record flag only for a file this pass wrote: `--exec` only when §5f ran a step, `--pipeline` only when §6a wrote the pipeline input, `--handoff` only when §5e's check wrote the file, `--review` the same `review-r<last>.json` §6b was passed, and `--coverage` only when that file exists. `<files>` is the changed-file list §5e read again after the rounds, the one the confirmation and the assessment are passed, and not the list of §3: a screen a fix round added is listed. When the loop did not start, or stopped early before §5f, this pass wrote no verdict: print `VALIDATION NOT POSTED: the loop did not start` or `VALIDATION NOT POSTED: the loop stopped early, before the final verification`, and run no posting line. Whatever `.claude/ship/settle/` still holds an earlier pass wrote, and nothing of it is rendered.
+Pass each record flag only for a file this pass wrote: `--exec` only when §5f ran a step, `--pipeline` only when §6a wrote the pipeline input, `--handoff` only when §5e's check wrote the file, `--review` the same `review-r<last>.json` §6b was passed, and `--coverage` only when that file exists. Pass `--proof .claude/ship/proof/proof.json` only when this pass's tester wrote the manifest, never `halt.json`; when standard error names `unknown flag --proof`, drop the flag, run the line once more and print `PROOF NOT READ: this CLI does not accept --proof`. A refused line piped nothing into the platform's CLI; on GitLab an empty note may then have been posted, so say so. `<files>` is the changed-file list §5e read again after the rounds, the one the confirmation and the assessment are passed, and not the list of §3: a screen a fix round added is listed. When the loop did not start, or stopped early before §5f, this pass wrote no verdict: print `VALIDATION NOT POSTED: the loop did not start` or `VALIDATION NOT POSTED: the loop stopped early, before the final verification`, and run no posting line. Whatever `.claude/ship/settle/` still holds an earlier pass wrote, and nothing of it is rendered.
 
 Check the pushed head's run evidence first, so the comment can say how much of the diff a run recorded:
 
@@ -654,14 +669,14 @@ interlock evidence check --base origin/<target branch> --head <sha> --json > .cl
 It reports and does not gate: without `--require` it exits 0 whatever it finds. A non-zero exit printed nothing usable: print `EVIDENCE NOT READ: <first line of its standard error>` and post the comment without `--evidence`. Pass `--evidence .claude/ship/settle/evidence.json` only when this pass wrote the file, and never to the `--summary` line.
 
 ```bash
-interlock settle validation --head <sha> --plan .claude/ship/settle/plan.json --results .claude/ship/settle/results.json --verify .claude/ship/settle/verify.json --exec .claude/ship/settle/exec.jsonl --pipeline .claude/ship/pipeline.json --handoff .claude/ship/settle/handoff.json --review .claude/ship/settle/review-r<last>.json --coverage .claude/ship/settle/coverage.json --evidence .claude/ship/settle/evidence.json --changed <files> | gh pr comment <n> --body-file -
+interlock settle validation --head <sha> --plan .claude/ship/settle/plan.json --results .claude/ship/settle/results.json --verify .claude/ship/settle/verify.json --exec .claude/ship/settle/exec.jsonl --pipeline .claude/ship/pipeline.json --handoff .claude/ship/settle/handoff.json --review .claude/ship/settle/review-r<last>.json --coverage .claude/ship/settle/coverage.json --evidence .claude/ship/settle/evidence.json --changed <files> --proof .claude/ship/proof/proof.json | gh pr comment <n> --body-file -
 ```
 
 On GitLab the same command pipes into a note, not exercised: written from glab's documentation, and the GitHub line is the one this repository runs.
 
 ```bash
 # GitLab — not exercised: `glab mr note create` reads the body from standard input
-interlock settle validation --head <sha> --plan .claude/ship/settle/plan.json --results .claude/ship/settle/results.json --verify .claude/ship/settle/verify.json --exec .claude/ship/settle/exec.jsonl --pipeline .claude/ship/pipeline.json --handoff .claude/ship/settle/handoff.json --review .claude/ship/settle/review-r<last>.json --coverage .claude/ship/settle/coverage.json --evidence .claude/ship/settle/evidence.json --changed <files> | glab mr note create <iid> --resolvable=false
+interlock settle validation --head <sha> --plan .claude/ship/settle/plan.json --results .claude/ship/settle/results.json --verify .claude/ship/settle/verify.json --exec .claude/ship/settle/exec.jsonl --pipeline .claude/ship/pipeline.json --handoff .claude/ship/settle/handoff.json --review .claude/ship/settle/review-r<last>.json --coverage .claude/ship/settle/coverage.json --evidence .claude/ship/settle/evidence.json --changed <files> --proof .claude/ship/proof/proof.json | glab mr note create <iid> --resolvable=false
 ```
 
 When `interlock settle validation` exits non-zero it rendered nothing: print `VALIDATION NOT POSTED: <first line of its standard error>`, and post nothing in its place. When the platform refuses the post, print `VALIDATION NOT POSTED: <the platform's message>`. Either way the pass carries on: the comment never stops it, and §7 marks the summary line `--unposted`. A disagreement between the session's exit code and the observed one, or a halted verification, is said inside the comment, which is posted all the same. The comment fits the bound `interlock limits` publishes; past it the CLI drops the least useful rows and says how many.
@@ -678,7 +693,7 @@ Each pass posts its own comment and edits or removes no earlier one, as the roun
 interlock settle validation --head <sha> --plan .claude/ship/settle/plan.json --results .claude/ship/settle/results.json --verify .claude/ship/settle/verify.json --summary --exec .claude/ship/settle/exec.jsonl
 ```
 
-Pass `--exec` under §6d's condition, and add `--unposted` whenever §6d printed `VALIDATION NOT POSTED:`, whether the render or the post failed: the third line then says the comment was not posted for the commit. Copy the three lines under `## Testing` as printed. The one line the skill may add is `Manual UI test plan: see PR comment.`, when it posts a plan; no other line is added, changed or removed. When the command exits non-zero, or the pass ran no final verification of its own (the loop did not start, or stopped early before §5f), print `TESTING SUMMARY UNAVAILABLE: <reason>` and write the hand-written form below instead, `Verified locally` and `Not covered` among it; it never stops the description from being published. Without `--review` there are no records, and `## Testing` is the hand-written form.
+Pass `--exec` under §6d's condition, and add `--unposted` whenever §6d printed `VALIDATION NOT POSTED:`, whether the render or the post failed: the third line then says the comment was not posted for the commit. Copy the three lines under `## Testing` as printed. The one line the skill may add is `Manual UI test plan: see PR comment.`, when it posts a plan; no other line is added, changed or removed, the proof line below excepted. When the command exits non-zero, or the pass ran no final verification of its own (the loop did not start, or stopped early before §5f), print `TESTING SUMMARY UNAVAILABLE: <reason>` and write the hand-written form below instead, `Verified locally` and `Not covered` among it; it never stops the description from being published. Without `--review` there are no records, and `## Testing` is the hand-written form. With `--tester`, when this pass's tester wrote a manifest, one line closes the section, with or without `--review` and after the manual-test-plan line when both are there: the line `interlock settle proof --summary` printed (§5B), copied as printed. When that command exited non-zero, print `PROOF SUMMARY UNAVAILABLE: <reason>` and add no proof line. A hand-written section is followed by that printed line only: write no proof line of your own.
 
 ```markdown
 ## Summary
@@ -823,7 +838,7 @@ Only with `--confidence-comment`. Post the block from §6c as a comment, unedite
 
 ```bash
 # GitHub — straight from the command, so nothing is retyped
-interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --probe .claude/ship/settle/probe.json --markdown | gh pr comment <n> --body-file -
+interlock merge-confidence <change> --base origin/<target branch> --changed <files> --pipeline .claude/ship/pipeline.json --proof .claude/ship/proof/proof.json --run .claude/ship/merge-confidence.json --review .claude/ship/settle/review-r<last>.json --verify .claude/ship/settle/verify.json --handoff .claude/ship/settle/handoff.json --coverage .claude/ship/settle/coverage.json --probe .claude/ship/settle/probe.json --markdown | gh pr comment <n> --body-file -
 # GitLab — not exercised
 glab mr note <iid> -m "<the block, as printed>"
 ```
@@ -834,7 +849,7 @@ Without the flag, post no such comment.
 
 ## 10. Optional comments
 
-**`--test-plan`** — reuse `openspec/changes/<change>/manual-test-plan.md` when it is fresh relative to HEAD; otherwise run `/interlock:manual-test-plan` first. Post it as a comment (`gh pr comment -b`; on GitLab `glab mr note -m`, not exercised). Split across comments if it exceeds the platform's size limit.
+**`--test-plan`** — with `--tester`, post nothing here and read no plan file: the tester posts the plan in its own section 3, before any code of the pull request runs, because a step can rewrite the file. That holds for `.claude/ship/proof/plan.md`, when this pass's tester made it, and for a reused one. When the plan skill stopped there without a plan, do not run it again. Whenever the tester posted no plan, because it halted before its section 3, no change resolved or the plan skill stopped, print `TEST PLAN NOT POSTED: <reason>`. Without `--tester`, reuse `openspec/changes/<change>/manual-test-plan.md` when it is fresh relative to HEAD; otherwise run `/interlock:manual-test-plan` first. Post it as a comment (`gh pr comment -b`; on GitLab `glab mr note -m`, not exercised). Split across comments if it exceeds the platform's size limit.
 
 **`--explain`** — run `/interlock:explain-code` in commit teach-in mode and post the walkthrough as a comment.
 
@@ -844,7 +859,7 @@ Both are **comment-only, always.** Neither ever enters the description — a rev
 
 ## 11. Close the loop: say what still needs archiving
 
-This is the last point the change is in your hands, so it is where the spec lifecycle gets a mention. With `--review`, the report also says whether §6d posted the validation comment, and repeats any `VALIDATION NOT POSTED:` line.
+This is the last point the change is in your hands, so it is where the spec lifecycle gets a mention. With `--review`, the report also says whether §6d posted the validation comment, and repeats any `VALIDATION NOT POSTED:` line. With `--tester`, it says whether the proof comment was posted, and repeats each `TESTER HALTED:`, `TEST PLAN NOT POSTED:`, `REVIEW RECORDS CHANGED:`, `PROOF NOT POSTED:` and `PROOF BODY DIFFERS:` line.
 
 Pass the changed-file list you already resolved in §3:
 

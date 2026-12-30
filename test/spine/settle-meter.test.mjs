@@ -1707,6 +1707,9 @@ const UNKEYED_PREFIXES = [
   'cat <<',
   'rm -f .claude/ship/settle/'
 ]
+// Moved pin (change settle-tester-proof, the same requirement): the tester's platform calls,
+// written down for its own file alone.
+const TESTER_PREFIXES = ['glab api', 'gh api']
 
 // The settle verbs the meter is deliberately not taught (design D12 of
 // say-what-must-hold-and-how-to-undo-it; spec: review/pull-request-description).
@@ -1721,13 +1724,18 @@ const UNKEYED_PREFIXES = [
 // and the `answer meter:` guard test pins that their lines draw nothing.
 const UNKEYED_SETTLE_VERBS = [
   'description-brief', 'description-check', 'handoff-check', 'validation',
-  'answer-comments', 'answer-cut', 'answer-reply'
+  'answer-comments', 'answer-cut', 'answer-reply',
+  // Moved pin (change settle-tester-proof, "The settle meter SHALL observe only" of
+  // specs/hooks/settle-meter/spec.md): the five tester verbs are unkeyed, and the
+  // `proof meter:` guard test pins that the tester's lines draw nothing.
+  'proof-brief', 'merge-tree', 'proof-run', 'proof-check', 'proof'
 ]
 const isUnkeyedSettleVerb = stage => UNKEYED_SETTLE_VERBS.some(v => stage.startsWith(`interlock settle ${v} `))
 
 test('the skill-lines pin: every stage of every fenced line of the settle and review-code skills is keyed or written down', () => {
   const lines = [
     ...fencedLines('skills/settle/SKILL.md', ['interlock', 'gh', 'glab', 'git']),
+    ...fencedLines('skills/settle/tester.md', ['interlock', 'gh', 'glab', 'git']),
     ...fencedLines('skills/review-code/SKILL.md', ['interlock'])
   ]
   assert.ok(lines.length >= 50, `only ${lines.length} fenced command lines found`)
@@ -1743,7 +1751,8 @@ test('the skill-lines pin: every stage of every fenced line of the settle and re
         if (isUnkeyedSettleVerb(stage)) continue
         if (kind === null || kind === undefined || settleLineKind(stage) === null) stray.push(`${file}:${n}: interlock stage with no kind: ${stage}`)
       } else if (kind === null || kind === undefined) {
-        if (!UNKEYED_PREFIXES.some(p => stage.startsWith(p))) stray.push(`${file}:${n}: stage neither keyed nor written down: ${stage}`)
+        const prefixes = file.endsWith('settle/tester.md') ? [...UNKEYED_PREFIXES, ...TESTER_PREFIXES] : UNKEYED_PREFIXES
+        if (!prefixes.some(p => stage.startsWith(p))) stray.push(`${file}:${n}: stage neither keyed nor written down: ${stage}`)
       }
     }
   }
@@ -1783,6 +1792,30 @@ test('the description lines open no section and end no run, with and without --c
       }
     }
   }
+})
+
+test('proof meter: Edge case — the tester\'s lines draw nothing during a live settle run', () => {
+  const lines = fencedLines('skills/settle/tester.md', ['interlock', 'gh', 'glab', 'git', 'rm', 'mkdir'])
+  assert.ok(lines.filter(l => l.line.startsWith('interlock settle ')).length >= 10, 'the tester file carries too few settle lines')
+  for (const { line } of lines) {
+    for (const { kind, segment } of settleLines(line)) assert.equal(kind ?? null, null, `${segment} is keyed`)
+    for (const [what, make] of [
+      ['--review', () => live(0, true)],
+      ['no --review', () => live(0, false)]
+    ]) {
+      for (const result of [okBash(line, 'proof checked'), errBash(line, 1, 'interlock: PROOF NOT CHECKED: 1 problem(s)')]) {
+        const s = make()
+        const was = JSON.stringify(s.groups)
+        cross(s, result, 2)
+        assert.equal(s.phase, 'live', `${what}: ${line} ended the run`)
+        assert.equal(JSON.stringify(s.groups), was, `${what}: ${line} drew a row or opened a section`)
+      }
+    }
+  }
+  // A verb no keyed line covers and no list names is still a stray for the skill-lines pin.
+  const added = 'interlock settle proof-extra --brief .claude/ship/proof/brief.json'
+  assert.ok(!isUnkeyedSettleVerb(added))
+  assert.equal(settleLineKind(added), null)
 })
 
 test('validation meter: the handoff-check, summary and posting lines are unkeyed, draw no row and end no run', () => {

@@ -1113,7 +1113,9 @@ const DIRECTORY_INVENTORY = Object.freeze({
   // LOCAL_CODE_HOOK_COMMAND, LOCAL_CODE_MOD, LOCAL_CODE_NOT_READ, LOCAL_CODE_WORKFLOW.
   counts: Object.freeze({ hooks: 13, hooksModules: 1, hooksFilesNamingModule: 1, workflowScripts: 1, workflowsKey: 1 }),
   // LOCAL_CODE_FILE_TYPE: where files outside the allowed types ship. `LICENSE` is plain text and is no place.
-  fileTypePlaces: Object.freeze(['cli/', 'hooks/', 'lib/', 'workflows/', 'skills/spec/scripts/', 'types/']),
+  // `shared/capture/` holds the four corrections of proof-capture, "The document corrections SHALL each change
+  // one named thing and say what they changed" (change settle-tester-proof).
+  fileTypePlaces: Object.freeze(['cli/', 'hooks/', 'lib/', 'workflows/', 'skills/spec/scripts/', 'types/', 'shared/capture/']),
   // LOCAL_CODE_TOOL_GRANT: every skill and agent that grants beyond Read, Grep, Glob and LS. Only skills/ship/SKILL.md does not.
   toolGrantPaths: Object.freeze([
     'agents/ping.md',
@@ -1811,4 +1813,19 @@ test('the release and bundle workflow definitions are tracked in version control
       `${workflow} is not tracked, so it never runs on the remote. Restore it with \`git add ${workflow}\`.`
     )
   }
+})
+
+test('no shipped module lists a directory with an option Node 18.0 ignores', () => {
+  // `recursive` came to readdir in 18.17: an earlier Node lists the first level alone and says nothing.
+  assert.equal(readJson(PKG_PATH).engines.node, '>=18')
+  const scripts = shippedTexts().filter(isScript)
+  assert.ok(scripts.some(s => s.path === 'lib/settle-proof-cli.mjs'), 'the scripts were not found')
+  assert.deepEqual(scripts.filter(s => /\breaddir(?:Sync)?\(.*\brecursive\b/.test(s.text)).map(s => s.path), [])
+})
+
+test('no shipped script reads a .env file (SECURITY.md: the bundle reads no credential)', () => {
+  const reads = text => /dotenv/i.test(text) || /\b(?:readFile|open|createReadStream)(?:Sync)?\([^\n]*\.env\b(?!\.|\[)/.test(text)
+  assert.ok(reads("readFileSync(join(root, '.env'), 'utf8')") && reads('parseDotenv(text)'))
+  assert.ok(!reads("readFileSync(file)\nconst names = ['.env']") && !reads('readFileSync(process.env.HOME)'))
+  assert.deepEqual(shippedTexts().filter(isScript).filter(s => reads(s.text)).map(s => s.path), [])
 })

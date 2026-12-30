@@ -1642,12 +1642,13 @@ test('evidence gather — with no base the check is not made and runEvidence is 
   rmSync(fixture.root, { recursive: true, force: true })
 })
 
-test('evidence gather — the gathered input keys are exactly today\'s plus probe and runEvidence', () => {
+// Pins "`--proof` SHALL feed the informational signal `verify.proof`": the gather drops a key it does not list.
+test('evidence gather — the gathered input keys are exactly today\'s plus probe, proof and runEvidence', () => {
   const fixture = evidenceRepo()
   const { input } = gatherEvidence(fixture)
   assert.deepEqual(Object.keys(input).sort(), [
     'artifacts', 'change', 'changedPaths', 'checklist', 'coverage', 'dependencies', 'diff', 'drift',
-    'handoff', 'headSha', 'ledger', 'living', 'pipeline', 'probe', 'review', 'reviewPolicy', 'run',
+    'handoff', 'headSha', 'ledger', 'living', 'pipeline', 'probe', 'proof', 'review', 'reviewPolicy', 'run',
     'runEvidence', 'specCoverage', 'testDiff', 'verify'
   ])
   rmSync(fixture.root, { recursive: true, force: true })
