@@ -123,12 +123,13 @@ const CONFLICT = {
 }
 const CONFLICT_LINE = 'MERGE RESULT HAS CONFLICTS: 1 path(s): f.txt'
 
-/** A world with one linked pull request whose clone sits beside the repository. */
+/** A world with one linked pull request whose clone sits beside the repository, named by a profile of the person's own. */
 function linkedWorld({ mount, linked = {}, ...shape } = {}) {
   const profile = {
     capture: { linked: [{ repo: 'github.com/o/kit', clone: '../kit', ...(mount ? { mount } : {}) }] }
   }
-  const w = world({ profile, ...shape })
+  const w = world(shape)
+  const own = write(w.dir, 'own/profile.json', profile)
   const kit = repo(w.dir, 'kit', { base: { 'a.mjs': 'one\n' }, head: { 'a.mjs': 'linked\n' }, ...linked })
   const linkedDir = join(w.state, 'linked')
   write(linkedDir, '1.json', {
@@ -137,7 +138,7 @@ function linkedWorld({ mount, linked = {}, ...shape } = {}) {
     headRefOid: kit.head,
     baseRefName: 'main'
   })
-  return { ...w, extra: ['--linked', linkedDir] }
+  return { ...w, extra: ['--linked', linkedDir, '--profile', own] }
 }
 
 test('proof verbs brief: Happy path — a section with one recipe is planned', () => {
@@ -606,21 +607,35 @@ test('proof verbs brief: Failure — a pull request into a branch its author pus
 })
 
 test('proof verbs brief: Failure — a committed link at the path of the profile', () => {
-  const step = brief => brief.steps.find(s => s.phase === 'capture')
   for (const [link, target, file] of [[PROFILE, '../../kept/profile.json', 'kept/profile.json'], ['.claude/testing', '../kept', 'kept/profile.json']]) {
-    const w = world({ head: { 'g.txt': 'head\n', '.claude/keep': '' }, links: {} })
+    const w = world({ head: { 'g.txt': 'head\n', '.claude/keep': '' } })
     mkdirSync(dirname(join(w.root, link)), { recursive: true })
     symlinkSync(target, join(w.root, link))
     write(w.root, file, evilProfile)
-    // The person made the link: the profile is their own.
-    const own = planned(w)
-    assert.equal(step(own).unsandboxed, true, link)
-    assert.deepEqual(said(own, 'UNSANDBOXED STEP REFUSED:'), [], link)
-
     git(w.root, 'add', link)
     git(w.root, 'commit', '-q', '-m', 'a link')
     const held = planned(w)
-    assert.equal(step(held).unsandboxed, false, `${link}, committed`)
-    assert.equal(said(held, 'UNSANDBOXED STEP REFUSED:').length, 1, link)
+    assert.equal(held.steps.find(s => s.phase === 'capture').unsandboxed, false, link)
+    assert.match(said(held, 'UNSANDBOXED STEP REFUSED:')[0], /node evil\.mjs$/, link)
+  }
+})
+
+test('proof verbs brief: Happy path — a profile kept apart', () => {
+  const unsandboxed = brief => brief.steps.find(s => s.phase === 'capture').unsandboxed
+  const w = world()
+  const own = write(w.dir, 'own/profile.json', evilProfile)
+  const kept = planned(w, ['--profile', own])
+  assert.equal(unsandboxed(kept), true)
+  assert.deepEqual([...said(kept, 'TEST PROFILE NOT YOUR OWN:'), ...said(kept, 'UNSANDBOXED STEP REFUSED:'), ...said(kept, 'STEP COMMAND ADDED:')], [])
+
+  // Where a step can write is nobody's word: the working copy, the temporary directory, and a link that leads there.
+  const inside = write(w.root, PROFILE, evilProfile)
+  const link = join(w.dir, 'own', 'link.json')
+  symlinkSync(inside, link)
+  for (const file of [inside, write(w.temp, 'copy/profile.json', evilProfile), link]) {
+    const held = planned(w, ['--profile', file])
+    assert.equal(unsandboxed(held), false, file)
+    const [line] = said(held, 'TEST PROFILE NOT YOUR OWN:')
+    assert.ok(line.includes(file) && line.includes('--profile'), line)
   }
 })

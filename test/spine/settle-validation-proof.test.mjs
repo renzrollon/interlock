@@ -135,3 +135,9 @@ test('validation proof: images of no test case are counted alone', () => {
   assert.match(section, /\b7 images are in \[the proof comment\]/)
   assert.doesNotMatch(section, /test case/)
 })
+
+test('validation proof: an address that is not on the pull request is not linked', () => {
+  const section = visual(render(manifest({ comment: { url: 'https://evil.example/#note_1' } })))
+  assert.match(section, /\b7 images\b.*the proof comment, whose recorded address is not on this pull request/)
+  assert.doesNotMatch(section, /evil/)
+})

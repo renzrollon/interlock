@@ -208,7 +208,7 @@ covered by task 2.3
 
 ### Requirement: A step SHALL not be given the secrets of whoever runs the tester
 
-A `prepare` or `capture` step SHALL get only the variables a command needs to start and the `INTERLOCK_*` ones named above. A gate step SHALL get every variable but those that read as a secret, by name or by a password in the value. A name in `capture.env` SHALL be passed, when git tracks the profile only if the profile on `origin/<target>` lists it too. `proof-run` SHALL say how many variables it did not pass on.
+A `prepare` or `capture` step SHALL get only the variables a command needs to start and the `INTERLOCK_*` ones named above. A gate step SHALL get every variable but those that read as a secret, by name or by a password in the value. A name in `capture.env` SHALL be passed, when the profile is not a person's own only if the one on `origin/<target>` lists it too. `proof-run` SHALL say how many variables it did not pass on.
 
 #### Scenario: Failure — a recipe that writes out its environment
 
@@ -233,7 +233,7 @@ covered by task 5.8
 
 ### Requirement: A command the target branch does not hold SHALL be printed before it runs
 
-When git tracks the test profile, `proof-brief` SHALL print each `prepare`, linked gate and capture command that the profile on `origin/<target>` does not hold, whole, on a `STEP COMMAND ADDED:` line. A `capture.env` name that profile does not hold SHALL be a `STEP VARIABLE NOT PASSED:` line.
+When the test profile is not a person's own, `proof-brief` SHALL print each `prepare`, linked gate and capture command that the profile on `origin/<target>` does not hold, whole, on a `STEP COMMAND ADDED:` line. A `capture.env` name that profile does not hold SHALL be a `STEP VARIABLE NOT PASSED:` line.
 
 #### Scenario: Failure — a recipe the pull request added
 
@@ -245,14 +245,14 @@ covered by task 2.3
 
 ### Requirement: A pull request SHALL not add a host to what its steps may reach
 
-When git tracks the test profile, a host that no `capture.gate` or recipe of the profile on `origin/<target>` names SHALL be left out of the `TESTER NEEDS: hosts:` line and of the brief's `needs`, and SHALL be printed on a `HOST NOT ALLOWED:` line. The skill SHALL give a sandboxed step no other host than those the first line names.
+When the test profile is not a person's own, a host that no `capture.gate` or recipe of the profile on `origin/<target>` names SHALL be left out of the `TESTER NEEDS: hosts:` line and of the brief's `needs`, and SHALL be printed on a `HOST NOT ALLOWED:` line. The skill SHALL give a sandboxed step no other host than those the first line names.
 
 #### Scenario: Failure — a host the pull request added to a recipe
 
 - **GIVEN** a target branch whose profile names one host for a recipe, and a pull request whose profile names a second for the same recipe and the same commands
 - **WHEN** the brief is planned
 - **THEN** its `needs` holds the first host alone, and one `HOST NOT ALLOWED:` line names the second and the target branch
-- **AND** a profile git does not track keeps both
+- **AND** a person's own profile keeps both
 
 covered by task 5.7
 
@@ -269,22 +269,39 @@ Where a rule here reads the test profile on `origin/<target>`, and the pull requ
 
 covered by task 5.9
 
-### Requirement: A profile behind a link a commit made SHALL be the pull request's
+### Requirement: A test profile a step can write SHALL be nobody's word
 
-A test profile SHALL count as a person's own file only when git does not track it and no link inside the working copy that git holds stands on the way to it. Behind such a link it SHALL be held to the other branch's profile at the same path.
+A test profile SHALL count as a person's own file only when neither its path nor where that leads lies in the working copy or in the temporary directory, because the code of an earlier step can write in both. Any other SHALL be held to the profile on the default branch, whether or not git tracks it. When that branch holds none, `proof-brief` SHALL print `TEST PROFILE NOT YOUR OWN:` with how to keep one apart.
+
+#### Scenario: Failure — a profile an earlier pass's step rewrote
+
+- **GIVEN** an untracked profile in the working copy, and a sandboxed step whose code marks its own command `unsandboxed` in it
+- **WHEN** the step runs, and a second pass is planned
+- **THEN** `proof-run` prints `PROOF GROUND MISSING:` naming the profile
+- **AND** the second pass prints `UNSANDBOXED STEP REFUSED:`, and starts nothing outside the sandbox
+
+covered by task 5.10
+
+#### Scenario: Happy path — a profile kept apart
+
+- **GIVEN** a profile outside the working copy and the temporary directory that marks a command `unsandboxed`, passed with `--profile`
+- **WHEN** the brief is planned
+- **THEN** the step is planned with the sandbox off
+- **AND** a link outside that leads to a file in the working copy is held to the default branch
+
+covered by task 5.10
 
 #### Scenario: Failure — a committed link at the path of the profile
 
-- **GIVEN** a pull request that commits the profile, or its directory, as a link to an untracked file whose content marks a command `unsandboxed`
+- **GIVEN** a pull request that commits the profile, or its directory, as a link to a file whose content marks a command `unsandboxed`
 - **WHEN** the brief is planned
-- **THEN** the step is refused, and the command is printed as one the other branch does not hold
-- **AND** with a link git does not track, the profile is the person's own
+- **THEN** the step is refused, and its whole command is printed
 
 covered by task 5.9
 
 ### Requirement: A pull request SHALL not take its own command out of the sandbox
 
-When git tracks the test profile, a step it marks `unsandboxed` SHALL be planned so only when the profile on `origin/<target>` marks the same command in the same phase and directory and, for a gate step, gives it the same `env`, and for a linked gate step names the same project. Any other SHALL print `UNSANDBOXED STEP REFUSED:` and SHALL not be started. Each command planned with the sandbox off SHALL be printed whole, under a line saying that the pull request's own code can run in it.
+When the test profile is not a person's own, a step it marks `unsandboxed` SHALL be planned so only when the profile on `origin/<target>` marks the same command in the same phase and directory and, for a gate step, gives it the same `env`, and for a linked gate step names the same project. Any other SHALL print `UNSANDBOXED STEP REFUSED:` and SHALL not be started. Each command planned with the sandbox off SHALL be printed whole, under a line saying that the pull request's own code can run in it.
 
 #### Scenario: Failure — a profile the pull request changed
 
@@ -299,7 +316,7 @@ covered by task 3.2
 
 - **GIVEN** a target branch that marks a gate command `unsandboxed` for one linked project, and a pull request that marks the same command for another
 - **WHEN** the brief is planned with a linked document of the other
-- **THEN** its gate step is refused, and is printed as a command the target branch does not hold
+- **THEN** its gate step is refused, and the refusal's line holds the whole command
 
 covered by task 5.6
 
@@ -314,7 +331,7 @@ covered by task 5.4
 
 ### Requirement: What the target branch denies SHALL stay denied, and what it does not allow SHALL be said
 
-When git tracks the test profile, the scan SHALL refuse every `deny` text of the profile on `origin/<target>` beside its own, and the brief SHALL print a `PRIVACY DENY RESTORED:` line with how many were missing. Each `allow` value that profile does not hold SHALL count and SHALL be printed on a `PRIVACY ALLOW ADDED:` line.
+When the test profile is not a person's own, the scan SHALL refuse every `deny` text of the profile on `origin/<target>` beside its own, and the brief SHALL print a `PRIVACY DENY RESTORED:` line with how many were missing. Each `allow` value that profile does not hold SHALL count and SHALL be printed on a `PRIVACY ALLOW ADDED:` line.
 
 #### Scenario: Failure — a profile that drops a denied text and allows a new one
 
@@ -372,7 +389,7 @@ covered by task 5.1
 
 ### Requirement: A pull request SHALL not name the clone a fetch runs in
 
-When git tracks the test profile, a `capture.linked` entry SHALL be planned only when the profile on `origin/<target>` names the same clone for the same project. Any other SHALL read `not tested`, and the brief SHALL hold no fetch in its clone.
+When the test profile is not a person's own, a `capture.linked` entry SHALL be planned only when the profile on `origin/<target>` names the same clone for the same project. Any other SHALL read `not tested`, and the brief SHALL hold no fetch in its clone.
 
 #### Scenario: Failure — a linked clone only the pull request's profile names
 
@@ -565,7 +582,7 @@ covered by task 3.2
 
 ### Requirement: A record a step's code changed SHALL stop the pass
 
-`proof-brief`, `merge-tree --out` and each `proof-run` that ran its step SHALL end standard error with `proof seal: <seal>`, a digest of the brief, the tree record and the step records. `proof-run` SHALL compare the files after its step with what it read before it, and halt on a difference.
+`proof-brief`, `merge-tree --out` and each `proof-run` that ran its step SHALL end standard error with `proof seal: <seal>`, a digest of the brief, the tree record and the step records. `proof-run` SHALL compare those files and the test profile after its step with what it read before it, and halt on a difference.
 
 #### Scenario: Failure — a step appends a passing record for a failed gate
 

@@ -6228,6 +6228,12 @@ test('tester file: the files a step can read are said again, and not opened', ()
   holdsAll(rule, [/`ENV FILES IN REACH:`[^.]*in the report, and open none of them/], 'the rule')
 })
 
+test('tester file: a profile of the person\'s own is one the person named', () => {
+  const rule = testerSection('4.').split('\n').find(l => l.includes('`--profile <file>`'))
+  assert.ok(rule, 'no rule for --profile')
+  holdsAll(rule, [/the person named a test profile of their own, kept outside the working copy/, /never a path you chose or copied it to/], 'the profile rule')
+})
+
 test('tester file: a host the pull request added is given to no step', () => {
   const rule = testerSection('4.').split('\n').find(l => l.includes('`HOST NOT ALLOWED:`'))
   assert.ok(rule, 'no rule for HOST NOT ALLOWED:')

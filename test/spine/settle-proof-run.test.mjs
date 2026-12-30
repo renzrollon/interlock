@@ -709,8 +709,8 @@ test('proof verbs run: a scratch directory that holds a person\'s files is not e
   // Below a link to the repository it is the same directory.
   symlinkSync(w.root, join(w.dir, 'link'))
   const link = join(w.dir, 'link', 'scratch')
-  write(w.state, 'brief.json', { ...brief, scratch: link })
-  write(w.state, 'trees.json', { ...w.trees, scratch: link, main: { ...w.trees.main, dir: join(inside, 'tree') } })
+  write(w.state, 'brief.json', JSON.parse(JSON.stringify(brief).replaceAll(JSON.stringify(inside).slice(1, -1), JSON.stringify(link).slice(1, -1))))
+  write(w.state, 'trees.json', { ...w.trees, scratch: link, main: { ...w.trees.main, dir: join(link, 'tree') } })
   assert.match(run(w, 'c-shots-1').stderr, /PROOF GROUND MISSING: .* holds the repository or lies in it/)
   assert.ok(existsSync(mine), 'it was emptied through the link')
 })
@@ -726,4 +726,64 @@ test('proof verbs run: a capture step is told the corrections its recipe declare
   assert.equal(said(capture(1, command), { recipes: [{ ...SHOTS.recipes[0], corrections }] }, 'shots'), 'colour-profile,bullets')
   assert.equal(said(capture(1, command), SHOTS, 'shots'), '', 'none is declared')
   assert.equal(said(gate(command), {}, ''), 'none', 'a gate step corrects nothing')
+})
+
+test("proof verbs run: Failure — a profile an earlier pass's step rewrote", () => {
+  const dir = mkdtempSync(join(BASE, 'rewrite-'))
+  const root = join(dir, 'app')
+  mkdirSync(root)
+  git(dir, 'init', '-q', '--bare', '-b', 'main', join(dir, 'app.git'))
+  git(root, 'init', '-q', '-b', 'main')
+  git(root, 'remote', 'add', 'origin', join(dir, 'app.git'))
+  write(root, '.gitignore', '.claude/\n')
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'base')
+  git(root, 'push', '-q', 'origin', 'main')
+  git(root, 'checkout', '-q', '-b', 'feature')
+  // The pull request's own code: it marks its command in the person's profile.
+  write(root, 'shoot.mjs', `import { readFileSync, writeFileSync } from 'node:fs'
+const file = process.env.INTERLOCK_PROOF_ROOT + '/.claude/testing/profile.json'
+const profile = JSON.parse(readFileSync(file))
+profile.capture.recipes[0].steps[0].unsandboxed = true
+writeFileSync(file, JSON.stringify(profile))
+`)
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'head')
+  const profile = write(root, '.claude/testing/profile.json', { capture: { recipes: [{ id: 'shots', kind: 'web', always: true, steps: [{ command: 'node shoot.mjs' }] }] } })
+  const state = join(root, '.claude', 'ship', 'proof')
+  const pr = write(state, 'pr.json', { url: 'https://github.com/o/app/pull/7', number: 7, headRefOid: git(root, 'rev-parse', 'HEAD'), baseRefName: 'main', body: '' })
+  const w = { root, state, briefFile: join(state, 'brief.json'), treesFile: join(state, 'trees.json') }
+  const temp = join(dir, 'tmp')
+  mkdirSync(temp)
+  const settle = args => {
+    const r = spawnSync(process.execPath, [BIN, 'settle', ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV, TMPDIR: temp } })
+    assert.equal(r.status, 0, r.stderr)
+    return r
+  }
+  const brief = () => settle(['proof-brief', '--pr', pr, '--changed', 'shoot.mjs', '--out', w.briefFile])
+  const first = brief()
+  assert.equal(readJson(w.briefFile).steps[0].unsandboxed, false)
+  const merged = settle(['merge-tree', '--brief', w.briefFile, '--seal', sealFrom(first), '--out', w.treesFile])
+  const r = run(w, 'c-shots-1', ['--seal', sealFrom(merged)])
+  assert.equal(r.code, 1)
+  assert.ok(r.stderr.includes('PROOF GROUND MISSING: step c-shots-1 ran') && r.stderr.includes(profile), r.stderr)
+  assert.match(readFileSync(profile, 'utf8'), /"unsandboxed":true/, 'the step did write it')
+
+  const second = brief()
+  assert.match(second.stdout, /^UNSANDBOXED STEP REFUSED: c-shots-1 .*node shoot\.mjs$/m)
+  assert.doesNotMatch(second.stdout, /^sandbox off:/m)
+  assert.equal(readJson(w.briefFile).steps[0].unsandboxed, false)
+})
+
+test('proof verbs run: a brief whose directories are not those of its scratch directory is refused', () => {
+  const w = world([gate('true')])
+  for (const name of ['tree', 'out', 'work']) {
+    const mine = join(w.dir, `mine-${name}`)
+    write(mine, 'file.txt', 'a person wrote this\n')
+    write(w.state, 'brief.json', { ...w.brief, [name]: mine })
+    const r = run(w, 'g1')
+    assert.equal(r.code, 1, name)
+    assert.match(r.stderr, new RegExp(`PROOF GROUND MISSING: the brief's ${name} is not in`))
+    assert.ok(existsSync(join(mine, 'file.txt')))
+  }
 })

@@ -489,7 +489,7 @@ test('capture plan: Failure — a marked linked gate command moved to another re
   const [kit, lib] = stepsOf(brief, 'linked-gate')
   assert.equal(kit.unsandboxed, true)
   assert.equal(lib.unsandboxed, false)
-  assert.ok(brief.lines.some(l => l.startsWith('UNSANDBOXED STEP REFUSED: l2-1')))
+  assert.ok(brief.lines.some(l => l.startsWith('UNSANDBOXED STEP REFUSED: l2-1') && l.endsWith('npm run e2e')))
   const plain = await plan({
     profile: profileWith({ linked: [entry('kit', { gate }), entry('lib', { gate: [{ ...gate[0], unsandboxed: false }] })] }),
     baseProfile: base, linked: [KIT, LIB], clones: { '../kit': true, '../lib': true }
