@@ -77,6 +77,27 @@ When `interlock verify exec` exits 2 naming an `unknown flag` in the final verif
 - **AND** it names the label step's `The assessment stopped` before `the goal line`, and says what is reported when the older CLI refuses that command too
 - **AND** it still says the exit is never recorded as a step's result
 
+### Requirement: A stop that ends the skill SHALL end the settle meter's run
+
+The failed-push stop under `--create` and the older-CLI stop of the final verification SHALL run the drift line the closing section gives for a stopped answer pass, before the goal line, and SHALL say nothing about its output. The settle meter ends a run at that line, so without it the meter goes on drawing a pass that has ended.
+
+#### Scenario: Edge case — the two stops run the drift line before the goal line
+
+- **GIVEN** the shipped skill
+- **WHEN** the skill suite reads the paragraph of each of the two stops
+- **THEN** each names `the one line §11 gives` and `settle meter` before `the goal line`
+
+### Requirement: A pass that was cut short SHALL print no goal line
+
+When a call is refused at a step that names no failure of its own, the skill SHALL say what was refused, print no goal line and start no step again: the pass was cut short and has not ended. A refusal at a step that names its own failure follows that step.
+
+#### Scenario: Edge case — a refused call prints no goal line
+
+- **GIVEN** the shipped skill
+- **WHEN** the skill suite reads the goal-line block
+- **THEN** it says a pass that was `cut short` has not ended, and that a call refused at a step that names `no failure of its own` prints no goal line
+- **AND** it says to name what was refused and to start no step again
+
 ### Requirement: The goal line SHALL NOT be printed while a pass waits
 
 The skill SHALL NOT print the goal line while a pass waits: for the person's answer to a question the skill asked, or for the platform's checks. With a question open, a turn the person did not start SHALL repeat the question, run no command and choose no answer for the person; a message from the person SHALL be answered as usual, and the question stays open until they answer it. A turn that starts while the pass waits for the checks SHALL go on waiting and run no step again.

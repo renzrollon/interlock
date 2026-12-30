@@ -6120,7 +6120,7 @@ test('settle goal line: Failure — a pass with no pull request ends at the goal
 
 test('settle goal line: Failure — a push that fails under `--create` ends at the goal line', () => {
   const create = sectionOfSkill(skillText('settle'), /^## 4\. /m).split(/\n\s*\n/)
-  inOrder(paragraphHolding(create, [/push that fails stops the skill/], '§4'), ['create nothing', 'the goal line'], 'the failed-push stop')
+  inOrder(paragraphHolding(create, [/push that fails stops the skill/], '§4'), ['create nothing', 'the one line §11 gives', 'settle meter', 'the goal line'], 'the failed-push stop')
 })
 
 test('settle goal line: Failure — an older CLI at the final verification ends at the goal line', () => {
@@ -6128,6 +6128,20 @@ test('settle goal line: Failure — an older CLI at the final verification ends 
   const paragraph = paragraphHolding(verify, ['unknown flag', 'print that line'], '§5f')
   inOrder(paragraph, ['unknown flag', 'print that line', 'not assessed', 'earlier assessment', 'the goal line', 'end the skill'], 'the older-CLI stop')
   assert.match(paragraph, /never record [^.]*step's result/i)
+  // The labels come off before the pass ends, and a CLI that refuses that too is reported.
+  inOrder(
+    paragraph,
+    ['not assessed', 'The assessment stopped', '§9b', 'nothing else of §9', 'the one line §11 gives', 'settle meter', 'the goal line', 'end the skill', 'refuses the §9b command too', 'remove nothing', 'earlier assessment'],
+    'the older-CLI stop'
+  )
+})
+
+test('settle goal line: Edge case — a refused call prints no goal line', () => {
+  const { block } = settleGoal()
+  const rule = block.slice(block.indexOf('cut short')).split(/(?<=\.) /).find(s => s.includes('no failure of its own'))
+  assert.ok(rule, 'the block does not say what a refused call does')
+  holdsAll(rule, [/say what was refused/, /print no goal line/, /start no step again/], 'the refused call')
+  assert.match(block, /cut short has not ended/)
 })
 
 test('settle goal line: Failure — a stopped answer pass prints the line after its drift line', () => {

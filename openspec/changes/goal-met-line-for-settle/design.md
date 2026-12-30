@@ -104,7 +104,7 @@ A pass cut short by the person, a crash or a refused tool call has not ended. Af
 - **The step names its own failure.** The refusal follows that step's rule. A refused `git push` under `--create` is a push that fails: the skill stops and the goal line follows.
 - **It does not.** The model says what was refused and prints no goal line. "Start no step again" holds, so the turns a goal starts use no tool, and Claude Code hands control back with the goal still set.
 
-`docs/04` says a pass that was cut short prints no line.
+`docs/04` says a pass that was cut short prints no line. The block says the second case too: the review of pull request #69 found that "Every pass ends with" the line, read alone, lets the model print it after a refusal and clear the goal on a pass that did not finish.
 
 ### D20. The requirements go in `review/merge-request-delivery`
 
@@ -128,7 +128,7 @@ Unsafe conditions added to the doc's list: `merge ready`, `the verdict is MERGE`
 
 ### D22. No CLI line, and no mark for a meter
 
-Spec runs `interlock notify checkpoint` before its line because the spec meter keys on it. The settle meter already ends a run at the drift line (`:861`), and this change adds no step after it that a meter would need to see.
+Spec runs `interlock notify checkpoint` before its line because the spec meter keys on it. The settle meter already ends a run at the drift line (`:861`), and this change adds no step after it that a meter would need to see. Two stops ran no drift line, the failed push under `--create` and the older-CLI stop, so the meter drew a pass whose goal line said it had ended. Both now run the empty-list drift line a stopped answer pass runs. The stop with no pull request needs none: the meter ends a run on the failed lookup itself.
 
 ### D23. The `unknown flag` stop of §5f ends the skill
 
@@ -203,4 +203,4 @@ Undo: revert the commit. The change writes no record and no state, and no reader
 - **Follow-up, after `answer-a-posted-review-in-settle` is archived:** a MODIFIED delta for its requirement "A stop before the fix round SHALL end the skill" that rewords "As its last step" to "As its last command", keeping every scenario title. Until then a reader of that living spec alone sees a contradiction that only D15 settles.
 - **One live pass under a goal, in both orders** (goal first, command first), on a scratch pull request. It would show what the goal's own first turn does when no pass is running. The brief lists this as not run (§9). Until it is, `docs/04` says `not run live`. It changes the condition or that sentence, not the skill.
 - **How much of a 73 KB skill a compaction keeps.** The block is placed for the worst case.
-- **Not checked:** whether the settle meter's run ends after a stop at `:68`, `:123` or `:460`. Those stops run no drift line. That is the meter's question, not this change's.
+- **Answered in the review of pull request #69:** whether the settle meter's run ends after a stop at `:68`, `:123` or `:460`. It ended at the first only (`lib/settle-meter.mjs`, the failed lookup without `--create`). The other two now run the drift line (D22).
