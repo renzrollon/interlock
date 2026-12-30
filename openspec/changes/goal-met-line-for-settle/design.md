@@ -137,7 +137,9 @@ Spec runs `interlock notify checkpoint` before its line because the spec meter k
 - **It ends the skill.** Taken. Every stop of the loop is written "stop the loop early", and `:166`, which lists them, does not name this one. The 1.20.0 changelog entry "Keep the CLI at the plugin's version" and `docs/16-upgrading.md:32` say the settle skill "stops". Going on would hand the assessment to the same older CLI, with no verification for the head.
 - **It ends the verification only, and the pass goes on to §6.** Then a goal line at that stop would be printed twice.
 
-What it leaves on the pull request: the rounds it pushed, their comments, the ready mark, and any description block or label of an earlier assessment, because §9b, which takes old labels off, does not run. The skill said none of this. The pointer now does, in one sentence. Running §9b there is left alone: it is a change of behaviour, not of the line.
+What it leaves on the pull request: the rounds it pushed, their comments, the ready mark, and any description block of an earlier assessment. The skill said none of this. The pointer now does.
+
+The labels come off. This decision first left them, as a change of behaviour and not of the line. The review of pull request #69 showed why that does not hold: the pass has pushed new commits and may have marked the pull request ready, so an `interlock/merge` label would stand on a head nobody assessed, which the living label requirement exists to prevent, and a merge policy that reads labels never sees the transcript. The stop therefore runs the "assessment stopped" step of §9b, which only removes. `merge-confidence --label-names` is older than `verify exec --record`, so a CLI that refuses the second usually answers the first; when it refuses both, the skill says that the label is from an earlier assessment.
 
 ### D24. An earlier pass's line does not meet a later goal
 
@@ -163,7 +165,7 @@ The pointers:
 |---|---|
 | `:68`, no pull request and no `--create` | after the stop message: `That ends the pass: print the goal line after it.` |
 | `:123`, a push that fails under `--create` | `…create nothing, and print the goal line.` |
-| `:460`, `verify exec` exits 2 on an `unknown flag` | `print that line, say that this head was not assessed and that a verdict or label still on the pull request is from an earlier assessment, print the goal line, and end the skill`; the words on never recording it as a step's result stay |
+| `:460`, `verify exec` exits 2 on an `unknown flag` | `print that line, say that this head was not assessed, take off the labels an earlier assessment left …, say that a verdict still in the description is from an earlier assessment, print the goal line, and end the skill`, then what to say when the older CLI refuses the label names too; the words on never recording it as a step's result stay |
 | `:501`, every `ANSWER NOT STARTED:` stop | `…say nothing about what it prints, print the goal line, and end the skill.` |
 | after `:884`, the end of the closing section | a last paragraph: `Then the goal line, as the pass's last line. It is printed all the same when drift reports nothing.` |
 

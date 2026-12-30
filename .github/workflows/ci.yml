@@ -31,7 +31,8 @@ jobs:
   # object, not an array, and no pull request had run it. The version is READ
   # from release.yml and spelled nowhere in this file, so moving the release pin
   # moves this leg with no edit here.
-  # Advisory until the main ruleset requires it.
+  # Advisory for a merge until the main ruleset requires it. A release waits for
+  # this whole workflow to pass (release.yml, `ci-passed`), this leg included.
   test-release-npm:
     name: test (release npm)
     runs-on: ubuntu-latest

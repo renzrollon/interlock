@@ -67,13 +67,14 @@ Each step that ends the skill before its closing section SHALL say that the goal
 
 ### Requirement: An older CLI at the final verification SHALL end the skill
 
-When `interlock verify exec` exits 2 naming an `unknown flag` in the final verification, the skill SHALL end there: no assessment, description or label follows. It SHALL say that the head was not assessed and that a verdict or label still on the pull request is from an earlier assessment, and then print the goal line. It SHALL NOT record the exit as a step's result.
+When `interlock verify exec` exits 2 naming an `unknown flag` in the final verification, the skill SHALL end there, with no assessment, no description and no label added. It SHALL say that the head was not assessed, remove an earlier assessment's labels as for an assessment that stopped, say that a verdict still in the description is from an earlier assessment, and then print the goal line. It SHALL NOT record the exit as a step's result.
 
 #### Scenario: Failure — an older CLI at the final verification ends at the goal line
 
 - **GIVEN** the shipped skill
 - **WHEN** the skill suite reads the paragraph of the final verification that holds `unknown flag`
 - **THEN** it says the skill ends there, and names `not assessed`, `earlier assessment` and then `the goal line`
+- **AND** it names the label step's `The assessment stopped` before `the goal line`, and says what is reported when the older CLI refuses that command too
 - **AND** it still says the exit is never recorded as a step's result
 
 ### Requirement: The goal line SHALL NOT be printed while a pass waits

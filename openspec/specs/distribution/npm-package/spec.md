@@ -86,6 +86,28 @@ The release workflow MUST trigger only on tags matching `v[0-9]*`, MUST NOT run 
 - **THEN** the release workflow does not run
 - **AND** the CI workflow runs as before
 
+### Requirement: A release SHALL publish only a commit whose CI run on main passed
+
+The publish job MUST depend on a job that reads the `ci.yml` run for the push of the tagged commit to `main`. That job MUST wait while the run is unfinished, and MUST fail when the run did not succeed, when no such run exists, or when it cannot be read within its time limit. It MUST NOT hold `id-token: write`, and it MUST judge the whole run, not a list of check names.
+
+#### Scenario: Happy path — the commit and its tag are pushed together
+
+- **GIVEN** a commit pushed to `main` with its version tag, and a CI run on it still in progress
+- **WHEN** the release workflow runs
+- **THEN** it waits, and publishes once the CI run has succeeded
+
+#### Scenario: Failure — CI failed on the tagged commit
+
+- **GIVEN** a tagged commit whose CI run on `main` concluded other than success, in any job
+- **WHEN** the release workflow runs
+- **THEN** nothing is published and the workflow is reported failed
+
+#### Scenario: Edge case — the tagged commit was never the head of a push to main
+
+- **GIVEN** a version tag on a commit that has only a pull request's CI run, or none
+- **WHEN** the release workflow runs
+- **THEN** nothing is published, and the error says that `ci.yml` has no run for a push of that commit to `main`
+
 ### Requirement: The manifest's type contract SHALL ship in the tarball
 
 When the plugin manifest names a `types` path, the file it names MUST be covered by the `files` whitelist, and the package test MUST fail naming the path when it is not, because a published plugin whose contract is missing fails the host's validation at install and its session state is refused.
