@@ -6064,3 +6064,127 @@ test('answer docs: Edge case — the documentation names the three', async () =>
   assert.doesNotMatch(settleRow, SEVERITY_WORDS)
   assert.ok(read('CHANGELOG.md').includes('--answer'), 'CHANGELOG names --answer')
 })
+
+// --- the settle goal line (change goal-met-line-for-settle) ---
+
+const SETTLE_GOAL_LINE = 'GOAL MET: interlock settle ended its pass.'
+
+/** The goal-line block of the settle skill, and the paragraphs outside it. */
+function settleGoal() {
+  const text = skillText('settle')
+  const from = text.indexOf('**The goal line.**')
+  const to = text.indexOf('| Flag | Effect |')
+  assert.ok(from !== -1, 'the settle skill has no **The goal line.** block')
+  assert.ok(to > from, 'the goal-line block must sit above the flag table')
+  return { text, block: text.slice(from, to), outside: (text.slice(0, from) + text.slice(to)).split(/\n\s*\n/) }
+}
+
+const settleClosing = () => sectionOfSkill(skillText('settle'), /^## 11\. /m).trim().split(/\n\s*\n/)
+
+/** The tokens must appear in `text` in the order given. */
+function inOrder(text, tokens, where) {
+  let at = -1
+  for (const t of tokens) {
+    const next = text.indexOf(t, at + 1)
+    assert.ok(next !== -1, `${where} must carry ${t}, after what comes before it`)
+    at = next
+  }
+}
+
+test('settle goal line: Happy path — the goal line is named one time, above the flag table', () => {
+  const { text, block } = settleGoal()
+  holdsAll(block, [`\`${SETTLE_GOAL_LINE}\``, 'the goal line', 'last line', 'a line of its own', 'one time'], 'the goal-line block')
+  assert.equal(text.split('GOAL MET').length - 1, 1, 'the line is spelled one time in the whole file')
+})
+
+test('settle goal line: Edge case — the verdict does not change the line', () => {
+  const { block } = settleGoal()
+  holdsAll(block, [/same whatever the verdict/, '`BLOCK`', /assessment stopped/, /loop that stopped early/], 'the goal-line block')
+})
+
+test('settle goal line: Edge case — the line sits in no fenced block', () => {
+  const held = fencedLines(join(SKILLS_DIR, 'settle', 'SKILL.md')).filter(l => l.includes('GOAL MET'))
+  assert.deepEqual(held, [], 'a fenced line reads as a CLI call')
+})
+
+test('settle goal line: Happy path — the closing section ends with the goal line', () => {
+  const paragraphs = settleClosing()
+  holdsAll(paragraphs.at(-1), ['the goal line', /last line/, /all the same/], 'the last paragraph of the closing section')
+  assert.ok(paragraphs.slice(0, -1).some(p => /reports nothing, say nothing/.test(p)), 'the clean-drift sentence comes before it')
+})
+
+test('settle goal line: Failure — a pass with no pull request ends at the goal line', () => {
+  const { outside } = settleGoal()
+  inOrder(paragraphHolding(outside, ['No open pull request'], 'the settle skill'), ['No open pull request', 'the goal line'], 'the no-pull-request stop')
+})
+
+test('settle goal line: Failure — a push that fails under `--create` ends at the goal line', () => {
+  const create = sectionOfSkill(skillText('settle'), /^## 4\. /m).split(/\n\s*\n/)
+  inOrder(paragraphHolding(create, [/push that fails stops the skill/], '§4'), ['create nothing', 'the one line §11 gives', 'settle meter', 'the goal line'], 'the failed-push stop')
+})
+
+test('settle goal line: Failure — an older CLI at the final verification ends at the goal line', () => {
+  const verify = sectionOfSkill(skillText('settle'), /^### 5f\. /m).split(/\n\s*\n/)
+  const paragraph = paragraphHolding(verify, ['unknown flag', 'print that line'], '§5f')
+  inOrder(paragraph, ['unknown flag', 'print that line', 'not assessed', 'earlier assessment', 'the goal line', 'end the skill'], 'the older-CLI stop')
+  assert.match(paragraph, /never record [^.]*step's result/i)
+  // The labels come off before the pass ends, and a CLI that refuses that too is reported.
+  inOrder(
+    paragraph,
+    ['not assessed', 'The assessment stopped', '§9b', 'nothing else of §9', 'the one line §11 gives', 'settle meter', 'the goal line', 'end the skill', 'refuses the §9b command too', 'remove nothing', 'earlier assessment'],
+    'the older-CLI stop'
+  )
+})
+
+test('settle goal line: Edge case — a refused call prints no goal line', () => {
+  const { block } = settleGoal()
+  const rule = block.slice(block.indexOf('cut short')).split(/(?<=\.) /).find(s => s.includes('no failure of its own'))
+  assert.ok(rule, 'the block does not say what a refused call does')
+  holdsAll(rule, [/say what was refused/, /print no goal line/, /start no step again/], 'the refused call')
+  assert.match(block, /cut short has not ended/)
+})
+
+test('settle goal line: Failure — a stopped answer pass prints the line after its drift line', () => {
+  const stop = paragraphHolding(answerSection().paragraphs, ['ANSWER NOT STARTED:', /every stop/i], '§5A')
+  holdsAll(stop, ['flag table', 'settle meter'], 'the rule for every stop')
+  inOrder(stop, ['the one line §11 gives', 'the goal line', 'end the skill'], 'the rule for every stop')
+  paragraphHolding(settleClosing(), ['ANSWER NOT STARTED:', 'in place of', 'nothing else of this section'], '§11')
+})
+
+test('settle goal line: Edge case — a stop of the loop is not a stop of the skill', () => {
+  const { block, outside } = settleGoal()
+  const early = outside.find(p => p.startsWith('**Stopping early.**'))
+  assert.ok(early, 'the settle skill has no **Stopping early.** paragraph')
+  assert.doesNotMatch(early, /goal line/i, 'the pass goes on, so the line would be printed twice')
+  holdsAll(block, [/stopped early goes on to the assessment/, /end of the pass/, /not at that stop/], 'the goal-line block')
+  const named = outside.filter(p => /goal line/i.test(p))
+  assert.equal(named.length, 5, `four kinds of stop and the closing section name it, found:\n${named.map(p => p.slice(0, 80)).join('\n')}`)
+})
+
+test('settle goal line: Edge case — a question open prints no line, and a new turn repeats it', () => {
+  const { block } = settleGoal()
+  holdsAll(
+    block,
+    [/not printed while the pass waits/, /which platform/, /which change/, 'hand-written', /no goal line with the question/, /repeat the question/, /run no command/, /choose no answer/],
+    'the goal-line block'
+  )
+})
+
+test('settle goal line: Edge case — a message that is not the answer is still answered', () => {
+  const { block } = settleGoal()
+  const rule = block.split(/(?<=\.) /).find(s => s.includes('repeat the question'))
+  assert.ok(rule?.includes('the person did not start'), 'repeating is only for a turn the person did not start')
+  holdsAll(block, [/message from the person as usual/, /question open/], 'the goal-line block')
+})
+
+test('settle goal line: Edge case — the wait for the checks prints no line', () => {
+  const { block } = settleGoal()
+  const wait = block.slice(block.indexOf('not printed while the pass waits')).split(/(?<=\.) /).find(s => s.includes('§5g'))
+  assert.ok(wait, 'the checks wait is not among the waits')
+  holdsAll(wait, [/platform's checks/, /goes on waiting/, /no step again/], 'the checks wait')
+})
+
+test('settle goal line: Edge case — the skill invokes no goal and claims no merge', () => {
+  const { block } = settleGoal()
+  holdsAll(block, [/Do not invoke `\/goal`/, /no pass, round or step again because a goal is unmet/, /does not say the pull request can merge/], 'the goal-line block')
+})

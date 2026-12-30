@@ -12,7 +12,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -213,11 +214,11 @@ test('ci.yml runs the unit suite on Node 18, 20, 22 and 24', () => {
 
 test('ci.yml runs the unit suite under the npm the release job installs, read from release.yml', () => {
   // v1.15.0's release job failed on npm 12's `npm pack --json` shape, which no
-  // pull-request leg ran: the release upgrades npm before its `npm test`.
+  // pull-request leg ran: the release upgrades npm and CI did not.
   const release = jobNamed(workflowNamed('release.yml'), 'publish')
   const pins = [...new Set([...release.matchAll(/npm install -g npm@(\d+\.\d+\.\d+)\b/g)].map(m => m[1]))]
-  assert.equal(pins.length, 1, `release.yml must install exactly one exact npm version before its tests; found ${pins.join(', ') || 'none'}`)
-  assert.ok(release.indexOf('npm install -g npm@') < release.indexOf('npm test'), 'release.yml must upgrade npm before it tests')
+  assert.equal(pins.length, 1, `release.yml must install exactly one exact npm version before it publishes; found ${pins.join(', ') || 'none'}`)
+  assert.ok(release.indexOf('npm install -g npm@') < release.indexOf('npm publish'), 'release.yml must upgrade npm before it publishes')
 
   const ci = workflowNamed('ci.yml')
   const leg = jobNamed(ci, 'test-release-npm')
@@ -227,6 +228,90 @@ test('ci.yml runs the unit suite under the npm the release job installs, read fr
   assert.ok(leg.indexOf('npm install -g') < leg.indexOf('npm test'), 'the leg must install npm before it tests')
   const node = /node-version:\s*'?(\d+)'?/
   assert.equal(node.exec(leg)?.[1], node.exec(release)?.[1], 'the leg must run the Node major the release job runs')
+})
+
+// spec: distribution/npm-package, "A release SHALL publish only a commit whose CI
+// run on main passed". The publish job runs no tests, so this gate is the only
+// thing between a tag and a version that cannot be taken back.
+
+test('the publish job waits for ci-passed, runs no tests, and is the only release job with an identity', () => {
+  const release = workflowNamed('release.yml')
+  const publish = jobNamed(release, 'publish')
+  assert.match(publish, /^ {4}needs: ci-passed\s*$/m, 'publish must need ci-passed')
+  assert.doesNotMatch(publish, /^ {4}if:/m, 'an if: on publish can run it after a failed need')
+  assert.doesNotMatch(publish, /npm (?:run )?test\b|node --test/, 'the release workflow must not run the suite: CI does, on the commit')
+
+  const gate = jobNamed(release, 'ci-passed')
+  assert.doesNotMatch(gate, /^\s+(?:if|continue-on-error):/m, 'the gate must not be skipped, or pass when it fails')
+  const scope = block(gate.split('\n'), 'permissions', 4) ?? ''
+  assert.deepEqual(scope.split('\n').slice(1).map(l => l.trim()).filter(Boolean), ['actions: read'], 'the gate may only read runs')
+})
+
+/**
+ * Runs the gate's own script with a stub `gh` and a `sleep` that does not wait.
+ * `replies` is what each `gh api` call answers, the last one repeated: a
+ * "status conclusion url" line, 'none' for no run, 'unreadable' for a failed call.
+ */
+function runGate(replies) {
+  const lines = jobs(workflowNamed('release.yml').text).find(j => j.name === 'ci-passed').lines
+  const script = block(lines, 'run', 8)?.split('\n').slice(1).map(l => l.slice(10)).join('\n')
+  assert.ok(script, 'the ci-passed job has no script')
+  const dir = mkdtempSync(join(tmpdir(), 'interlock-release-gate-'))
+  try {
+    const gh = [
+      '#!/bin/sh',
+      'echo "$*" >> "$STUB/calls"',
+      'line=$(sed -n "$(wc -l < "$STUB/calls" | tr -d " ")p" "$STUB/replies")',
+      '[ -n "$line" ] || line=$(tail -n 1 "$STUB/replies")',
+      'case "$line" in unreadable) exit 1 ;; none) exit 0 ;; *) echo "$line" ;; esac',
+      ''
+    ]
+    writeFileSync(join(dir, 'gh'), gh.join('\n'), { mode: 0o755 })
+    writeFileSync(join(dir, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    writeFileSync(join(dir, 'replies'), `${replies.join('\n')}\n`)
+    writeFileSync(join(dir, 'gate.sh'), script)
+    const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, STUB: dir, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: 'abc123' }
+    // GitHub runs a step with no `shell:` as `bash -e`.
+    const run = spawnSync('bash', ['-e', join(dir, 'gate.sh')], { encoding: 'utf8', env })
+    return { status: run.status, out: run.stdout + run.stderr, calls: readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n') }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test('release gate: Happy path — the commit and its tag are pushed together', () => {
+  const { status, out, calls } = runGate(['none', 'queued null u', 'in_progress null u', 'completed success u'])
+  assert.equal(status, 0, out)
+  assert.equal(calls.length, 4, 'it must wait for the run, and stop asking once the run is green')
+  // The run it reads: ci.yml's own, for a push of this commit to main.
+  for (const token of ['repos/o/r/actions/workflows/ci.yml/runs?', 'event=push', 'branch=main', 'head_sha=abc123', '.status', '.conclusion']) {
+    assert.ok(calls[0].includes(token), `the query lost ${token}: ${calls[0]}`)
+  }
+})
+
+test('release gate: Failure — CI failed on the tagged commit', () => {
+  for (const conclusion of ['failure', 'cancelled', 'timed_out', 'skipped', 'null']) {
+    const { status, out, calls } = runGate(['in_progress null u', `completed ${conclusion} u`])
+    assert.equal(status, 1, `a run that concluded ${conclusion} must publish nothing`)
+    assert.match(out, /::error::CI did not pass on abc123/)
+    assert.equal(calls.length, 2, 'a finished run is not asked about again')
+  }
+})
+
+test('release gate: Edge case — the tagged commit was never the head of a push to main', () => {
+  const { status, out } = runGate(['none'])
+  assert.equal(status, 1)
+  assert.match(out, /::error::ci\.yml has no run for a push of abc123 to main/)
+})
+
+test('release gate: Failure — a run that never finishes or cannot be read publishes nothing', () => {
+  for (const reply of ['in_progress null u', 'unreadable']) {
+    const { status, out } = runGate([reply])
+    assert.equal(status, 1, `${reply} must publish nothing`)
+    assert.match(out, /::error::CI did not finish on abc123/)
+  }
+  // One failed read is not the end of the wait.
+  assert.equal(runGate(['unreadable', 'completed success u']).status, 0)
 })
 
 test('the CLI smoke is manual only: never in ci.yml, never on a push or a pull request', () => {

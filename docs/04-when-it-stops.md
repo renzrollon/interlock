@@ -288,14 +288,15 @@ There are three loops. Mixing them up is how leftover checkboxes burn a second 2
 
 Claude Code's [`/goal`](https://code.claude.com/docs/en/goal) is a *session* Stop hook: a transcript evaluator that starts a new parent turn when the condition is unmet. It does not run commands or read files. Interlock does not invoke `/goal`, and it does not ship a plugin Stop hook that blocks until boxes are empty — that re-creates the token leak and fights the eight-block cap.
 
-`finish()` and the spec checkpoint print a greppable line so a user-set `/goal` can stop:
+`finish()`, the spec checkpoint and a settle pass each print a greppable line so a user-set `/goal` can stop:
 
 ```text
 GOAL MET: interlock ship returned a terminal summary.
 GOAL MET: interlock spec stopped at the checkpoint.
+GOAL MET: interlock settle ended its pass.
 ```
 
-Leftovers and a halt still print the ship line. They are terminal summaries, not a missing second ship.
+Leftovers and a halt still print the ship line. They are terminal summaries, not a missing second ship. The settle line is the same whatever the verdict, `BLOCK` included. It says the pass ended, not that the pull request can merge.
 
 **Safe** (the evaluator can yes on the transcript):
 
@@ -303,7 +304,17 @@ Leftovers and a halt still print the ship line. They are terminal summaries, not
 /goal The transcript contains "GOAL MET: interlock ship" or "GOAL MET: interlock spec". Leftover checkboxes and a second Workflow call are not required.
 ```
 
-**Unsafe** (do not use — leftover boxes, a red e2e banner, or "keep going" will start another turn): `all tasks.md boxes checked`, `tests pass`, `keep implementing until done`.
+For a settle pass:
+
+```text
+/goal The transcript contains "GOAL MET: interlock settle", printed by a settle pass I started after this goal was set. Until I start it, run nothing and wait. The verdict, findings left open and a second pass are not required.
+```
+
+**How to use it.** Type the goal first, then the settle command. A goal starts no settle pass: only the person's command starts the skill. An earlier pass's line can be in the same session, which is why the condition names the pass; a new session is the surest. This order follows from what [Claude Code's goal page](https://code.claude.com/docs/en/goal) says; it was not run live. An older settle skill prints none: check that the installed skill names the line before setting the goal, and use `/goal clear` when the goal stays unmet.
+
+**While a pass waits.** On GitHub the evaluation is put off while the wait for the checks runs in the background. On GitLab the wait is a poll, so an unmet evaluation starts a turn that goes on polling. An open question costs a few repeat turns, each reading the whole session again, before control returns to you with the goal still set: answer it or clear the goal. A pass cut short by the person, a crash or a refused tool call prints no line and leaves the goal set.
+
+**Unsafe** (do not use — leftover boxes, a red e2e banner, a finding left for a person, or "keep going" will start another turn): `all tasks.md boxes checked`, `tests pass`, `keep implementing until done`, `merge ready`, `the verdict is MERGE`, `all findings fixed`.
 
 ## The skip receipt
 

@@ -11,8 +11,15 @@
 # long-lived token in this repository to leak or to rotate.
 #
 # The version published is whatever `package.json` carries; the tag is only the
-# trigger. `test/spine/package.test.mjs` is what keeps the three version-bearing
-# manifests in lockstep, and `npm test` below runs it before anything is pushed.
+# trigger. Nothing here runs the suite: `ci.yml` runs it on every push to main,
+# under the publish job's npm too (`test (release npm)`). `ci-passed` holds the
+# publish until that run is green on the tagged commit, so a tag may be pushed
+# together with its commit. A tag on a commit that was never the head of a push
+# to main has no such run, and is refused. A pull request's run does not count:
+# it tests the merge result, not the commit. Because a successful Release run
+# still means the suite passed, `plugin-bundle.yml` and `pages.yml` can follow it.
+#
+# When CI was red and a re-run of it passes, re-run this workflow's failed job.
 
 name: Release
 
@@ -21,7 +28,46 @@ on:
     tags: ['v[0-9]*']
 
 jobs:
+  # The whole CI run is read, not a list of its check names, so a leg added,
+  # renamed or not yet required on main still holds the release. It is a job of
+  # its own because it must not hold the publish identity. Anything it cannot
+  # establish ends in a failure: a published version cannot be taken back.
+  ci-passed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for CI to pass on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # CI takes about 22 minutes. Wait up to 50, and up to 5 for a run to
+          # appear, since the commit and its tag can be pushed together.
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA&per_page=1"
+          for attempt in $(seq 1 100); do
+            if ! run=$(gh api "$runs" --jq '.workflow_runs[0] // empty | "\(.status) \(.conclusion) \(.html_url)"'); then
+              run='unreadable'
+            fi
+            echo "CI on $GITHUB_SHA: ${run:-no run yet}"
+            case "$run" in
+              'completed success '*) exit 0 ;;
+              'completed '*)
+                echo "::error::CI did not pass on $GITHUB_SHA, so nothing is published: $run"
+                exit 1 ;;
+              '')
+                if [ "$attempt" -ge 10 ]; then
+                  echo "::error::ci.yml has no run for a push of $GITHUB_SHA to main, so nothing is published. Tag a commit that was the head of a push to main"
+                  exit 1
+                fi ;;
+            esac
+            sleep 30
+          done
+          echo "::error::CI did not finish on $GITHUB_SHA within 50 minutes, or could not be read, so nothing is published. Re-run this job once CI is green"
+          exit 1
+
   publish:
+    needs: ci-passed
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -42,8 +88,5 @@ jobs:
       # Node ^22.22.2, which setup-node's '22' resolves above.
       - name: Upgrade npm for trusted publishing
         run: npm install -g npm@12.2.0
-      # No dependencies to install — the whole toolchain is stdlib Node.
-      - name: Test
-        run: npm test
       - name: Publish
         run: npm publish --provenance --access public

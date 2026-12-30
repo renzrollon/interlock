@@ -10,6 +10,11 @@ this project adheres to Semantic Versioning 2.0.0.
 ### Added
 
 - `/interlock:settle --answer <comment>` answers a review posted on the pull request: it reads only the conversation comments you name, shows which findings it will brief before any file is edited, runs one fix round with no review behind it, and posts one reply with a row per finding. `--answer-all` also briefs the findings below the default cut. A finding can only point the round at a file whose edit would show in a diff: a path outside the repository, one inside `.git` and one git ignores are refused before any edit, and the `ANSWER CUT TARGETS:` lines name each file the round is pointed at. Three verbs do the deciding: `interlock settle answer-comments`, `answer-cut` and `answer-reply`, and `interlock limits` publishes the reply's size bound.
+- `/interlock:settle` ends every pass with one fixed line, `GOAL MET: interlock settle ended its pass.`, whatever the verdict, so a `/goal` you set can stop on it. A pass that stops before its end prints it too: no pull request, a push that fails under `--create`, an `ANSWER NOT STARTED:` stop, or a CLI older than the skill at the final verification, which now also says that the head was not assessed and takes off the labels an earlier assessment left. No line is printed while a question waits for you, while the platform's checks run, or when a refused call cuts the pass short. The line does not say that the pull request can merge. A safe condition is in [04](docs/04-when-it-stops.md#retrigger-and-goal).
+
+### Changed
+
+- The release workflow no longer runs the test suite a second time. It waits for the CI run of the tagged commit's push to main and publishes only when that whole run passed, so a tag on a commit that CI failed or never ran on publishes nothing.
 
 ## [1.28.1] - 2026-12-28
 

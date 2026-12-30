@@ -63,13 +63,13 @@ What a published Interlock package must hold so it installs and runs anywhere it
 
 ### Requirement: A release SHALL be published from a version tag with provenance and no stored token
 
-The release workflow MUST trigger only on tags matching `v[0-9]*`, MUST run the test suite before publishing, MUST publish with `--provenance` using the workflow's OIDC identity, and MUST NOT read a registry token from repository secrets. When trusted publishing is not configured for the repository, the publish step MUST fail with the registry's error rather than skipping.
+The release workflow MUST trigger only on tags matching `v[0-9]*`, MUST NOT run the test suite (the CI workflow runs it on the commit), MUST publish with `--provenance` using the workflow's OIDC identity, and MUST NOT read a registry token from repository secrets. When trusted publishing is not configured for the repository, the publish step MUST fail with the registry's error rather than skipping.
 
 #### Scenario: Happy path — a tag publishes
 
 - **GIVEN** trusted publishing is configured for this repository and workflow file, and tag `v0.3.0` is pushed with lockstep manifests at `0.3.0`
 - **WHEN** the release workflow runs
-- **THEN** `npm test` passes and `npm publish` succeeds with a provenance attestation
+- **THEN** `npm publish` succeeds with a provenance attestation
 - **AND** the published version is `0.3.0`
 
 #### Scenario: Failure — trusted publishing is not configured
@@ -85,6 +85,28 @@ The release workflow MUST trigger only on tags matching `v[0-9]*`, MUST run the 
 - **WHEN** GitHub evaluates workflow triggers
 - **THEN** the release workflow does not run
 - **AND** the CI workflow runs as before
+
+### Requirement: A release SHALL publish only a commit whose CI run on main passed
+
+The publish job MUST depend on a job that reads the `ci.yml` run for the push of the tagged commit to `main`. That job MUST wait while the run is unfinished, and MUST fail when the run did not succeed, when no such run exists, or when it cannot be read within its time limit. It MUST NOT hold `id-token: write`, and it MUST judge the whole run, not a list of check names.
+
+#### Scenario: Happy path — the commit and its tag are pushed together
+
+- **GIVEN** a commit pushed to `main` with its version tag, and a CI run on it still in progress
+- **WHEN** the release workflow runs
+- **THEN** it waits, and publishes once the CI run has succeeded
+
+#### Scenario: Failure — CI failed on the tagged commit
+
+- **GIVEN** a tagged commit whose CI run on `main` concluded other than success, in any job
+- **WHEN** the release workflow runs
+- **THEN** nothing is published and the workflow is reported failed
+
+#### Scenario: Edge case — the tagged commit was never the head of a push to main
+
+- **GIVEN** a version tag on a commit that has only a pull request's CI run, or none
+- **WHEN** the release workflow runs
+- **THEN** nothing is published, and the error says that `ci.yml` has no run for a push of that commit to `main`
 
 ### Requirement: The manifest's type contract SHALL ship in the tarball
 
