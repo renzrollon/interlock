@@ -4,14 +4,24 @@
 
 ```bash
 git clone https://github.com/renzrollon/interlock && cd interlock
-npm test                      # no dependencies to install first
+npm test                      # the lean tier; no dependencies to install first
 claude plugin validate . --strict
 claude --plugin-dir .         # load it without installing
 ```
 
 `/reload-plugins` picks up edits without restarting. There is no lint or build step.
 
-`npm test` is `node --test` over a `find`-piped file list. Run it that way: a bare `node --test 'test/**/*.test.mjs'` relies on runner-side glob expansion, which collects zero tests on Node 18 and 20 and reports success.
+`npm test` runs the lean tier: every test file except the slow ones listed in `scripts/test-tiers.mjs`. `npm run test:full` runs every file. Run them that way: a bare `node --test 'test/**/*.test.mjs'` relies on runner-side glob expansion, which collects zero tests on Node 18 and 20 and reports success.
+
+| When | Which tests run |
+|---|---|
+| `npm test`, and every push to a pull request | lean |
+| You start the CI workflow on a branch: **Actions > CI > Run workflow**, or `gh workflow run ci.yml --ref <branch>` | full |
+| A push to main, a merge included | full, and a release waits for it |
+
+A lean run ends by naming any full-only test file your change should be held to, with the command that runs it. A test file that takes more than 5 seconds alone goes on the list; `node scripts/test.mjs times <file>` prints its time.
+
+Both commands fail with `ROOT ISOLATION:` when a test wrote into this checkout's `.claude/` records. Pin `cwd` or pass `--root` where that test starts the binary.
 
 ## Conventions
 

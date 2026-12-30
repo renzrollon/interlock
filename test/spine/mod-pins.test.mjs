@@ -31,6 +31,7 @@ import { specifiers, walkModule } from '../helpers/module-walk.mjs'
 import { GUARD_NAMES } from '../../lib/meter-refusals.mjs'
 import { SPEC_PANE } from '../../lib/spec-meter.mjs'
 import * as ClaudeEnv from '../../lib/host/claude-env.mjs'
+import { collectTests } from '../../scripts/test-tiers.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const HOOKS_JSON = join(ROOT, 'hooks', 'hooks.json')
@@ -1417,7 +1418,10 @@ test('neither the hooks module nor the spec or settle meter spells interlock:adv
 })
 
 test('npm test collects *.test.mjs only, so the mod\'s .test.ts never reaches Node', () => {
-  const { scripts } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  const patterns = [...scripts.test.matchAll(/-name\s+'([^']+)'/g)].map(m => m[1])
-  assert.deepEqual(patterns, ['*.test.mjs'], `npm test collects: ${patterns.join(', ') || scripts.test}`)
+  // Both tiers read their list from collectTests (test/spine/test-tiers.test.mjs
+  // holds package.json to that runner).
+  const collected = collectTests(ROOT)
+  assert.ok(collected.length > 0, 'the runner collects no test file')
+  assert.deepEqual(collected.filter(f => !f.endsWith('.test.mjs') || f.startsWith('test/mod/')), [], 'npm test collects a mod test')
+  assert.ok(readdirSync(join(ROOT, 'test', 'mod')).some(f => f.endsWith('.test.ts')), 'test/mod holds the tests this is about')
 })

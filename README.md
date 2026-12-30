@@ -370,7 +370,7 @@ Start with **[01 — The first hour](docs/01-first-hour.md)**, and keep [04 — 
 
 ```bash
 git clone https://github.com/renzrollon/interlock && cd interlock
-npm test                      # no dependencies to install first
+npm test                      # the lean tier; no dependencies to install first
 claude --plugin-dir .         # load it without installing
 ```
 

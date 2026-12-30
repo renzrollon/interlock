@@ -225,7 +225,8 @@ test('ci.yml runs the unit suite under the npm the release job installs, read fr
   assert.match(leg, /\.github\/workflows\/release\.yml/, 'the leg must read the npm pin from release.yml')
   assert.ok(!leg.includes(pins[0]), `the leg must not spell the npm version (${pins[0]}); it reads it from release.yml`)
   assert.match(leg, /npm install -g "npm@\$pin"/, 'the leg must install the pin it read')
-  assert.ok(leg.indexOf('npm install -g') < leg.indexOf('npm test'), 'the leg must install npm before it tests')
+  assert.ok(leg.includes('npm run test:full'), 'the leg must run the full suite off a pull request')
+  assert.ok(leg.indexOf('npm install -g') < leg.indexOf('npm run test:full'), 'the leg must install npm before it tests')
   const node = /node-version:\s*'?(\d+)'?/
   assert.equal(node.exec(leg)?.[1], node.exec(release)?.[1], 'the leg must run the Node major the release job runs')
 })

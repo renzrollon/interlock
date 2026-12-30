@@ -1,9 +1,17 @@
 name: CI
 
+# A push to a pull request runs the lean tier of the test suite and nothing
+# heavier (`npm test`; scripts/test-tiers.mjs lists what it leaves out). The full
+# suite runs once the change is on main, and a release waits for that run
+# (release.yml, `ci-passed`). To run it on a branch before the merge, start this
+# workflow by hand: Actions > CI > Run workflow, or
+# `gh workflow run ci.yml --ref <branch>`. It tests the branch as pushed, not the
+# merge result a pull request's own run tests.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 # Written down rather than inherited from the repository default, so a change to
 # that setting cannot widen what these jobs can do.
@@ -23,7 +31,7 @@ jobs:
           node-version: ${{ matrix.node }}
       # No dependencies to install — the whole toolchain is stdlib Node.
       - name: Test
-        run: npm test
+        run: ${{ github.event_name == 'pull_request' && 'npm test' || 'npm run test:full' }}
 
   # The release job publishes with an upgraded npm (release.yml, "Upgrade npm for
   # trusted publishing") and runs no tests of its own, so this leg is where the
@@ -52,7 +60,7 @@ jobs:
           echo "npm $(npm --version), the release job's pin"
       # No dependencies to install — the whole toolchain is stdlib Node.
       - name: Test
-        run: npm test
+        run: ${{ github.event_name == 'pull_request' && 'npm test' || 'npm run test:full' }}
 
   # The plugin is validated under the newest engine and under the oldest one the
   # CLI declares support for. The floor is READ from MODS_MIN_HOST_VERSION in

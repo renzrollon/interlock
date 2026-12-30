@@ -6,7 +6,8 @@ This file is the canonical instruction file. It lives at `.claude/CLAUDE.md`, no
 
 ## Commands
 
-- **Test**: `npm test` — `node --test` over a `find`-piped file list. Run it this way; a bare `node --test 'test/**/*.test.mjs'` relies on runner-side glob expansion, which collects **zero** tests on Node 18 and 20 and reports success.
+- **Test**: `npm test` — the lean tier: every test file except the slow ones `scripts/test-tiers.mjs` lists. Run it this way; a bare `node --test 'test/**/*.test.mjs'` relies on runner-side glob expansion, which collects **zero** tests on Node 18 and 20 and reports success.
+- **Full suite**: `npm run test:full` — every test file. CI runs it on each push to `main`, and a release waits for that run; a push to a pull request runs lean only. To run it on a branch before the merge, start the CI workflow by hand: `gh workflow run ci.yml --ref <branch>`. Do not run it locally unless the owner asks.
 - **Validate the plugin**: `npm run validate` — `claude plugin validate . --strict`. Manifest and marketplace shape.
 - **There is no lint or build step.** Do not invent one, and do not add one to a verification block.
 
@@ -37,14 +38,15 @@ This file is the canonical instruction file. It lives at `.claude/CLAUDE.md`, no
 
 ## Verifying your work
 
-Run `npm test` before reporting any task complete, and paste the output.
+Run `npm test` before reporting any task complete, and paste its closing lines. When a `FULL-ONLY TEST NOT RUN:` line names a file, run that one file with the command it prints.
 
 If a test fails, fix the code. Do not edit, weaken, skip, or delete the test — `hooks/guard-tests.mjs` denies test edits during a run's `remediation` and `fix-tests` stages for exactly this reason, and doing it by hand outside a run is the same mistake without the guard.
 
 ## Testing
 
 <!-- BEGIN interlock:testing -->
-**Unit:** `npm test` (cwd: `.`)
+**Unit:** `npm test` (cwd: `.`; the lean tier)
+**Full suite:** `npm run test:full` (CI on `main`, or on request)
 **Filter:** `node --test --test-name-pattern <pattern> <file>`
 **Single file:** `node --test path/to/file.test.mjs`
 **E2E:** opt-in via /fix-tests --e2e (not configured)

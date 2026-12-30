@@ -187,8 +187,9 @@ says their product tests passed. It does not say Interlock's trampoline still
 halts, or that tier-1 still stays off `design.md`. Those questions belong to
 Interlock's own suite, run in this repository, never in a consumer's CI.
 
-**Do not treat `npm test` as an agent eval.** `npm test` is `node --test` over a
-`find`-piped file list. It is the policy-engine regression net. Skill-token pins
+**Do not treat `npm test` as an agent eval.** `npm test` is `node --test` over the
+lean tier of the suite, and `npm run test:full` over all of it. They are the
+policy-engine regression net. Skill-token pins
 in `test/skills.test.mjs` are also not agent evals: they assert that instruction
 bytes exist, not that a model followed them.
 

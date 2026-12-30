@@ -15,6 +15,7 @@ this project adheres to Semantic Versioning 2.0.0.
 ### Changed
 
 - Every `/interlock:settle` pass says `TARGET NOT FETCHED:` when the fetch of the target branch was refused or failed, and goes on against the target as last fetched. It said nothing before.
+- For contributors: `npm test` runs a lean tier that leaves out the slow test files, and `npm run test:full` runs every file. A push to a pull request runs the lean tier. The full suite runs on each push to main, which a release waits for, and on a branch when you start the CI workflow by hand ([CONTRIBUTING](CONTRIBUTING.md)).
 
 ## [1.28.2] - 2026-12-30
 
