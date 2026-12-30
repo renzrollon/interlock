@@ -69,3 +69,11 @@ test("proof env: a value with a secret's shape is held back whatever its name", 
   assert.deepEqual(withheld, Object.keys(held).sort())
   assert.deepEqual(names(env), Object.keys(free).sort())
 })
+
+test("proof env: a token in one of git's settings keeps all of them from a step", () => {
+  const settings = value => ({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${value}.insteadOf`, GIT_CONFIG_VALUE_0: 'https://git.test/' })
+  for (const phase of ['capture', 'gate']) {
+    assert.deepEqual(names(stepEnvironment(settings('https://abcdefghij1234567890@git.test/'), { phase }).env), [], phase)
+    assert.equal(names(stepEnvironment(settings('ssh://git@git.test/'), { phase }).env).length, 3, phase)
+  }
+})

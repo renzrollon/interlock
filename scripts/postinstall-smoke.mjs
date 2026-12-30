@@ -800,6 +800,8 @@ function prepare(scratch, repo) {
     needs: { unsandboxed: [], hosts: [], ports: [] },
     notRun: [],
     privacy: { allow: [], deny: [] },
+    // What git makes of each name when the brief is written: the repository has no remote.
+    assessed: { HEAD: headSha },
     lines: []
   })
   input('settle-proof.json', {

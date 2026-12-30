@@ -2,7 +2,7 @@
 
 Read this only when the settle skill was given `--tester`. It tests the pull request's **merge result**, captures proof with the project's own commands and posts one comment whose every line the CLI rendered. Every line below runs from the repository's top. `<n>` and `<iid>` are the pull request's number and iid from §2 of the skill.
 
-**What the tester never does.** The tester never commits or pushes, never switches a branch, never stashes and never adds a worktree, and it never merges, approves or resolves a thread. Its only git line that writes is a fetch, one the brief prints. It reads the head from fetched objects, so it needs no clean tree and proves the head the platform holds, whatever the local head is. It writes nothing under `openspec/changes/`. Its records live under `.claude/ship/proof/`. The sizes it keeps to are the ones `interlock limits` publishes; this file repeats none of them.
+**What the tester never does.** The tester never commits or pushes, never switches a branch, never stashes and never adds a worktree, and it never merges, approves or resolves a thread. The git lines that write are the two of section 2, which bring what the repository holds of `origin` up to date, and each fetch the brief prints. It reads the head from fetched objects, so it needs no clean tree and proves the head the platform holds, whatever the local head is. It writes nothing under `openspec/changes/`. Its records live under `.claude/ship/proof/`. The sizes it keeps to are the ones `interlock limits` publishes; this file repeats none of them.
 
 **One tester per working copy.** A second one would remove the first one's scratch directory. The files a pass keeps stay until the next tester pass in this working copy.
 
@@ -56,16 +56,25 @@ glab mr view <linked iid> -R <linked repository> --output json > .claude/ship/pr
 
 A linked pull request gets no comment. Nothing is posted, approved or changed on it.
 
+Then bring what the repository holds of `origin` up to date. The test profile on the default branch decides what may leave the sandbox, and a step of an earlier pass could have moved that branch here.
+
+```bash
+git fetch origin
+git remote set-head origin --auto
+```
+
+When the fetch was refused, declined or exited non-zero, keep the id `target` for section 5, as after a failed fetch of the target. When only the second line failed, print `DEFAULT BRANCH NOT REFRESHED:` with git's first line, say it again in the report and go on.
+
 ## 3. The manual test plan
 
-With a change resolved, reuse `openspec/changes/<change>/manual-test-plan.md` when it is fresh relative to HEAD, as §10 of the skill judges it. Otherwise run `/interlock:manual-test-plan <change> --out .claude/ship/proof/plan.md`. Hand whichever file you used to `proof-brief` with `--plan`. The plan is posted only when `--test-plan` was also given, and here, before anything runs: a step can rewrite the file, so it is never read for posting again. Reuse the one in the change's folder only when `git status --porcelain -- <file>` prints nothing for it, because a step of an earlier pass could rewrite that one too. With no change resolved, or when the plan skill stopped because nothing reaches a screen, leave `--plan` out and go on.
+With a change resolved, reuse `openspec/changes/<change>/manual-test-plan.md` when it is fresh relative to HEAD, as §10 of the skill judges it. Take it from the commit and never from the file, with `git show HEAD:./openspec/changes/<change>/manual-test-plan.md > .claude/ship/proof/plan.md`: a step of an earlier pass could rewrite the file, and `git status` says nothing of one that git ignores. Otherwise run `/interlock:manual-test-plan <change> --out .claude/ship/proof/plan.md`, and run it too when that command exited non-zero, because HEAD holds no plan. Hand `.claude/ship/proof/plan.md` to `proof-brief` with `--plan`. The plan is posted only when `--test-plan` was also given, and here, before anything runs: a step can rewrite the file, so it is never read for posting again. With no change resolved, or when the plan skill stopped because nothing reaches a screen, leave `--plan` out and go on.
 
 With `--test-plan`, post that file now, before section 4, in the way §10 of the skill posts a comment.
 
 ## 4. The brief and its banner
 
 ```bash
-interlock settle proof-brief <change> --pr .claude/ship/proof/pr.json --changed <files> --plan <plan file> --linked .claude/ship/proof/linked --out .claude/ship/proof/brief.json
+interlock settle proof-brief <change> --pr .claude/ship/proof/pr.json --changed <files> --plan .claude/ship/proof/plan.md --linked .claude/ship/proof/linked --out .claude/ship/proof/brief.json
 ```
 
 **The seal.** The last line this prints on standard error is `proof seal: <seal>`. `merge-tree --out` and each `proof-run` that ran its step end with a new one. Give the next line that takes `--seal` the seal the last of them printed, copied as printed. A line that ran nothing prints none, and the last one stays. The code a step runs can write the brief and the records, and the seal is how the CLI tells that it did. So take it only from the last line of that verb's own output. When the Bash tool ran the call in the background or saved a long output, the file the tool names for that call is its output: read its last line. Take it from no other file, and never from a line that begins `| `, which a step printed. Never leave `--seal` out, and never go on without it after a refusal. The part before the dot is the brief's, and it never changes after `proof-brief` printed it. When a later seal begins with another part, a step wrote it: that is a stop, as `PROOF GROUND MISSING:` is, and no line is run with that seal.
@@ -103,6 +112,7 @@ interlock settle proof-run --brief .claude/ship/proof/brief.json --trees .claude
 ```
 
 - `PROOF GROUND MISSING:` is a stop. It is also what a step that rewrote the brief or a record gets. With `REVIEW RECORDS CHANGED:` above it, the step changed what the assessment reads: say so in the report, and there is no verdict (§5B of the skill).
+- A call that ends with neither a `proof seal:` line nor one of the lines named here was ended by the step's own code, which can end the CLI before it compares anything. That is a stop with no verdict too: print `TESTER HALTED: step <id> ended the CLI`.
 - `PROOF STEP SKIPPED:` goes on to the next step: that linked pull request was not tested.
 - `PROOF STEP NOT RUN:` goes on: the step reads `not run`. For a `prepare` step it is a stop, as any `prepare` step that did not pass is.
 - A `prepare` step that did not exit 0, or was declined, is a stop: print `TESTER HALTED:`, and run no gate or capture step.

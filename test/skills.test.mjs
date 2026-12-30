@@ -6557,11 +6557,20 @@ test('tester pages: the README names the flag, its uploads and what proof-run ru
 test('tester file: Failure — a plan a step could rewrite', () => {
   inOrder(testerText(), ['With `--test-plan`, post that file now', '\ninterlock settle proof-brief ', '\ninterlock settle proof-run '], 'the plan is posted before anything runs')
   assert.equal(testerText().split('--test-plan').length - 1, 2, 'the plan is posted in one place')
-  holdsAll(testerSection('3.'), [/a step can rewrite the file, so it is never read for posting again/, /only when `git status --porcelain -- <file>` prints nothing/], 'the plan section')
-  holdsAll(testerSkillSection(/^## 10\. /m), [/with `--tester`, post nothing here and read no plan file/], '§10')
+  holdsAll(testerSection('3.'), [/a step can rewrite the file, so it is never read for posting again/, /from the commit and never from the file, with `git show HEAD:\.\/openspec\/changes\/<change>\/manual-test-plan\.md > \.claude\/ship\/proof\/plan\.md`/, /run it too when that command exited non-zero/, 'Hand `.claude/ship/proof/plan.md` to `proof-brief`'], 'the plan section')
+  assert.match(testerSection('4.'), /^interlock settle proof-brief .* --plan \.claude\/ship\/proof\/plan\.md /m, 'the brief is handed another plan')
+  holdsAll(testerSkillSection(/^## 10\. /m), [/with `--tester`, post nothing here and read no plan file/, /Whenever the tester posted no plan[^.]*print `TEST PLAN NOT POSTED: <reason>`/], '§10')
+  holdsAll(testerSkillSection(/^## 11\. /m), ['`TEST PLAN NOT POSTED:`', '`REVIEW RECORDS CHANGED:`'], '§11')
 })
 
 test('tester: records a step changed leave no verdict', () => {
   holdsAll(testerSection('6.'), [/`REVIEW RECORDS CHANGED:`[^.]*changed what the assessment reads/, /there is no verdict/], 'the run section')
-  holdsAll(testerSkillSection(/^## 5B\. /m), [/after `REVIEW RECORDS CHANGED:`/, /Run nothing of §6/, /\*\*The assessment stopped\*\* in §9b/], '§5B')
+  holdsAll(testerSection('6.'), [/neither a `proof seal:` line nor one of the lines named here/, /a stop with no verdict too/], 'the run section')
+  holdsAll(testerSkillSection(/^## 5B\. /m), [/after `REVIEW RECORDS CHANGED:`, or a step that ended the CLI itself/, /Run nothing of §6/, /\*\*The assessment stopped\*\* in §9b/], '§5B')
+})
+
+test('tester: Happy path — the default branch is fetched before its profile is trusted', () => {
+  const documents = testerSection('2.')
+  inOrder(documents, ['A linked pull request gets no comment', '\ngit fetch origin\ngit remote set-head origin --auto\n', 'keep the id `target`', '`DEFAULT BRANCH NOT REFRESHED:`'], 'the documents section')
+  inOrder(testerText(), ['\ngit remote set-head origin --auto\n', '\ninterlock settle proof-brief '], 'the fetch comes before the brief')
 })

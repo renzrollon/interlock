@@ -355,3 +355,13 @@ test("proof scan: a unit's instance and a package's version are no address", asy
   assert.deepEqual(kinds(await scan('run.txt', Buffer.from(text))), [])
   assert.deepEqual(kinds(await scan('run.txt', Buffer.from(`${text}, asked quentin@corp-mail.dev`))), ['email address'])
 })
+
+test('proof scan: a document that says its parts are huge is left out, and not inflated', async () => {
+  const bytes = await deck()
+  const start = bytes.readUInt32LE(bytes.length - 22 + 16)
+  bytes.writeUInt32LE(300 * 1024 * 1024, start + 24)
+  assert.deepEqual(await scan('a.pptx', bytes), { read: false, hits: [], reason: 'its parts are larger than what the scan reads' })
+  const { readZip } = await import('../../lib/zip-read.mjs')
+  assert.throws(() => readZip(bytes, { most: 1024 }), /larger than what is read/)
+  assert.equal(readZip(bytes).length, 3, 'a caller with no bound still lists them')
+})

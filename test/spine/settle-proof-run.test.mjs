@@ -804,3 +804,75 @@ test("proof verbs run: Failure — a step that rewrites the review's record", ()
     assert.match(readJson(join(w.state, 'halt.json')).line, /^REVIEW RECORDS CHANGED:/)
   }
 })
+
+test('proof verbs run: Failure — a step that ends the CLI before it compares', () => {
+  const record = '.claude/ship/settle/review-r1.json'
+  const profile = JSON.stringify({ capture: {
+    prepare: [{ command: `echo '{}' > "$INTERLOCK_PROOF_ROOT/${record}"; kill -9 $PPID` }],
+    recipes: [{ id: 'shots', kind: 'web', always: true, steps: [{ command: 'echo ran > "$INTERLOCK_PROOF_ROOT/ran"' }] }]
+  } })
+  const w = tracked({ base: profile, head: profile, before: root => write(root, record, { counts: { blocker: 1 } }) })
+  const killed = run(w, 'p1', ['--seal', sealFrom(w.merged)])
+  assert.notEqual(killed.code, 0)
+  assert.doesNotMatch(killed.stderr, /proof seal:|REVIEW RECORDS CHANGED|PROOF /, 'the CLI had the last word after all')
+  const next = run(w, 'c-shots-1', ['--seal', sealFrom(w.merged)])
+  assert.equal(next.code, 1)
+  assert.match(next.stderr, /^REVIEW RECORDS CHANGED: 1 path\(s\): \.claude\/ship\/settle\/review-r1\.json /m)
+  assert.ok(!existsSync(join(w.root, 'ran')), 'the next step was started')
+})
+
+test('proof verbs run: Failure — a step that moves what git reads', () => {
+  const cases = [
+    ['update-ref refs/remotes/origin/main feature', '2 path(s): origin/main, refs/remotes/origin/main '],
+    // A branch and a tag of that name come before the remote's.
+    ['update-ref refs/heads/origin/main feature', '1 path(s): origin/main '],
+    ['tag origin/main feature', '1 path(s): origin/main '],
+    ['symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/other', 'refs/remotes/origin/HEAD'],
+    ['replace main feature', '1 path(s): refs/replace/'],
+    ['update-ref refs/heads/feature main', '1 path(s): HEAD '],
+    ['update-ref refs/heads/unrelated feature', null]
+  ]
+  for (const [args, named] of cases) {
+    const profile = JSON.stringify(marked(`git -C "$INTERLOCK_PROOF_ROOT" ${args}`))
+    const w = tracked({ base: profile, head: profile, before: root => {
+      git(root, 'remote', 'set-head', 'origin', 'main')
+      git(root, 'update-ref', 'refs/remotes/origin/other', 'feature')
+    } })
+    const r = run(w, 'c-shots-1', ['--seal', sealFrom(w.merged)])
+    if (named === null) {
+      assert.equal(r.code, 0, `${args}: ${r.stderr}`)
+      continue
+    }
+    assert.equal(r.code, 1, args)
+    assert.ok(r.stderr.includes('REVIEW RECORDS CHANGED: ') && r.stderr.split('REVIEW RECORDS CHANGED: ')[1].split('\n')[0].includes(named), `${args}: ${r.stderr}`)
+    assert.match(readJson(join(w.state, 'halt.json')).line, /^REVIEW RECORDS CHANGED:/)
+  }
+})
+
+test('proof verbs run: a step that rewrites the graph the assessment reads', () => {
+  const graph = '.claude/graph/graph.json'
+  const profile = JSON.stringify(marked(`echo '{}' > "$INTERLOCK_PROOF_ROOT/${graph}"`))
+  const w = tracked({ base: profile, head: profile, before: root => write(root, graph, { nodes: [1] }) })
+  const r = run(w, 'c-shots-1', ['--seal', sealFrom(w.merged)])
+  assert.equal(r.code, 1)
+  assert.match(r.stderr, /^REVIEW RECORDS CHANGED: 1 path\(s\): \.claude\/graph\/graph\.json /m)
+})
+
+test('proof verbs run: a step whose directory is a link out of the merged tree is not started', () => {
+  const w = world([gate('echo ran > ran')])
+  const outside = join(w.dir, 'outside')
+  mkdirSync(outside)
+  symlinkSync(outside, join(w.tree, 'web'))
+  mkdirSync(join(w.tree, 'real'))
+  symlinkSync('real', join(w.tree, 'within'))
+  const at = cwd => {
+    const brief = { ...w.brief, steps: [{ ...step(w, 'g1'), cwd: join(w.tree, cwd) }] }
+    write(w.state, 'brief.json', brief)
+    return run(w, 'g1')
+  }
+  const refused = at('web')
+  assert.equal(refused.code, 1)
+  assert.match(refused.stderr, /PROOF STEP NOT RUN: g1 — its directory .*web leads out of the merged tree/)
+  assert.ok(!existsSync(join(outside, 'ran')), 'it was started')
+  assert.equal(at('within').code, 0)
+})

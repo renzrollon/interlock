@@ -45,7 +45,7 @@ covered by task 4.2
 
 ### Requirement: The tester SHALL take its test cases from the manual test plan, and SHALL post the plan only when asked
 
-The tester's file SHALL reuse the change's manual test plan when section 10 would call it fresh, SHALL run `/interlock:manual-test-plan --out .claude/ship/proof/plan.md` otherwise, and SHALL hand the file to `proof-brief` with `--plan`. The plan SHALL be posted only when `--test-plan` was given as well, by the tester, before it runs any code of the pull request. Section 10 SHALL then post nothing. When section 2 resolved no change it SHALL pass no `--plan` and go on.
+The tester's file SHALL reuse the change's manual test plan when section 10 would call it fresh, else run `/interlock:manual-test-plan --out .claude/ship/proof/plan.md`, and SHALL hand the file to `proof-brief` with `--plan`; with no change resolved, none. With `--test-plan` the tester SHALL post it before it runs any code of the pull request, and section 10 SHALL post nothing. When none was posted, section 10 SHALL print `TEST PLAN NOT POSTED:` with the reason.
 
 #### Scenario: Happy path — the plan comes before the brief
 
@@ -77,13 +77,13 @@ covered by task 4.2
 - **GIVEN** the shipped tester file
 - **WHEN** the skill suite reads it in order
 - **THEN** the sentence that posts the plan stands before the `proof-brief` line and before the first `proof-run` line, and none stands after
-- **AND** a plan of the change's folder is reused only when git shows it unchanged
+- **AND** a plan of the change's folder is taken from the commit and never from the file, which git may ignore
 
 covered by task 5.12
 
 ### Requirement: No verdict SHALL be read from records a step changed
 
-The brief SHALL keep a digest of each file under `.claude/ship/settle/` and of `.claude/ship/merge-confidence.json`. When one was changed, added or removed since, `proof-run` after its step and `proof-check` SHALL print `REVIEW RECORDS CHANGED:` naming it, and halt. The skill SHALL then run no assessment, write no verdict and take off the labels of an earlier one.
+The brief SHALL keep a digest of each record the assessment reads (`.claude/ship/settle/`, `.claude/ship/merge-confidence.json`, the graph) and what git makes of `HEAD`, the base and the default branch. When one differs, `proof-run`, before its step and after it, and `proof-check` SHALL print `REVIEW RECORDS CHANGED:` naming it, and halt. The skill SHALL then run no assessment, write no verdict and take off the labels of an earlier one.
 
 #### Scenario: Failure — a step that rewrites the review's record
 
@@ -93,9 +93,27 @@ The brief SHALL keep a digest of each file under `.claude/ship/settle/` and of `
 
 covered by task 5.12
 
+#### Scenario: Failure — a step that ends the CLI before it compares
+
+- **GIVEN** a `prepare` step whose code writes a clean review record and then kills the process that started it
+- **WHEN** the next step is run with the last seal
+- **THEN** `proof-run` prints `REVIEW RECORDS CHANGED:` and starts nothing
+- **AND** the tester's rules make a call that ended with no line of the CLI a stop with no verdict
+
+covered by task 5.13
+
+#### Scenario: Failure — a step that moves what git reads
+
+- **GIVEN** a step that moves the remote's target branch, one that makes a branch or a tag called `origin/main`, one that moves `HEAD` or the default branch's pointer, and one that replaces an object
+- **WHEN** each step runs
+- **THEN** `proof-run` exits 1 with `REVIEW RECORDS CHANGED:` naming the name that moved
+- **AND** a step that makes a branch of another name passes
+
+covered by task 5.14
+
 ### Requirement: The tester SHALL change nothing in the repository and nothing on the pull request but one comment
 
-The tester's file SHALL say that the tester never commits, pushes, switches a branch, stashes or adds a worktree, and never merges, approves or resolves a thread. Its only git line that writes SHALL be a fetch, and a test plan it has to make SHALL go under `.claude/ship/proof/`. A stop inside the tester SHALL print `TESTER HALTED: <reason>`, remove the scratch directory and go on to the assessment: the tester SHALL never end the pass.
+The tester's file SHALL say that the tester never commits, pushes, switches a branch, stashes or adds a worktree, and never merges, approves or resolves a thread. Its only git lines that write SHALL be fetches and `git remote set-head origin --auto`, and a test plan it has to make SHALL go under `.claude/ship/proof/`. A stop inside the tester SHALL print `TESTER HALTED: <reason>`, remove the scratch directory and go on to the assessment: the tester SHALL never end the pass.
 
 #### Scenario: Happy path — the file carries the rule and no line that breaks it
 
@@ -158,6 +176,18 @@ covered by task 3.3
 - **THEN** it finds that with `--tester` the report says whether the proof comment was posted and repeats each `TESTER HALTED:`, `PROOF NOT POSTED:` and `PROOF BODY DIFFERS:` line
 
 covered by task 4.2
+
+### Requirement: The default branch SHALL be fetched before its test profile is trusted
+
+Before `proof-brief`, the tester SHALL run `git fetch origin` and `git remote set-head origin --auto`: a step of an earlier pass could have moved what the repository holds of the default branch, whose test profile decides what leaves the sandbox. When the fetch fails, the merge result SHALL NOT be built. When only the second line fails, the tester SHALL print `DEFAULT BRANCH NOT REFRESHED:` and go on.
+
+#### Scenario: Happy path — the default branch is fetched before its profile is trusted
+
+- **GIVEN** the shipped `skills/settle/tester.md`
+- **WHEN** the skill suite reads it in order
+- **THEN** both lines stand in one fenced block before the `proof-brief` line, with the rule for each that fails
+
+covered by task 5.14
 
 ### Requirement: A target branch that was not fetched SHALL be said, on every pass
 
