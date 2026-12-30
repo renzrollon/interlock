@@ -20,6 +20,8 @@ The merge-confidence verdict in the description, and the labels beside it, are *
 
 **This skill never merges and never approves a pull request**, never requests changes on one and never resolves a review thread. What a label means for merging is the platform's policy, and the skill's part ends at the label. `MERGE` is a statement about the local signals the command read, not about the platform's branch rules: required checks, required approvals, code owners, a draft state, unresolved review threads and a merge queue can each still hold the pull request, and the verdict reads none of them.
 
+**The goal line.** Every pass ends with `GOAL MET: interlock settle ended its pass.` as the last line of its last message, on a line of its own, one time. It is the same whatever the verdict, `BLOCK` included, and when the assessment stopped. A review loop that stopped early goes on to the assessment, so the line comes at the end of the pass and not at that stop. A step that ends the skill says so where it stops, and the goal line follows that step's own line. The line says the pass ended; it does not say the pull request can merge, which stays with the verdict and the platform. Do not invoke `/goal`, and start no pass, round or step again because a goal is unmet. **It is not printed while the pass waits.** A question waits for the person: which platform (§1), which change (§2), overwriting a hand-written description (§9a). Print no goal line with the question. In a turn the person did not start, such as one a goal starts, repeat the question, run no command and choose no answer for them. Answer a message from the person as usual, and keep the question open until they answer it. While the pass waits for the platform's checks (§5g), a turn that starts goes on waiting and runs no step again.
+
 | Flag | Effect |
 |------|--------|
 | `--create` | Push the branch, then create the PR instead of updating an existing one (§4). With `--review` it is created as a draft |
@@ -65,7 +67,7 @@ glab mr view 2>/dev/null
 gh pr view 2>/dev/null
 ```
 
-No open PR and no `--create` → stop: *"No open pull request for this branch, and nothing was pushed: re-run with `--create` to push the branch and create one."* Without `--create` this skill never pushes a branch that has no pull request.
+No open PR and no `--create` → stop: *"No open pull request for this branch, and nothing was pushed: re-run with `--create` to push the branch and create one."* That ends the pass: print the goal line after it. Without `--create` this skill never pushes a branch that has no pull request.
 
 Resolve the OpenSpec change with `interlock changes` and the branch name. If several are plausible, ask which one — a wrong change here produces a confidently wrong description.
 
@@ -120,7 +122,7 @@ git push -u origin HEAD
 git push
 ```
 
-A push that fails stops the skill: report the platform's message and create nothing.
+A push that fails stops the skill: report the platform's message, create nothing, and print the goal line.
 
 Then create the pull request with its title and the description composed so far from §3, leaving out `## Merge confidence`: there is no verdict yet, and §9 replaces the description once there is. **With `--create --review` it is created as a draft**, because code owners are not requested on a draft: they are asked once, when the loop marks it ready after its last push (§5), for the head they will read. A pull request created without `--review` is created ready, as before.
 
@@ -457,7 +459,7 @@ interlock verify judge --plan .claude/ship/settle/plan.json --results .claude/sh
 test -s .claude/ship/settle/verify.json.tmp && mv .claude/ship/settle/verify.json.tmp .claude/ship/settle/verify.json || rm -f .claude/ship/settle/verify.json.tmp
 ```
 
-With no profile, plan with `--no-profile` in place of `--profile`. Run `interlock verify exec` once per step the plan lists, each with the Bash tool's timeout set to that step's `timeoutMs` in `.claude/ship/settle/plan.json` when its entry carries one, and to the profile's `unit.timeout_ms` when it does not, each the larger of the tool's default and that value, capped at the tool's own maximum, never below the tool's default; with no profile, leave the tool's default. When `verify exec` exits 2 naming an `unknown flag`, the CLI is older than this skill: print that line and stop, and never record it as a step's result. Write one `{ kind, exitCode }` entry per step, with the counts you can read, to `.claude/ship/settle/results.json`. A step the tool killed at its timeout, a build among them, is recorded as failed, with a non-zero `exitCode`, and the report names the step and the timeout as the reason. `--record` appends what the CLI itself observed of each run, its exit code and duration, to `.claude/ship/settle/exec.jsonl`, which the validation comment (§6d) reads; only this final verification writes that file, and a round's `verify exec` line (§5c) carries no `--record`.
+With no profile, plan with `--no-profile` in place of `--profile`. Run `interlock verify exec` once per step the plan lists, each with the Bash tool's timeout set to that step's `timeoutMs` in `.claude/ship/settle/plan.json` when its entry carries one, and to the profile's `unit.timeout_ms` when it does not, each the larger of the tool's default and that value, capped at the tool's own maximum, never below the tool's default; with no profile, leave the tool's default. When `verify exec` exits 2 naming an `unknown flag`, the CLI is older than this skill: print that line, say that this head was not assessed and that a verdict or label still on the pull request is from an earlier assessment, print the goal line, and end the skill; never record that exit as a step's result. Write one `{ kind, exitCode }` entry per step, with the counts you can read, to `.claude/ship/settle/results.json`. A step the tool killed at its timeout, a build among them, is recorded as failed, with a non-zero `exitCode`, and the report names the step and the timeout as the reason. `--record` appends what the CLI itself observed of each run, its exit code and duration, to `.claude/ship/settle/exec.jsonl`, which the validation comment (§6d) reads; only this final verification writes that file, and a round's `verify exec` line (§5c) carries no `--record`.
 
 The judge writes to a temporary file, and the `test -s` line moves it into place only when it holds something. An exit 1 from `verify judge` with a verdict on standard output is a halting verdict, not a failed command: the file is kept, and the assessment reads it. An exit with nothing on standard output leaves an empty file, which the same line removes, so an empty verification record never lands.
 
@@ -498,7 +500,7 @@ Not `glab ci status --live`: it follows the branch pipeline, and GitLab's merge 
 
 Only with `--answer`, and only once the pull request exists (§2). Without it the skill runs nothing in this section. Start nothing, print one line `ANSWER NOT STARTED: <reason>`, and stop, when the platform is not GitHub, or when §2 did not resolve a change. With `--review` or `--create` also given the skill stopped at the flag table, before §1, and never reaches this section.
 
-**Every stop that prints `ANSWER NOT STARTED:` ends the same way**, those of the flag table included: run the one line §11 gives for a stopped answer pass, say nothing about what it prints, and end the skill. Nothing else ends the settle meter's run for a pass that stops here.
+**Every stop that prints `ANSWER NOT STARTED:` ends the same way**, those of the flag table included: run the one line §11 gives for a stopped answer pass, say nothing about what it prints, print the goal line, and end the skill. Nothing else ends the settle meter's run for a pass that stops here.
 
 With `--answer` and no comment named after it, list the pull request's comments, print what the line printed, then `ANSWER NOT STARTED: no comment was named`, and stop. This comes before the tree check, so listing needs no clean tree and clears nothing.
 
@@ -882,3 +884,5 @@ Print its output verbatim, and nothing when it prints nothing. On a non-zero exi
 Then close with the one line that matters for *this* change: once the PR merges, run `openspec archive <this-change>`. Archive **after** the merge, not before: a change archived first can no longer be resolved, and the verdict then has no change to assess. Interlock does not archive for you, and nothing downstream will notice if nobody does.
 
 If `drift` reports nothing, say nothing. A clean lifecycle does not need a paragraph.
+
+Then the goal line, as the pass's last line. It is printed all the same when drift reports nothing.

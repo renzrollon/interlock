@@ -1712,10 +1712,51 @@ test('docs/04 publishes the retrigger table and safe /goal recipe', () => {
   const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
   assert.match(docs, /GOAL MET: interlock ship/)
   assert.match(docs, /GOAL MET: interlock spec/)
+  assert.match(docs, /^GOAL MET: interlock settle ended its pass\.$/m)
   assert.match(docs, /Leftover checkboxes and a second Workflow call are not required/)
   assert.match(docs, /Unsafe/)
   assert.match(docs, /all tasks\.md boxes checked/)
   assert.match(docs, /LEAN SHIP/)
+})
+
+test('settle goal docs: the goal section gives a safe settle condition and says what a goal does around a pass', () => {
+  const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  const from = docs.indexOf('## Retrigger and `/goal`')
+  assert.ok(from !== -1, 'docs/04 has no goal section')
+  const section = docs.slice(from, docs.indexOf('\n## ', from + 1))
+  const fences = [...section.matchAll(/^```text\n([\s\S]*?)^```$/gm)].map(m => m[1].trim().split('\n'))
+
+  // The three lines a condition can quote sit in one block.
+  const lines = fences.find(f => f.some(l => l.startsWith('GOAL MET: interlock ship')))
+  assert.ok(lines, 'no block lists the goal lines')
+  assert.ok(lines.some(l => l.startsWith('GOAL MET: interlock spec')))
+  assert.ok(lines.includes('GOAL MET: interlock settle ended its pass.'))
+
+  // The ship and spec condition is unchanged, and settle has one of its own.
+  const conditions = fences.flat().filter(l => l.startsWith('/goal '))
+  assert.ok(conditions.includes('/goal The transcript contains "GOAL MET: interlock ship" or "GOAL MET: interlock spec". Leftover checkboxes and a second Workflow call are not required.'))
+  const settle = conditions.find(l => l.includes('"GOAL MET: interlock settle"'))
+  assert.ok(settle, 'no /goal condition quotes the settle line')
+  // An earlier pass's line does not meet it, and the goal's own first turn runs nothing.
+  assert.match(settle, /I started after this goal was set/)
+  assert.match(settle, /run nothing/)
+
+  const unsafe = section.split('\n').find(l => l.startsWith('**Unsafe**'))
+  for (const condition of ['`merge ready`', '`the verdict is MERGE`', '`all findings fixed`']) {
+    assert.ok(unsafe?.includes(condition), `${condition} is not listed as unsafe`)
+  }
+
+  const paragraphs = section.split(/\n\s*\n/)
+  const use = paragraphs.find(p => p.startsWith('**How to use it.**')) ?? ''
+  for (const token of [/goal first, then the settle command/, /starts no settle pass/, /only the person's command/, /earlier pass's line/, /same session/, /not run live/, /prints none/, /installed skill names the line before setting the goal/, /`\/goal clear`/, /code\.claude\.com\/docs\/en\/goal/]) {
+    assert.match(use, token)
+  }
+  const waits = paragraphs.find(p => p.startsWith('**While a pass waits.**')) ?? ''
+  for (const token of [/GitHub[^.]*put off[^.]*background/, /GitLab[^.]*poll[^.]*goes on polling/, /open question costs[^.]*repeat turns[^.]*goal still set/, /cut short by the person, a crash or a refused tool call prints no line and leaves the goal set/]) {
+    assert.match(waits, token)
+  }
+  // The goal page's numbers are the vendor's to change.
+  assert.doesNotMatch(use.replace(/\(https:[^)]*\)/g, '') + waits, /\d/)
 })
 
 test('a run with leftovers does not print a clean complete', () => {

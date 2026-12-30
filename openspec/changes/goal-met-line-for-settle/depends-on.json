@@ -1,0 +1,24 @@
+{
+  "schema": "interlock.depends-on/1",
+  "dependsOn": [
+    {
+      "change": "answer-a-posted-review-in-settle",
+      "why": "the answer-pass pointer edits the stop rule that change added, and leans on its requirement that a stop before the fix round ends the skill",
+      "recordedAt": "2026-12-30T03:16:29.847Z",
+      "specs": [
+        {
+          "path": "specs/hooks/settle-meter/spec.md",
+          "sha256": "783b7063c0697efeefcc91bba678812a623b28f29e05150c849c03e4f00266e8"
+        },
+        {
+          "path": "specs/review/posted-review-answer/spec.md",
+          "sha256": "85eeab0ae782675a1d7813813397e9fcb261d8306c556a28f364c9692fa5b0b2"
+        },
+        {
+          "path": "specs/review/settle-loop/spec.md",
+          "sha256": "8b865fa04251e2ae0b4b35982be9c748938e481778e40b5871f58f436858fdbd"
+        }
+      ]
+    }
+  ]
+}

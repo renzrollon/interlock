@@ -1,0 +1,93 @@
+{
+  "schema": "interlock.run-evidence/1",
+  "runId": "c2fe1d1f-5620-4304-97eb-f246f2da002b",
+  "change": "goal-met-line-for-settle",
+  "base": "f718d7636fa3ee39f2199f49ac40bfcdd644f373",
+  "writtenAt": "2026-12-30T03:44:12.501Z",
+  "cliVersion": "1.28.1",
+  "review": false,
+  "strict": false,
+  "verify": {
+    "unit": {
+      "status": "green",
+      "exitCode": 0,
+      "counts": {
+        "total": 8734,
+        "passed": 8729,
+        "failed": 0,
+        "skipped": 5
+      }
+    },
+    "typecheck": null,
+    "lint": null,
+    "build": null,
+    "e2e": null
+  },
+  "redProof": null,
+  "paths": [
+    {
+      "path": ".claude-plugin/marketplace.json",
+      "blob": "50dc1b7bb99c273c7744ec0cb377acafbf98ff5b"
+    },
+    {
+      "path": ".claude-plugin/plugin.json",
+      "blob": "d663fa6c66e97c7a9c169b68b3a310f269682b61"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "blob": "afbee4074d797f1f0798b799b6c22e830a75cd98"
+    },
+    {
+      "path": "README.md",
+      "blob": "f06f382103128c03b26db02d7f9a8b56b104e431"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "blob": "e0d5b0b8dd79b9d9f2148add6c30ccdab5e7e6ff"
+    },
+    {
+      "path": "openspec/changes/goal-met-line-for-settle/.openspec.yaml",
+      "blob": "627f6011d88aa0fe906f0195d6e14510b371c8b6"
+    },
+    {
+      "path": "openspec/changes/goal-met-line-for-settle/decisions.md",
+      "blob": "188e4a859ffd864fba8510fea00bb61f14f07214"
+    },
+    {
+      "path": "openspec/changes/goal-met-line-for-settle/depends-on.json",
+      "blob": "b473c04eeae7ff502d05f76333214691baccaf54"
+    },
+    {
+      "path": "openspec/changes/goal-met-line-for-settle/design.md",
+      "blob": "f5208a87f004643f421c204891ee3676a754ef88"
+    },
+    {
+      "path": "openspec/changes/goal-met-line-for-settle/proposal.md",
+      "blob": "5b75c3cdcd2a4ce78526eba5079c6df7babf5c49"
+    },
+    {
+      "path": "openspec/changes/goal-met-line-for-settle/specs/review/merge-request-delivery/spec.md",
+      "blob": "5533cd91100c8ef315581985d204faaf1df6040d"
+    },
+    {
+      "path": "openspec/changes/goal-met-line-for-settle/tasks.md",
+      "blob": "877b03267c16ac91908f9de3ef76222839f73811"
+    },
+    {
+      "path": "package.json",
+      "blob": "f98d586f98604c99d573e8114c61107cf6fa7017"
+    },
+    {
+      "path": "skills/settle/SKILL.md",
+      "blob": "f4e0430e2b770de60f35eb3f43ac32307ec67ebc"
+    },
+    {
+      "path": "test/skills.test.mjs",
+      "blob": "e5ac0d27d0b25e865c1172bb553d07e898497821"
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "blob": "4e8726137099f63de4931d21c3b6df83dbd23f23"
+    }
+  ]
+}
