@@ -6571,6 +6571,12 @@ test('tester: records a step changed leave no verdict', () => {
 
 test('tester: Happy path — the default branch is fetched before its profile is trusted', () => {
   const documents = testerSection('2.')
-  inOrder(documents, ['A linked pull request gets no comment', '\ngit fetch origin\ngit remote set-head origin --auto\n', 'keep the id `target`', '`DEFAULT BRANCH NOT REFRESHED:`'], 'the documents section')
+  inOrder(documents, ['A linked pull request gets no comment', '\ngit fetch origin\ngit remote set-head origin --auto\n', 'run them with the sandbox off', 'keep the id `target`', '`DEFAULT BRANCH NOT REFRESHED:`'], 'the documents section')
   inOrder(testerText(), ['\ngit remote set-head origin --auto\n', '\ninterlock settle proof-brief '], 'the fetch comes before the brief')
+})
+
+test('tester: what an earlier pass left in git is a stop with no verdict, and a cut transcript is kept', () => {
+  holdsAll(testerSection('4.'), [/With `REVIEW RECORDS CHANGED:` it is a stop with no verdict \(§5B of the skill\)/, /Say each name in the report and delete none of them/, /`git fetch origin` of section 2 counts as one, and it is the last/], 'the brief section')
+  holdsAll(testerSection('11.'), [/no `not uploaded:` line and no `not shown whole:` line/, /or any `not shown whole:` line, a transcript the comment cut, run this line too/], 'the removal section')
+  assert.match(sectionOfSkill(skillText('settle'), /^## 3\. /m), /when the sandbox stops it, run it once more with the sandbox off/)
 })

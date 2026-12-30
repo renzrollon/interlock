@@ -435,7 +435,7 @@ The pass then assesses as a pass without `--review` does: a posted record is not
 | `PROOF GROUND MISSING:` | A `prepare` step did not pass or was declined, the scratch directory or the tree record is gone, the brief or a record is not the one its seal was printed for, a step changed one of them, or the test profile changed since the brief |
 | `PROOF STEP SKIPPED:` | A linked gate step whose pull request was not tested; the tester goes on |
 | `PROOF STEP NOT RUN:` | A step that could not start, or one refused the sandbox off; the tester goes on, unless it is a `prepare` step |
-| `REVIEW RECORDS CHANGED:` | A record the assessment reads was changed, or a name it hands git (`HEAD`, the target or the default branch) leads elsewhere, so there is no verdict and no label. A step did it, or you did by a commit or a fetch while the tester ran: fetch and run the skill again |
+| `REVIEW RECORDS CHANGED:` | A record the assessment reads was changed, or a name it hands git (`HEAD`, the target or the default branch) leads elsewhere, so there is no verdict and no label. A step did it, or you did by a commit or a fetch while the tester ran: fetch and run the skill again. A `refs/replace/` entry, a graft (`.git/info/grafts`) and a branch or tag called `origin/<target>` stay until you delete them (`git replace -d`, `git branch -D`, `git tag -d`), and every pass stops on them before anything runs. A `blob`, `tree` or `commit` named there is an object whose file was rewritten: clone the repository again |
 | `PROOF NOT CHECKED:` | The session's record or a step's record did not hold up |
 | `PROOF NOT UPLOADED:` | The scan refused a file or a text |
 | `PROOF FILE CHANGED:` | A file differs from the one that was scanned |

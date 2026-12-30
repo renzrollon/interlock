@@ -186,6 +186,14 @@ covered by task 2.3
 
 covered by task 5.11
 
+#### Scenario: Edge case — a fence inside a longer fence
+
+- **GIVEN** a plan with a block of four backticks that holds one line of three, a line that begins with a code span of three backticks, and a test case after each
+- **WHEN** the plan is read
+- **THEN** both test cases are found, and a heading inside the block is none
+
+covered by task 5.15
+
 #### Scenario: Edge case — a test case names a recipe the profile does not hold
 
 - **GIVEN** a plan whose `TC-03` carries `Capture: videos` and a profile with no such recipe
@@ -196,7 +204,7 @@ covered by task 2.3
 
 ### Requirement: The brief SHALL print one banner of everything that needs the sandbox off, before anything runs
 
-`proof-brief` SHALL print, before any other line, `TESTER NEEDS:` lines naming every fetch and every step marked `unsandboxed`, and the hosts and ports the gate and the planned recipes declare. With none it SHALL print `TESTER NEEDS: nothing outside the sandbox but the platform's own calls`. The skill SHALL print the banner as printed before it fetches or runs a step.
+`proof-brief` SHALL print, before any other line, `TESTER NEEDS:` lines naming every fetch and every step marked `unsandboxed`, and the hosts and ports the gate and the planned recipes declare. With none it SHALL print `TESTER NEEDS: nothing outside the sandbox but the platform's own calls`. The skill SHALL print the banner as printed before it runs a fetch line of the brief or a step.
 
 #### Scenario: Happy path — two steps, one host and one port
 

@@ -28,6 +28,7 @@ const green = () => {
 function manifest(over = {}) {
   return {
     schema: 'interlock.proof/1',
+    pr: { url: URL.split('#')[0] },
     head: HEAD,
     gateState: 'green',
     tcs: [{ id: 'TC-01', state: 'captured' }, { id: 'TC-02', state: 'captured' }],
@@ -201,10 +202,18 @@ test('proof signal: Edge case — a linked pull request that was not tested', ()
 test('proof signal: the block gives the whole address and a body that differs, whatever it cuts', () => {
   const url = 'https://gitlab.example.com/platform/design-system/-/merge_requests/342#note_2734567890'
   const linked = [{ state: 'not tested' }]
-  const row = comment => formatMergeConfidenceMarkdown(assess(manifest({ linked, comment })), { head: HEAD, base: { ref: 'origin/main', sha: null }, excluded: [] }).split('\n').find(l => l.includes('verify.proof'))
+  const row = comment => formatMergeConfidenceMarkdown(assess(manifest({ pr: { url: url.split('#')[0] }, linked, comment })), { head: HEAD, base: { ref: 'origin/main', sha: null }, excluded: [] }).split('\n').find(l => l.includes('verify.proof'))
   const differs = row({ url, id: 2734567890, bodyMatches: false })
   assert.ok(differs.includes('…'), 'the reason is not cut, so this shows nothing')
   assert.ok(differs.includes(url) && differs.includes('the posted proof comment is not the rendered one'), differs)
   assert.ok(!row({ url, id: 2734567890, bodyMatches: true }).includes('is not the rendered one'))
   assert.match(row(null), /no proof comment was posted/)
+})
+
+test('proof signal: an address that is not on the pull request is not given as the comment', () => {
+  for (const url of ['https://gitlab.example.com/o/other/-/merge_requests/7#note_991', `${URL}#more`, URL.split('#')[0], 'https://example.com/x']) {
+    const { reason, evidence } = reading(manifest({ comment: { url, id: 991, bodyMatches: true } }))
+    assert.match(reason, /was posted, and its recorded address is not on this pull request/, url)
+    assert.ok(![reason, ...evidence].join('\n').includes(url), url)
+  }
 })

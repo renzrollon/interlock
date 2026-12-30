@@ -311,3 +311,10 @@ test('proof manifest: a test case all of whose files were left out is owed', asy
   assert.match(over.tcs[0].reason, /larger than the file bound \(9 bytes\)/)
   assert.match(over.tcs[0].reason, /not UTF-8 text/)
 })
+
+test('proof manifest: Failure — an image in both lists', async () => {
+  const { checkFindings } = await manifestModule()
+  const artefacts = [art('decks/a.png'), art('decks/b.png')]
+  const problems = checkFindings({ record: { ...look('decks/a.png', 'decks/b.png'), unseen: ['decks/b.png'] }, artefacts })
+  assert.deepEqual(problems, ['decks/b.png is in both looked and unseen'])
+})

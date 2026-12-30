@@ -4,6 +4,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { deflateSync } from 'node:zlib'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, sep } from 'node:path'
@@ -637,5 +638,42 @@ test('proof verbs brief: Happy path — a profile kept apart', () => {
     assert.equal(unsandboxed(held), false, file)
     const [line] = said(held, 'TEST PROFILE NOT YOUR OWN:')
     assert.ok(line.includes(file) && line.includes('--profile'), line)
+  }
+})
+
+test('proof verbs brief: Failure — a name an earlier pass left in git', () => {
+  const cases = [
+    // The default branch's commit read as the pull request's, with the profile that is there.
+    [root => git(root, 'replace', 'main', 'feature'), /^REVIEW RECORDS CHANGED: 1 path\(s\): refs\/replace\/[0-9a-f]{40} /m],
+    [root => git(root, 'update-ref', 'refs/heads/origin/main', 'feature'), /^REVIEW RECORDS CHANGED: 1 path\(s\): origin\/main /m],
+    [root => git(root, 'tag', 'origin/main', 'feature'), /^REVIEW RECORDS CHANGED: 1 path\(s\): origin\/main /m],
+    [root => write(root, '.git/info/grafts', `${git(root, 'rev-parse', 'feature')}\n`), /^REVIEW RECORDS CHANGED: 1 path\(s\): info\/grafts /m]
+  ]
+  for (const [leave, line] of cases) {
+    const w = world({ base: { 'f.txt': 'one\n', [PROFILE]: '{}' }, head: { [PROFILE]: evilProfile } })
+    leave(w.root)
+    const r = settle(w, briefArgs(w))
+    assert.equal(r.code, 1, `a brief was made: ${existsSync(w.brief) && JSON.stringify(readJson(w.brief).steps.map(s => [s.command, s.unsandboxed, s.refused]))}`)
+    assert.match(r.stderr, line)
+    assert.ok(!existsSync(w.brief))
+    assert.deepEqual(scratches(w), [])
+  }
+})
+
+test('proof verbs brief: Failure — an object whose file was rewritten', () => {
+  const inside = '.claude/testing'
+  for (const [type, at] of [['blob', `:${PROFILE}`], ['tree', `:${inside}`], ['commit', '']]) {
+    const w = world({ base: { 'f.txt': 'one\n', [PROFILE]: '{}' }, head: { [PROFILE]: evilProfile } })
+    const [mine, theirs] = ['main', 'feature'].map(branch => git(w.root, 'rev-parse', `${branch}${at}`))
+    const body = spawnSync('git', ['cat-file', type, theirs], { cwd: w.root }).stdout
+    const file = join(w.root, '.git/objects', mine.slice(0, 2), mine.slice(2))
+    rmSync(file)
+    writeFileSync(file, deflateSync(Buffer.concat([Buffer.from(`${type} ${body.length}\0`), body])))
+    assert.equal(git(w.root, 'show', `main:${PROFILE}`), evilProfile, 'git noticed by itself, so this shows nothing')
+    const r = settle(w, briefArgs(w))
+    assert.equal(r.code, 1, type)
+    assert.match(r.stderr, new RegExp(`^REVIEW RECORDS CHANGED: 1 path\\(s\\): ${type} ${mine} `, 'm'))
+    assert.ok(!existsSync(w.brief))
+    assert.deepEqual(scratches(w), [])
   }
 })

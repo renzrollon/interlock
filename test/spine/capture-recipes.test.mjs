@@ -568,3 +568,16 @@ test('capture plan: Failure — a gate command the pull request changed', async 
   assert.deepEqual(await added(unit('npm test'), { version: 1, unit: { command: 'npm test' } }), [], 'a target branch with no capture section')
   assert.equal((await added(unit('npm test'), null)).length, 1, 'a target branch with no profile')
 })
+
+test('capture plan: Edge case — a fence inside a longer fence', async () => {
+  const { parseTestCases } = await recipes()
+  const plan = [
+    '````md', '```', '### TC-90 — an example, not a case', '````', '',
+    '### TC-01 — after the block', '- **Capture:** shots', '',
+    '```npm test``` runs first', '',
+    '### TC-02 — after the code span', '',
+    '~~~', '```', '### TC-91 — another example', '~~~', '',
+    '### TC-03 — after the tildes'
+  ].join('\n')
+  assert.deepEqual(parseTestCases(plan).map(t => [t.id, t.recipe]), [['TC-01', 'shots'], ['TC-02', null], ['TC-03', null]])
+})

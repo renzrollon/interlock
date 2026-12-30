@@ -177,9 +177,42 @@ covered by task 3.3
 
 covered by task 4.2
 
+### Requirement: No brief SHALL be made beside a name an earlier pass left in git
+
+While the repository holds a `refs/replace/` entry, a graft, or a branch or tag that git reads before the remote's target branch, `proof-brief` SHALL make no brief and SHALL print `REVIEW RECORDS CHANGED:` naming it, and the skill SHALL write no verdict. The tester's own git calls SHALL read no replaced object.
+
+#### Scenario: Failure — a name an earlier pass left in git
+
+- **GIVEN** a pull request whose test profile marks its own command `unsandboxed`, and a `refs/replace/` entry that puts its head in place of the default branch's commit
+- **WHEN** `proof-brief` runs
+- **THEN** it exits 1 with `REVIEW RECORDS CHANGED:` naming the entry, and leaves no brief and no scratch directory
+- **AND** the same holds for a branch or a tag called `origin/main`, and for a graft
+
+covered by task 5.15
+
+#### Scenario: Failure — an object put in place of the head is not read
+
+- **GIVEN** a `refs/replace/` entry that puts the base in place of the head
+- **WHEN** the merge result is built
+- **THEN** its tree is the one built without the entry
+
+covered by task 5.15
+
+### Requirement: The trusted test profile SHALL be read with each object held to its id
+
+`proof-brief` SHALL read the profile of the default branch from its commit, and SHALL compute the id of the commit, of each directory on the way and of the file from what git holds for them. When one is not the id it was read by, `proof-brief` SHALL make no brief and SHALL print `REVIEW RECORDS CHANGED:` naming the object.
+
+#### Scenario: Failure — an object whose file was rewritten
+
+- **GIVEN** a repository in which the object file of the default branch's test profile, of its directory or of the commit holds the pull request's
+- **WHEN** `proof-brief` runs
+- **THEN** it exits 1 with `REVIEW RECORDS CHANGED:` naming the object, and leaves no brief and no scratch directory
+
+covered by task 5.15
+
 ### Requirement: The default branch SHALL be fetched before its test profile is trusted
 
-Before `proof-brief`, the tester SHALL run `git fetch origin` and `git remote set-head origin --auto`: a step of an earlier pass could have moved what the repository holds of the default branch, whose test profile decides what leaves the sandbox. When the fetch fails, the merge result SHALL NOT be built. When only the second line fails, the tester SHALL print `DEFAULT BRANCH NOT REFRESHED:` and go on.
+Before `proof-brief`, the tester SHALL run `git fetch origin` and `git remote set-head origin --auto` with the sandbox off: a step of an earlier pass could have moved what the repository holds of the default branch, whose test profile decides what leaves the sandbox. When the fetch fails, the merge result SHALL NOT be built. When only the second line fails, the tester SHALL print `DEFAULT BRANCH NOT REFRESHED:` and go on.
 
 #### Scenario: Happy path — the default branch is fetched before its profile is trusted
 

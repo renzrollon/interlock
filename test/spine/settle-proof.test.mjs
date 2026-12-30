@@ -524,3 +524,18 @@ test('proof rules: the summary gives only an address on the pull request', async
     assert.ok(!/evil|\n/.test(line), line)
   }
 })
+
+test('proof rules: Edge case — a transcript the comment cut', async () => {
+  const L = await limits()
+  const logs = [logArtefact(1), logArtefact(2)]
+  const m = manifestOf({ artefacts: logs, tcs: [testCase('TC-01', ['a1', 'a2'])] })
+  const whole = 'q'.repeat(L.maxProofTranscriptChars)
+  const one = await render(m, { transcripts: { a1: whole, a2: `${whole}q` } })
+  assert.deepEqual(one.notWhole, [{ id: 'a2', path: logs[1].path }])
+
+  const many = Array.from({ length: Math.ceil(L.maxProofCommentChars / L.maxProofTranscriptChars) + 1 }, (_, i) => logArtefact(i + 1))
+  const all = await render(manifestOf({ artefacts: many, tcs: [testCase('TC-01', many.map(a => a.id))] }), {
+    transcripts: Object.fromEntries(many.map(a => [a.id, whole]))
+  })
+  assert.deepEqual(all.notWhole.map(a => a.id), many.map(a => a.id))
+})

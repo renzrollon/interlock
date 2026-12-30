@@ -43,7 +43,7 @@ covered by task 3.3
 
 ### Requirement: The session's record SHALL account for every image, and a finding SHALL carry evidence
 
-`--findings <file>` SHALL name a JSON object with `looked`, `unseen`, `checks`, `findings` and `owed`. The verb SHALL refuse it, with `PROOF NOT CHECKED:` and one line per problem, exit 1 and no manifest, when a `look:` image is in neither `looked` nor `unseen`, when either names a path that is no artefact, when a finding's severity is not `blocker` or `suggestion`, or when a finding's `where`, `what` or `evidence`, a check's `check` or `result`, or an owed row's `before` or `what` is empty.
+`--findings <file>` SHALL name a JSON object with `looked`, `unseen`, `checks`, `findings` and `owed`. The verb SHALL refuse it, with `PROOF NOT CHECKED:`, one line per problem, exit 1 and no manifest, when a `look:` image is in neither or both of `looked` and `unseen`, when either names no artefact, when a finding's severity is not `blocker` or `suggestion`, or when a finding's `where`, `what` or `evidence`, a check's `check` or `result`, or an owed row's `before` or `what` is empty.
 
 #### Scenario: Happy path — every image looked at
 
@@ -52,6 +52,14 @@ covered by task 3.3
 - **THEN** the manifest is written with `looked: 2`
 
 covered by task 2.5
+
+#### Scenario: Failure — an image in both lists
+
+- **GIVEN** an image artefact and a record that names it in `looked` and in `unseen`
+- **WHEN** the verb runs
+- **THEN** it exits 1 with `PROOF NOT CHECKED:` and a line naming the image
+
+covered by task 5.15
 
 #### Scenario: Failure — an image nobody looked at
 
@@ -744,7 +752,7 @@ covered by task 3.3
 
 ### Requirement: On GitHub the comment SHALL embed nothing and SHALL list the files for a person
 
-For a GitHub manifest the verb SHALL render no image embed and no upload link. `### Artefacts` SHALL list every image and file with its name, size and hash, under a sentence saying that nothing was uploaded and a person can attach them. The tester's file SHALL keep the `out` directory on GitHub, and on GitLab when a file was not uploaded, and print where it is.
+For a GitHub manifest the verb SHALL render no image embed and no upload link. `### Artefacts` SHALL list every image and file with its name, size and hash, under a sentence saying that nothing was uploaded and a person can attach them. The verb SHALL print `not shown whole:` for each transcript the comment cut. The tester's file SHALL keep the `out` directory on GitHub, and on GitLab when a file was not uploaded or a transcript not shown whole, and print where it is.
 
 #### Scenario: Happy path — a GitHub proof
 
@@ -761,6 +769,15 @@ covered by task 2.7
 - **THEN** it finds `--keep-out` on the GitHub removal line, and `PROOF IMAGES KEPT:` with the directory
 
 covered by task 4.1
+
+#### Scenario: Edge case — a transcript the comment cut
+
+- **GIVEN** a GitLab manifest with every image uploaded, one transcript within its bound and one over it, and then transcripts too long together for the comment
+- **WHEN** the comment is rendered
+- **THEN** the first rendering lists the long one alone as not shown whole, and the second lists every one
+- **AND** the tester's file keeps the `out` directory after a `not shown whole:` line
+
+covered by task 5.15
 
 ### Requirement: The verb SHALL check the platform's rendering and the posted body, and SHALL record the comment's address
 

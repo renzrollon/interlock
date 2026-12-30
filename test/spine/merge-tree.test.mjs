@@ -245,3 +245,19 @@ test('merge tree (guard): writeTreeAt writes a tree id that merge-tree answered'
   assert.equal(readFileSync(join(f.dir, 'f.txt'), 'utf8'), 'target\n')
   assert.equal(readFileSync(join(f.dir, 'g.txt'), 'utf8'), 'head\n')
 })
+
+test('merge tree: Failure — an object put in place of the head is not read', async t => {
+  const f = fixture(t)
+  const { buildMergeTree } = await mergeTree()
+  const build = async name => {
+    const [dir, objects] = [join(f.scratch, name), join(f.scratch, `${name}-objects`)]
+    for (const made of [dir, objects]) mkdirSync(made)
+    const r = await buildMergeTree({ root: f.root, base: f.base, head: f.head, dir, objects })
+    assert.equal(r.state, 'built', r.reason)
+    return { tree: r.mergeTree, files: listFiles(dir).map(f => f.slice(dir.length + 1)).filter(f => !f.startsWith('.git/')) }
+  }
+  const plain = await build('plain')
+  assert.ok(plain.files.includes('g.txt'), 'the head is not in the merge result')
+  git(f.root, 'replace', f.head, f.base)
+  assert.deepEqual(await build('replaced'), plain)
+})

@@ -103,7 +103,7 @@ Then fetch the target branch, so the verdict is judged against what the platform
 git fetch origin <target branch>
 ```
 
-When it was refused or exits non-zero, print `TARGET NOT FETCHED:` with git's first line and go on: what follows is judged against the target as last fetched. With `--tester`, `tester.md` stops the merge result on it.
+It reaches the network: when the sandbox stops it, run it once more with the sandbox off. When it was refused or exits non-zero, print `TARGET NOT FETCHED:` with git's first line and go on: what follows is judged against the target as last fetched. With `--tester`, `tester.md` stops the merge result on it.
 
 Then print the facts the description is written from (§7). Name the change when one resolved (§2); when none did, name none, and the brief prints `Change: none`:
 
