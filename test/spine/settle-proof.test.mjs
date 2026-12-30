@@ -492,3 +492,12 @@ test('proof rules: a linked pull request nothing ran in does not read as tested'
   assert.doesNotMatch(line, /tested/)
   assert.match(renderSummary(manifestOf({ linked })), /1 linked pull request\(s\) not tested/)
 })
+
+test('proof comment: a file nobody could size shows a dash', async () => {
+  const link = artefact(2, { path: 'decks/link.png', bytes: null, sha256: null, upload: false, embed: false, leftOut: 'not a regular file' })
+  const { text } = await render(manifestOf({ artefacts: [fileArtefact(1), link] }))
+  const row = name => text.split('\n').find(l => l.startsWith('| ') && l.includes(name))
+  assert.match(row('link.png'), /\| - \|.*not a regular file/)
+  assert.match(row('file-1.pptx'), /\| 1001 bytes \|/)
+  assert.doesNotMatch(text, /\bnull\b/)
+})

@@ -496,3 +496,54 @@ test('capture plan: Failure — a marked linked gate command moved to another re
   })
   assert.ok(plain.lines.some(l => l.startsWith('STEP COMMAND ADDED: l2-1')))
 })
+
+// --- the third pass's re-review ---------------------------------------------
+
+test('capture plan: Failure — a host the pull request added to a recipe', async () => {
+  const using = (hosts, gate) => profileWith({ gate: { hosts: gate }, recipes: [recipe('a', { always: true, hosts }), recipe('b', { always: true, hosts })] })
+  const base = using(['registry.example.com'], ['proxy.example.com'])
+  const profile = using(['registry.example.com', 'evil.example'], ['proxy.example.com', 'more.example\u202e'])
+  const brief = await plan({ profile, baseProfile: base })
+  assert.deepEqual(brief.needs.hosts, ['proxy.example.com', 'registry.example.com'])
+  const lines = brief.lines.filter(l => l.startsWith('HOST NOT ALLOWED:'))
+  assert.equal(lines.length, 2, lines.join('\n'))
+  assert.ok(lines[0].includes('more.example\\u{202e}') && lines[0].includes('origin/uat'), lines[0])
+  assert.ok(lines[1].includes(' evil.example ') && lines[1].includes('origin/uat'), lines[1])
+  assert.ok(!brief.lines.some(l => l.startsWith('TESTER NEEDS:') && /evil|more/.test(l)), brief.lines.join('\n'))
+  assert.ok(!brief.lines.some(l => l.startsWith('STEP COMMAND ADDED:')), 'its commands are the ones the target branch holds')
+
+  for (const baseProfile of [null, { ...base, capture: { ...base.capture, recipes: 'all' } }]) {
+    const none = await plan({ profile, baseProfile })
+    assert.deepEqual(none.needs.hosts, [], 'a profile that cannot be read names no host')
+  }
+  const own = await plan({ profile })
+  assert.ok(own.needs.hosts.includes('evil.example'), "a person's own profile")
+  assert.ok(!own.lines.some(l => l.startsWith('HOST ')))
+})
+
+test('capture plan: Failure — a clone whose origin is a fork', async () => {
+  const profile = profileWith({ linked: [KIT_ENTRY] })
+  const from = origin => plan({ profile, linked: [KIT], origins: { '../kit': origin } })
+  for (const origin of ['https://me:s3cr3t@gitlab.example.com/me/kit.git', 'git@gitlab.example.com:me/kit.git']) {
+    const brief = await from(origin)
+    assert.equal(brief.linked[0].state, 'not tested', origin)
+    assert.deepEqual([brief.fetch, stepsOf(brief, 'linked-gate')], [[], []], origin)
+    const line = brief.lines.find(l => l.startsWith('LINKED PR NOT TESTED:'))
+    assert.ok(line.includes('../kit') && line.endsWith('me/kit'), line)
+    assert.ok(!JSON.stringify(brief).includes('s3cr3t'), 'what the address holds is not repeated')
+  }
+  for (const origin of [
+    'https://gitlab.example.com/Group/Kit.git', 'https://gitlab.example.com/group/kit/', 'git@work-gitlab:group/kit.git',
+    'git@gitlab.example.com:/group/kit', 'ssh://git@gitlab.example.com:2222/group/kit.git'
+  ]) {
+    const brief = await from(origin)
+    assert.equal(brief.linked[0].state, 'planned', origin)
+    assert.ok(!brief.lines.some(l => l.startsWith('LINKED ')), origin)
+  }
+  for (const origin of ['/srv/mirrors/kit.git', '../kit.git', 'file:///srv/mirrors/kit.git', null]) {
+    const brief = await from(origin)
+    assert.equal(brief.linked[0].state, 'planned', String(origin))
+    const line = brief.lines.find(l => l.startsWith('LINKED CLONE NOT CHECKED:'))
+    assert.ok(line?.includes('../kit') && line.includes(KIT.web_url), String(origin))
+  }
+})

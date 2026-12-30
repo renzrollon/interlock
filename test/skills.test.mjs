@@ -6217,6 +6217,12 @@ test('tester file: Happy path — the rules are in the file', () => {
   holdsAll(run, ['unsandboxed', 'never start or stop', /`PROOF STEP SKIPPED:` goes on/, /`PROOF STEP NOT RUN:` goes on/, /For a `prepare` step it is a stop/, /`PROOF GROUND MISSING:` is a stop/, /`prepare` step that did not exit 0.*is a stop/, 'Playwright', 'docker run'], 'the run section')
 })
 
+test('tester file: a host the pull request added is given to no step', () => {
+  const rule = testerSection('4.').split('\n').find(l => l.includes('`HOST NOT ALLOWED:`'))
+  assert.ok(rule, 'no rule for HOST NOT ALLOWED:')
+  holdsAll(rule, [/`HOST NOT ALLOWED:`[^.]*in the report/, /no host but those the `TESTER NEEDS: hosts:` line names/], 'the host rule')
+})
+
 test('tester file: Failure — a prepare step fails', () => {
   const run = testerSection('6.')
   const rule = run.split('\n').find(l => l.startsWith('- A `prepare` step'))

@@ -547,3 +547,17 @@ test('proof verbs brief: Failure — a profile text that holds a line separator 
     assert.deepEqual(readJson(w.brief).fetch, [])
   }
 })
+
+test('proof verbs brief: Failure — a clone whose origin is a fork', () => {
+  const w = linkedWorld()
+  const kit = join(w.dir, 'kit')
+  git(kit, 'remote', 'set-url', 'origin', 'git@github.com:me/kit.git')
+  const fork = planned(w, w.extra)
+  assert.equal(fork.linked[0].state, 'not tested')
+  assert.deepEqual(fork.fetch, [])
+  assert.ok(fork.lines.some(l => l.startsWith('LINKED PR NOT TESTED:') && l.includes('me/kit')), fork.lines.join('\n'))
+  git(kit, 'remote', 'set-url', 'origin', 'git@github-work:o/kit.git')
+  assert.equal(planned(w, w.extra).linked[0].state, 'planned')
+  git(kit, 'remote', 'remove', 'origin')
+  assert.ok(planned(w, w.extra).lines.some(l => l.startsWith('LINKED CLONE NOT CHECKED:')))
+})

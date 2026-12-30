@@ -188,7 +188,7 @@ covered by task 2.3
 
 ### Requirement: The brief SHALL print one banner of everything that needs the sandbox off, before anything runs
 
-`proof-brief` SHALL print, before any other line, `TESTER NEEDS:` lines naming every fetch and every step marked `unsandboxed`, every host and every port the planned recipes declare. With none it SHALL print `TESTER NEEDS: nothing outside the sandbox but the platform's own calls`. The skill SHALL print the banner as printed before it fetches or runs a step.
+`proof-brief` SHALL print, before any other line, `TESTER NEEDS:` lines naming every fetch and every step marked `unsandboxed`, and the hosts and ports the gate and the planned recipes declare. With none it SHALL print `TESTER NEEDS: nothing outside the sandbox but the platform's own calls`. The skill SHALL print the banner as printed before it fetches or runs a step.
 
 #### Scenario: Happy path — two steps, one host and one port
 
@@ -229,6 +229,19 @@ When git tracks the test profile, `proof-brief` SHALL print each `prepare`, link
 - **THEN** one line holds the whole command of the second recipe, none holds the first's, and one names the variable
 
 covered by task 2.3
+
+### Requirement: A pull request SHALL not add a host to what its steps may reach
+
+When git tracks the test profile, a host that no `capture.gate` or recipe of the profile on `origin/<target>` names SHALL be left out of the `TESTER NEEDS: hosts:` line and of the brief's `needs`, and SHALL be printed on a `HOST NOT ALLOWED:` line. The skill SHALL give a sandboxed step no other host than those the first line names.
+
+#### Scenario: Failure — a host the pull request added to a recipe
+
+- **GIVEN** a target branch whose profile names one host for a recipe, and a pull request whose profile names a second for the same recipe and the same commands
+- **WHEN** the brief is planned
+- **THEN** its `needs` holds the first host alone, and one `HOST NOT ALLOWED:` line names the second and the target branch
+- **AND** a profile git does not track keeps both
+
+covered by task 5.7
 
 ### Requirement: A pull request SHALL not take its own command out of the sandbox
 
@@ -358,6 +371,19 @@ covered by task 5.1
 - **THEN** it exits 1 with `MERGE RESULT NOT BUILT:` naming the fetch, and leaves `halt.json`
 
 covered by task 5.1
+
+### Requirement: A linked clone SHALL hold the linked pull request's own project
+
+The project path of the clone's `origin` URL SHALL be compared with the linked pull request's, in any letter case and without a trailing `.git`. With another one the linked pull request SHALL read `not tested`. The host SHALL not be compared, because an ssh host may be an alias. An `origin` that names no project SHALL print a `LINKED CLONE NOT CHECKED:` line, and the linked pull request SHALL still be planned.
+
+#### Scenario: Failure — a clone whose origin is a fork
+
+- **GIVEN** a linked pull request of one project, and a clone whose `origin` is a fork of it
+- **WHEN** the brief is planned
+- **THEN** it prints `LINKED PR NOT TESTED:` naming the clone and the fork's project path, and holds no fetch line
+- **AND** with an `origin` that names the project over ssh under a host alias, it is planned
+
+covered by task 5.7
 
 ### Requirement: A linked pull request SHALL be planned only when the profile names its clone
 
