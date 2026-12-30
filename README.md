@@ -218,7 +218,7 @@ Every subcommand: [CLI and configuration](docs/07-cli-and-configuration.md).
 | **Skill** / **workflow** | A skill is instructions Claude follows in the conversation, and it can ask you questions. A workflow is a script the Claude Code runtime executes, and it cannot |
 | **Wave** / **lane** | A wave is a batch of tasks that run in parallel; a lane is one agent's slot in it |
 | **Halt** | `ship` stopped, said what finished and what it needs from you. [When it stops](docs/04-when-it-stops.md) decodes each one |
-| **Settle** | `/interlock:settle`: opens or updates the pull request and labels it with the CLI's merge verdict. With `--review` it first reviews the diff and fixes the findings in rounds. It never merges |
+| **Settle** | `/interlock:settle`: opens or updates the pull request and labels it with the CLI's merge verdict. With `--review` it first reviews the diff and fixes the findings in rounds. With `--answer <comment>` it fixes, in one round, what a posted review comment found, and replies. It never merges |
 | **Verdict** | `MERGE`, `HUMAN` or `BLOCK`, computed by `interlock merge-confidence` from the evidence a run and a review left. The worst signal wins |
 | **Dimension** / **skeptic** | A dimension is one reviewer's angle on the diff (language, architecture, QA, security…), run blind to the others. A skeptic tries to refute a finding, and may dismiss it only by citing a `file:line` in the diff |
 | **Conformance** | Every scenario in the change's delta specs, asked as a question of what was built. It asks and never rules. Part of `ship --strict` |
@@ -331,7 +331,7 @@ Interlock makes no network request of its own and reads no credential. The plugi
 The plugin puts all four on Claude Code's `PATH`, and `openspec` too when it provisioned it. To put the four on yours:
 
 ```bash
-npm install --location=global @renzrollon/interlock@1.28.1
+npm install --location=global @renzrollon/interlock@1.28.2
 ```
 
 The reference and every environment variable are in [07 — CLI and configuration](docs/07-cli-and-configuration.md).

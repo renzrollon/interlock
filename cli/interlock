@@ -1487,12 +1487,13 @@ function parseArgs(argv) {
       out.flags.changed = vals
       continue
     }
-    if (key === 'mode' || key === 'required' || key === 'exclude') {
+    if (key === 'mode' || key === 'required' || key === 'exclude' || key === 'comment') {
       // Accumulated rather than last-wins: `--mode solo --mode waves` must reach
       // `decideMode` as an array so it is rejected as contradictory, not silently
       // resolved to the last flag. A single `--mode solo` stays a scalar string.
       // `pipeline --required` and `--exclude` accumulate for the opposite reason:
       // every name given is kept, and a last-wins parse would drop all but one.
+      // So does `settle answer-comments --comment`.
       const val = next === undefined || next.startsWith('--') ? true : argv[++i]
       out.flags[key] = out.flags[key] === undefined ? val : [].concat(out.flags[key], val)
       continue
