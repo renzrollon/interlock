@@ -20,7 +20,7 @@ This change turns that pass into a flag, `/interlock:settle --tester`, whose eve
 - **Published bounds.** Six new rows in `interlock limits`: the proof comment's size, its embedded images, the images looked at, one file's size, one transcript's size and a step's allowance when the profile gives none.
 - **The manual test plan** may give a test case a `Capture:` line naming a recipe, and `/interlock:fix-tests` may write the `capture` section when it finds the tools.
 
-Nothing changes for a pass without `--tester`: it runs as it does today and reads none of the new files.
+A pass without `--tester` runs as it does today and reads none of the new files, with one line more: `TARGET NOT FETCHED:`, when the fetch of the target branch was refused or failed.
 
 ## Capabilities
 

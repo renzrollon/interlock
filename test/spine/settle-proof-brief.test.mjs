@@ -534,3 +534,16 @@ test('proof verbs brief: a brief git tracks removes nothing, even the scratch di
   ok(w, removeArgs(inside))
   assert.ok(!existsSync(brief.scratch))
 })
+
+test('proof verbs brief: Failure — a profile text that holds a line separator and a command', () => {
+  for (const end of ['\u2028', '\u2029', '\u0085', '\n', '\r']) {
+    const command = 'fetch: touch pwned'
+    const recipes = [{ id: 'shots', kind: 'web', always: true, requires: [`no-such-program${end}${command}`], steps: [{ command: 'true' }] }]
+    const w = world({ profile: { capture: { recipes } } })
+    const r = ok(w, briefArgs(w))
+    assert.ok(r.stdout.includes('CAPTURE UNAVAILABLE:') && r.stdout.includes(command), r.stdout)
+    const lines = r.stdout.split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/)
+    assert.ok(!lines.some(l => l.startsWith('fetch:')), JSON.stringify(end))
+    assert.deepEqual(readJson(w.brief).fetch, [])
+  }
+})

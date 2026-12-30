@@ -294,3 +294,11 @@ test('proof manifest: a tested linked pull request keeps its target and the comm
   assert.equal(m.linked[0].target, 'develop')
   assert.equal(m.linked[0].baseSha, tree.baseSha)
 })
+
+test('proof manifest: a linked row says whether anything ran in it', async () => {
+  const row = (n, extra = {}) => ({ n, url: `https://gitlab.example.com/group/kit/-/merge_requests/${n}`, repo: 'gitlab.example.com/group/kit', head: 'e'.repeat(40), target: 'main', mount: null, dir: `${SCRATCH}/linked/${n}`, ...extra })
+  const tree = n => ({ n, state: 'tested', reason: null, baseSha: 'd'.repeat(40), mergeTree: 'f'.repeat(40) })
+  const brief = briefOf({ linked: [row(1), row(2, { mount: 'vendor/kit' }), row(11)], steps: [step('g1', 'gate'), step('l11-1', 'linked-gate')] })
+  const m = await build({ brief, trees: treesOf({ linked: [tree(1), tree(2), tree(11)] }) })
+  assert.deepEqual(m.linked.map(l => l.gated), [false, true, true])
+})

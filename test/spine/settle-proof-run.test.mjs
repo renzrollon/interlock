@@ -5,7 +5,7 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -622,4 +622,33 @@ test('proof verbs run: a step writes no timing line, in the repository or in the
   const w = world([gate('true')])
   assert.equal(run(w, 'g1').code, 0)
   for (const dir of [w.root, w.scratch]) assert.ok(!existsSync(join(dir, '.claude', 'ship', 'verify-timings.jsonl')), dir)
+})
+
+test('proof verbs run: Failure — a directory above the records replaced by a link to the same files', () => {
+  const command = 'echo ran > "$INTERLOCK_PROOF_ROOT/ran"'
+  const w = tracked({ base: marked(command), head: marked(command) })
+  assert.equal(w.brief.real.state, realpathSync(w.state))
+  // As an earlier step's code could: the same files, now behind a link.
+  const elsewhere = join(dirname(w.root), 'elsewhere')
+  cpSync(w.state, elsewhere, { recursive: true })
+  renameSync(w.state, `${w.state}-moved`)
+  symlinkSync(elsewhere, w.state)
+  const before = readdirSync(elsewhere, { recursive: true }).sort()
+  const r = run(w, 'c-shots-1', ['--seal', sealFrom(w.merged)])
+  assert.equal(r.code, 1)
+  assert.match(r.stderr, /PROOF GROUND MISSING:.*no longer the directory the brief was written for/)
+  assert.match(r.stderr, /the halt record was not written/)
+  assert.ok(!existsSync(join(w.root, 'ran')), 'the step was started')
+  assert.deepEqual(readdirSync(elsewhere, { recursive: true }).sort(), before, 'something was written behind the link')
+})
+
+test('proof verbs run: a step that moves the directory of its own records leaves nothing behind the link', () => {
+  const command = 'S="$INTERLOCK_PROOF_ROOT/.claude/ship/proof"; cp -R "$S" "$INTERLOCK_PROOF_ROOT/../elsewhere" && mv "$S" "$S-moved" && ln -s "$INTERLOCK_PROOF_ROOT/../elsewhere" "$S"'
+  const w = tracked({ base: marked(command), head: marked(command) })
+  const r = run(w, 'c-shots-1', ['--seal', sealFrom(w.merged)])
+  assert.equal(r.code, 1)
+  assert.match(r.stderr, /PROOF GROUND MISSING:.*the directory of the records/)
+  const elsewhere = join(dirname(w.root), 'elsewhere')
+  assert.ok(existsSync(join(elsewhere, 'brief.json')), 'the step did not move it, so this case shows nothing')
+  assert.ok(!existsSync(join(elsewhere, 'exec')) && !existsSync(join(elsewhere, 'halt.json')))
 })

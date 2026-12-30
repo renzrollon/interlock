@@ -116,8 +116,8 @@ Optional. Only `/interlock:settle --tester` reads it: it says how to make pictur
 | `prepare` | Commands that make the merged tree able to run, in order, before anything else. A failed one stops the tester |
 | `gate` | What the project's own gate steps (from `unit`, `build` and the other sections) need: `unsandboxed` names their kinds, `hosts` and `ports` what they reach |
 | `recipes` | Each with a unique `id`, a `kind`, at least one `steps` entry, and optionally `always`, `requires`, `hosts`, `ports` and, for a `document` recipe, `corrections`. A recipe runs when a test case's `Capture:` line names it or when `always` is true |
-| `linked` | One entry per repository a linked pull request may be in: `repo`, the local `clone`, an optional `mount` inside the merged tree (two linked pull requests never share one: the second is not tested), and its `gate` commands |
-| `privacy` | `allow` holds texts the scan lets through, which is a person's word that they may be published; `deny` holds texts that must not be |
+| `linked` | One entry per repository a linked pull request may be in: `repo`, the local `clone`, an optional `mount` inside the merged tree (two linked pull requests never share one: the second is not tested), and its `gate` commands. With neither a `gate` nor a `mount` nothing runs in it, and the comment says so |
+| `privacy` | `allow` holds texts the scan lets through, which is a person's word that they may be published; `deny` holds texts that must not be. When git tracks the profile, what the target branch denies stays denied, and each `allow` value it does not hold is printed |
 
 A step is `{ command, cwd, timeout_ms, unsandboxed }`; `cwd` stays inside the tree. The five kinds are `web`, `document`, `terminal`, `server` and `image-build`. `requires` names a program on PATH or, with a `/`, a path under the working copy; a missing one makes the recipe unavailable. `corrections` names `one-slide-copies`, `colour-profile`, `text-insets` or `bullets`, and a recipe that declares one must keep an uncorrected `.raw.` render.
 

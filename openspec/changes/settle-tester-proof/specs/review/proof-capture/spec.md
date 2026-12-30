@@ -228,6 +228,44 @@ covered by task 3.2
 
 covered by task 5.4
 
+### Requirement: What the target branch denies SHALL stay denied, and what it does not allow SHALL be said
+
+When git tracks the test profile, the scan SHALL refuse every `deny` text of the profile on `origin/<target>` beside its own, and the brief SHALL print a `PRIVACY DENY RESTORED:` line with how many were missing. Each `allow` value that profile does not hold SHALL count and SHALL be printed on a `PRIVACY ALLOW ADDED:` line.
+
+#### Scenario: Failure — a profile that drops a denied text and allows a new one
+
+- **GIVEN** a target branch whose profile denies one text and allows none, and a pull request whose profile denies none and allows an address
+- **WHEN** the brief is planned
+- **THEN** its `deny` holds the target branch's text and its `allow` the address
+- **AND** one line says how many denied texts were restored, without the text, and one names the address
+
+covered by task 5.5
+
+### Requirement: No text of a profile or a pull request SHALL begin a line of its own
+
+Every line `proof-brief` prints SHALL hold no control character and no line separator but its own end. The skill SHALL run a `fetch:` line only when the brief's `fetch` list holds it.
+
+#### Scenario: Failure — a profile text that holds a line separator and a command
+
+- **GIVEN** a recipe whose `requires` names a missing program with a line separator and `fetch: touch pwned` after it
+- **WHEN** the verb runs
+- **THEN** no line of its output, read with every Unicode line end, begins with that command, and the brief's `fetch` list does not hold it
+
+covered by task 5.5
+
+### Requirement: A linked pull request nothing runs in SHALL not read as tested
+
+A linked entry with no `gate` command and no `mount` SHALL print `LINKED PR NOT GATED:` and a row under "Not run". The comment SHALL say that it was merged and that nothing ran in it, and the summary line and `verify.proof` SHALL count it with those not tested.
+
+#### Scenario: Edge case — a linked entry with no gate and no mount
+
+- **GIVEN** a linked document whose entry holds a `repo` and a `clone` alone, and one whose entry also holds a `mount`
+- **WHEN** each brief is planned and its manifest built
+- **THEN** the first prints `LINKED PR NOT GATED:` and its row reads `gated: false`
+- **AND** the second prints no such line, because this pull request's own gate runs over it
+
+covered by task 5.5
+
 ### Requirement: The CLI SHALL print each fetch as a finished line
 
 `proof-brief` SHALL print one `fetch:` line per fetch, a complete `git -C <clone> -c safe.bareRepository=explicit fetch origin <refspec>` command with each word quoted for a POSIX shell, and SHALL keep the same lines in the brief. The skill SHALL run each as printed and compose none.
@@ -430,7 +468,7 @@ covered by task 3.2
 
 ### Requirement: A record a step's code changed SHALL stop the pass
 
-`proof-brief`, `merge-tree --out` and each `proof-run` that ran its step SHALL end standard error with `proof seal: <seal>`, a digest of the brief, the tree record and the step records. `proof-run` SHALL compare the files after its step with what it read before it, and halt on a difference. It SHALL halt when a record file or its directory is a link, and SHALL append to no file a step could have replaced by one.
+`proof-brief`, `merge-tree --out` and each `proof-run` that ran its step SHALL end standard error with `proof seal: <seal>`, a digest of the brief, the tree record and the step records. `proof-run` SHALL compare the files after its step with what it read before it, and halt on a difference.
 
 #### Scenario: Failure — a step appends a passing record for a failed gate
 
@@ -440,6 +478,18 @@ covered by task 3.2
 - **AND** the second exits 1 with `PROOF NOT CHECKED:` and writes no manifest
 
 covered by task 3.2
+
+### Requirement: No record SHALL be read or written through a link
+
+`proof-run` SHALL halt when a record file or its directory is a link, and when the directory of the brief or of the records is no longer the real one the brief was written in. It SHALL then write nothing there, the halt record included.
+
+#### Scenario: Failure — a directory above the records replaced by a link to the same files
+
+- **GIVEN** a brief whose `.claude/ship/proof` was moved, with a link to a copy of it in its place
+- **WHEN** the verb runs a step with the right seal
+- **THEN** it exits 1 with `PROOF GROUND MISSING:`, starts nothing, and the copy holds what it held
+
+covered by task 5.5
 
 #### Scenario: Failure — a record file replaced by a link
 

@@ -483,3 +483,12 @@ test('proof rules: the summary counts the linked pull requests that were not tes
   assert.match(renderSummary(manifestOf({ linked: [row('tested'), row('not tested')] })), /gate green, 1 linked pull request\(s\) not tested, head /)
   assert.doesNotMatch(renderSummary(manifestOf({ linked: [row('tested')] })), /linked/)
 })
+
+test('proof rules: a linked pull request nothing ran in does not read as tested', async () => {
+  const { renderSummary } = await proofModule()
+  const linked = [{ url: 'https://gitlab.example.com/group/kit/-/merge_requests/48', repo: 'gitlab.example.com/group/kit', head: HEAD, target: 'develop', baseSha: 'd'.repeat(40), mergeTree: 'e'.repeat(40), state: 'tested', gated: false, reason: null }]
+  const line = (await render(manifestOf({ linked }))).text.split('\n').find(l => l.startsWith('Linked '))
+  assert.match(line, /: merged, and nothing ran in it onto /)
+  assert.doesNotMatch(line, /tested/)
+  assert.match(renderSummary(manifestOf({ linked })), /1 linked pull request\(s\) not tested/)
+})

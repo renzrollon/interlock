@@ -432,3 +432,30 @@ test('capture plan: the brief says whose code runs outside the sandbox, right ab
   assert.match(lines[at - 1], /pull request's own code can run in each of these, outside the sandbox/)
   assert.ok((await plan()).lines.every(l => !/own code can run/.test(l)), 'said with nothing to say it of')
 })
+
+test('capture plan: Failure — a profile that drops a denied text and allows a new one', async () => {
+  const capture = privacy => ({ recipes: [], privacy })
+  const base = profileWith(capture({ allow: ['Demo Author'], deny: ['Project Heron'] }))
+  const own = profileWith(capture({ allow: ['Demo Author', 'bob@corp-mail.dev'], deny: [] }))
+  const brief = await plan({ profile: own, baseProfile: base })
+  assert.deepEqual(brief.privacy, { allow: ['Demo Author', 'bob@corp-mail.dev'], deny: ['Project Heron'] })
+  const said = brief.lines.filter(l => l.startsWith('PRIVACY '))
+  assert.equal(said.length, 2, said.join('\n'))
+  assert.match(said[0], /^PRIVACY ALLOW ADDED: "bob@corp-mail\.dev" .*origin\/uat/)
+  assert.match(said[1], /^PRIVACY DENY RESTORED: 1 text\(s\)/)
+  assert.ok(!brief.lines.some(l => l.includes('Project Heron')), 'a denied text is printed')
+  assert.deepEqual((await plan({ profile: own })).lines.filter(l => l.startsWith('PRIVACY ')), [], "a person's own profile")
+  assert.equal((await plan({ profile: own, baseProfile: null })).lines.filter(l => l.startsWith('PRIVACY ALLOW ADDED:')).length, 2)
+})
+
+test('capture plan: Edge case — a linked entry with no gate and no mount', async () => {
+  const { gate: _gate, ...bare } = KIT_ENTRY
+  const brief = await plan({ profile: profileWith({ linked: [bare] }), linked: [KIT] })
+  assert.equal(brief.linked[0].state, 'planned')
+  assert.ok(brief.lines.some(l => l.startsWith(`LINKED PR NOT GATED: ${KIT.web_url} `)), brief.lines.join('\n'))
+  assert.ok(brief.notRun.some(r => r.what === KIT.web_url && /nothing runs in it/.test(r.why)))
+  for (const entry of [{ ...bare, mount: 'vendor/kit' }, KIT_ENTRY]) {
+    const other = await plan({ profile: profileWith({ linked: [entry] }), linked: [KIT] })
+    assert.ok(!other.lines.some(l => l.startsWith('LINKED PR NOT GATED:')), JSON.stringify(entry))
+  }
+})

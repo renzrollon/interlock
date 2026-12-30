@@ -55,6 +55,8 @@ Tasks 3.1 to 3.4 run in order: each adds its verbs to the same family list, usag
 
 - [x] 5.4 The second review pass. A case for each of its three fixes: `--unfetched target`, a record or its directory replaced by a link, and a brief that names a directory `proof-brief` cannot have made. And its suggestions: a gate step's `env` joins its mark, a line above the `sandbox off:` lines says whose code runs there, the summary and `verify.proof` count the linked pull requests not tested, `--keep-out` keeps no `out` without a file, and the pages. Verify: `node --test test/spine/capture-recipes.test.mjs test/spine/settle-proof-run.test.mjs test/spine/settle-proof-brief.test.mjs test/spine/settle-proof.test.mjs test/spine/merge-confidence-proof.test.mjs test/skills.test.mjs`
 
+- [x] 5.5 The findings on the commits of 5.4: `oneLine` ends no line at any Unicode line end, and the skill runs only a fetch the brief holds; `privacyOf` keeps the target branch's `deny` and prints each new `allow`; a linked entry with no gate and no mount says that nothing ran in it; the brief keeps the real paths of its records' directories, and `proof-run` writes nothing when one moved; `TARGET NOT FETCHED:` in the specs, the proposal and the changelog. Verify: `node --test test/spine/capture-recipes.test.mjs test/spine/settle-proof-run.test.mjs test/spine/settle-proof-brief.test.mjs test/spine/settle-proof.test.mjs test/spine/proof-manifest.test.mjs test/spine/merge-confidence-proof.test.mjs test/skills.test.mjs`
+
 ## Workflow follow-up
 
 - One live `--tester` pass on a GitLab merge request and one on a GitHub pull request, to turn the `not exercised` marks into observed lines.

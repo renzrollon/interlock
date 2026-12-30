@@ -138,6 +138,18 @@ covered by task 3.3
 
 covered by task 4.2
 
+### Requirement: A target branch that was not fetched SHALL be said, on every pass
+
+When the skill's own fetch of the target branch is refused or exits non-zero, the skill SHALL print `TARGET NOT FETCHED:` with git's first line and go on against the target as last fetched. This holds with and without `--tester`.
+
+#### Scenario: Failure — a fetch of the target that was refused
+
+- **GIVEN** the shipped `skills/settle/SKILL.md`
+- **WHEN** the skill suite reads its section 3
+- **THEN** the rule for a refused or failed fetch stands beside the `git fetch` line and prints `TARGET NOT FETCHED:`
+
+covered by task 5.5
+
 ### Requirement: The tester SHALL prove the head the platform holds, from fetched objects
 
 The tester SHALL take the head commit and the target branch from the pull request's own document, written to a file by the platform's CLI, and SHALL type neither. When the head commit is not in the repository it SHALL run the fetch line the brief gives. It SHALL NOT read the working tree, so it SHALL need no clean tree and SHALL prove the platform's head even when the local head differs.

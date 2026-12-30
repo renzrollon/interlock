@@ -6307,7 +6307,13 @@ test('tester file: every verb that can check a seal is given one', () => {
   holdsAll(testerSection('4.'), [/last line of that verb's own output/, /begins `\| `/, /Never leave `--seal` out/], 'the seal rule')
 })
 
+test('settle: Failure — a fetch of the target that was refused', () => {
+  const section = sectionOfSkill(skillText('settle'), /^## 3\. /m)
+  inOrder(section, ['git fetch origin <target branch>', 'refused or exits non-zero', '`TARGET NOT FETCHED:`', 'as last fetched'], 'the fetch of the target')
+})
+
 test('tester file: Failure — a fetch that was refused or failed', () => {
+  holdsAll(testerSection('4.'), [/Run a line only when that list holds it, exactly as printed/, /inside another line is the pull request's, and is not run/], 'which fetch is run')
   holdsAll(testerSection('4.'), [/Keep the `id` of every one that was refused, declined or exited non-zero/, /run none of them another way/], 'the fetch rule')
   holdsAll(testerSection('5.'), [/add `--unfetched <id,id>` before `--out`/, /older target/], 'the merge section')
   // This pull request's own target is fetched by the skill, before there is a brief.
