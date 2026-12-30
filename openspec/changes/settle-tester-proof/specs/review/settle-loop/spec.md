@@ -295,9 +295,21 @@ The tester's file SHALL run `merge-tree --brief .claude/ship/proof/brief.json --
 
 covered by task 4.1
 
+### Requirement: `merge-tree` SHALL empty and delete only a directory `proof-brief` can have made
+
+A commit can hold both a brief and a marker. So `merge-tree` SHALL refuse a scratch directory whose path is not a real one ending in the brief's scratch id with the prefix `interlock-proof-`, one that holds or lies in the repository, and one that holds the home directory. `--remove` SHALL also refuse a brief git tracks.
+
+#### Scenario: Failure — a committed brief that names the working copy
+
+- **GIVEN** a brief whose `scratch` is the repository's own path, and a marker file there that holds the brief's scratch id
+- **WHEN** the verb runs with `--remove`
+- **THEN** it prints `SCRATCH NOT REMOVED:` with the reason, exits 1 and deletes nothing
+
+covered by task 3.1
+
 ### Requirement: `--remove` SHALL delete only a scratch directory that holds the brief's marker
 
-`merge-tree --brief <file> --remove` SHALL delete the brief's scratch directory only when its marker file holds the brief's scratch id, and with `--keep-out` SHALL leave `out` and the marker. With no brief there, or a directory already gone, it SHALL print `nothing to remove:` with which, and exit 0. For a directory with another marker or none, or a brief it cannot read, it SHALL print `SCRATCH NOT REMOVED:` with the reason, delete nothing and exit 1.
+`merge-tree --brief <file> --remove` SHALL delete the brief's scratch directory only when its marker file holds the brief's scratch id, and with `--keep-out` SHALL leave `out` and the marker. With no brief there, or a directory already gone, it SHALL print `nothing to remove:` with which, and exit 0. For any other directory, or a brief it cannot read, it SHALL print `SCRATCH NOT REMOVED:` with the reason, delete nothing and exit 1.
 
 #### Scenario: Happy path — the scratch directory goes
 

@@ -72,13 +72,15 @@ Leave `<change>` out when none resolved, `--plan` out as §3 says, and `--linked
 
 Each `fetch:` line of its output is a finished command. Run it exactly as printed, with the sandbox off. Rewrite no part of it. The brief's `fetch` list holds the same lines in the same order, each with its `id`. Keep the `id` of every one that was refused, declined or exited non-zero, and run none of them another way: section 5 hands them to the CLI.
 
+This pull request's own target has no `fetch:` line, because §3 of the skill fetched it. When the last `git fetch origin <target branch>` of this pass was refused, declined or exited non-zero, keep the id `target` with the others.
+
 ## 5. The merge result
 
 ```bash
 interlock settle merge-tree --brief .claude/ship/proof/brief.json --seal <seal> --out .claude/ship/proof/trees.json
 ```
 
-When a `fetch:` line did not run or failed, add `--unfetched <id,id>` before `--out`, with the ids section 4 kept. The clone may hold an older target, and only this flag keeps a merge onto it from reading as tested. Without such a line, leave the flag out.
+When a `fetch:` line did not run or failed, add `--unfetched <id,id>` before `--out`, with the ids section 4 kept, `target` among them when it is this pull request's own target. The repository or the clone may hold an older target, and only this flag keeps a merge onto it from reading as tested. When every fetch ran, leave the flag out.
 
 Print what it printed, each `LINKED PR NOT TESTED:` line among it. `MERGE RESULT HAS CONFLICTS:` or `MERGE RESULT NOT BUILT:` is a stop.
 

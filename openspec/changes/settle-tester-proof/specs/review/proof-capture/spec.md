@@ -254,7 +254,7 @@ covered by task 5.1
 
 ### Requirement: A fetch that did not run SHALL leave no result that hides it
 
-`merge-tree --out` SHALL take `--unfetched <id,...>`, the ids of the brief's fetches that were refused or failed. A linked pull request one of them was for SHALL read `not tested` with that reason, and one for this pull request SHALL print `MERGE RESULT NOT BUILT:` and exit 1. The skill SHALL pass every such id.
+`merge-tree --out` SHALL take `--unfetched <id,...>`, the ids of the brief's fetches that were refused or failed, and `target` for the skill's own fetch of this pull request's target. A linked pull request one of them was for SHALL read `not tested` with that reason, and one for this pull request SHALL print `MERGE RESULT NOT BUILT:` and exit 1. The skill SHALL pass every such id.
 
 #### Scenario: Failure — a linked target that could not be fetched
 
@@ -413,7 +413,7 @@ covered by task 3.2
 
 ### Requirement: A record a step's code changed SHALL stop the pass
 
-`proof-brief`, `merge-tree --out` and each `proof-run` that ran its step SHALL end standard error with `proof seal: <seal>`, a digest of the brief, the tree record and the step records. `proof-run` SHALL compare the files after its step with what it read before it, and halt on a difference.
+`proof-brief`, `merge-tree --out` and each `proof-run` that ran its step SHALL end standard error with `proof seal: <seal>`, a digest of the brief, the tree record and the step records. `proof-run` SHALL compare the files after its step with what it read before it, and halt on a difference. It SHALL halt when a record file or its directory is a link, and SHALL append to no file a step could have replaced by one.
 
 #### Scenario: Failure — a step appends a passing record for a failed gate
 
@@ -530,7 +530,7 @@ covered by task 2.3
 
 ### Requirement: A gate step SHALL run under the profile's test environment, and no record of a step SHALL reach a ship run
 
-A step of phase `gate` SHALL run with the variables the working copy's profile gives its kind, applied and recorded as `interlock verify exec` does. A linked-gate, prepare or capture step SHALL not take them. `proof-run` SHALL leave the repository's `.claude/ship/verify-timings.jsonl` as it was: the timing line SHALL be written inside the scratch directory.
+A step of phase `gate` SHALL run with the variables the working copy's profile gives its kind, applied and recorded as `interlock verify exec` does. A linked-gate, prepare or capture step SHALL not take them. `proof-run` SHALL leave the repository's `.claude/ship/verify-timings.jsonl` as it was: it SHALL write no timing line.
 
 #### Scenario: Happy path — a suite that needs a variable
 
