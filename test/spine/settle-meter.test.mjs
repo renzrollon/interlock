@@ -1688,6 +1688,10 @@ const UNKEYED_PREFIXES = [
   'git log',
   'git remote',
   'git --literal-pathspecs restore',
+  // Moved pin (change answer-a-posted-review-in-settle, "`answer-cut` SHALL refuse a file git
+  // ignores" of specs/review/posted-review-answer/spec.md): the middle stage of the cut line. It
+  // is the cut's input and draws nothing, as the `git status` before a tree-check does.
+  'git check-ignore',
   'gh pr view',
   'gh pr create',
   'gh pr comment',
@@ -1712,7 +1716,13 @@ const UNKEYED_PREFIXES = [
 // Moved pin (change post-the-proof-beside-the-findings, design D17): the meter keys
 // neither `handoff-check` nor `validation`, and the `validation meter:` guard test
 // pins that their lines draw nothing, as it does for the description verbs.
-const UNKEYED_SETTLE_VERBS = ['description-brief', 'description-check', 'handoff-check', 'validation']
+// Moved pin (change answer-a-posted-review-in-settle, "The settle meter SHALL observe
+// only" of specs/hooks/settle-meter/spec.md): the three answer verbs are unkeyed too,
+// and the `answer meter:` guard test pins that their lines draw nothing.
+const UNKEYED_SETTLE_VERBS = [
+  'description-brief', 'description-check', 'handoff-check', 'validation',
+  'answer-comments', 'answer-cut', 'answer-reply'
+]
 const isUnkeyedSettleVerb = stage => UNKEYED_SETTLE_VERBS.some(v => stage.startsWith(`interlock settle ${v} `))
 
 test('the skill-lines pin: every stage of every fenced line of the settle and review-code skills is keyed or written down', () => {
@@ -1795,6 +1805,99 @@ test('validation meter: the handoff-check, summary and posting lines are unkeyed
       }
     }
   }
+})
+
+test('answer meter: the answer lines draw no row and end no run, and the round files under resolve', () => {
+  const skill = fencedLines('skills/settle/SKILL.md', ['interlock', 'gh'])
+  const lines = skill.filter(l => /\binterlock settle answer-(?:comments|cut|reply)\b/.test(l.line))
+  assert.equal(lines.length, 4, 'the shipped skill carries four fenced answer lines')
+  const s = live(0, false)
+  for (const { line } of lines) {
+    for (const { kind, segment } of settleLines(line)) assert.equal(kind ?? null, null, `${segment} is keyed`)
+    for (const result of [okBash(line, 'ANSWER CUT: 3 entries read'), errBash(line, 1, 'interlock: could not read --posted')]) {
+      cross(s, result, 2)
+      assert.equal(s.phase, 'live', `${line} ended the run`)
+      assert.deepEqual(s.groups, [], `${line} drew a row or opened a section`)
+    }
+  }
+  cross(s, R.BASH_SETTLE_BRIEF, 3)
+  cross(s, okBash('interlock settle fixer-result --result .claude/ship/settle/remediate-r1.json --review .claude/ship/settle/review-r0.json --round 1 --head abc1234 --brief .claude/ship/settle/brief-r1.json', 'ok'), 4)
+  assert.match(R.BASH_SETTLE_BRIEF.command, /remediate-brief .*--round 1\b/)
+  assert.deepEqual(s.groups.map(g => g.key), ['resolve'], 'no round 1 section opens')
+  assert.equal(s.groups[0].rows.length, 2)
+})
+
+// The PR #68 review (rounds 1 and 2): the delta scenarios "an answer pass's round is drawn under
+// `resolve` to its push" and "an answer pass that stops before its round ends at its own drift line".
+
+/** An answer pass whose round was briefed and whose fixer answered: both rows are in `resolve`. */
+function answerRoundBriefed() {
+  const s = live(0, false)
+  cross(s, R.BASH_SETTLE_BRIEF, 3)
+  cross(s, okBash('interlock settle fixer-result --result .claude/ship/settle/remediate-r1.json --review .claude/ship/settle/review-r0.json --round 1 --head abc1234 --brief .claude/ship/settle/brief-r1.json', 'round 1: 1 fixed, 0 not fixed'), 40)
+  return s
+}
+
+test('answer meter: the round is drawn under resolve to its push, and the checks open after it', () => {
+  const s = answerRoundBriefed()
+  cross(s, verifyPlan, 50)
+  cross(s, verifyExec, 420)
+  cross(s, okBash('git commit -m "fix(review): answer the PR #25 review round 1" -m "Refs: #25"'), 425)
+  cross(s, okBash('git push'), 430)
+  assert.deepEqual(s.groups.map(g => g.key), ['resolve'], 'the round opened no section of its own, and no verify group')
+  const kinds = s.groups[0].rows.map(r => r.kind)
+  assert.deepEqual(kinds.slice(-4), ['verify', 'verify', 'git-commit', 'git-push'], kinds.join(', '))
+  const rows = groupRows(s, 'resolve').join('\n')
+  for (const words of ['verify plan · exit 0', 'verify unit · exit 0', 'commit fix(review): answer the PR #25 review round 1', 'push exit 0']) {
+    assert.ok(rows.includes(words), `resolve does not draw ${words}:\n${rows}`)
+  }
+  for (const label of ['round 1', 'verify']) assert.equal(headingAt(settlePaneLines(s, 144), label), -1, `a ${label} group is drawn`)
+
+  cross(s, checksWatch, 440)
+  const lines = settlePaneLines(s, 144)
+  assert.ok(headingAt(lines, 'checks') > headingAt(lines, 'resolve'), 'the checks group opens after resolve')
+  assert.ok(section(lines, 'checks').join('\n').includes('gh pr checks 25 --watch'))
+  assert.equal(s.phase, 'live', 'the push does not end the run')
+})
+
+test('answer meter: a failed push is the round\'s row too, and a push no round briefed draws nothing', () => {
+  const failed = answerRoundBriefed()
+  cross(failed, errBash('git push', 1, 'remote: rejected'), 430)
+  assert.ok(groupRows(failed, 'resolve').join('\n').includes('push exit 1'))
+
+  // `--create` pushes before any briefing: that push and commit are no round's.
+  for (const make of [() => live(0, false), () => Object.assign(freshSettle({ review: false, create: true }), { phase: 'live', startedAt: at(0) })]) {
+    const s = make()
+    cross(s, okBash('git push -u origin feat/x'), 5)
+    cross(s, okBash('git commit -m "chore: something else"'), 6)
+    assert.deepEqual(s.groups, [], 'a push with no remediate-brief line before it drew a row')
+    // A line of `resolve` that is not the round's briefing does not make a later push the round's.
+    cross(s, routing, 7)
+    cross(s, okBash('git push'), 8)
+    assert.ok(!s.groups.some(g => g.rows.some(r => r.kind === 'git-push')), 'resolve without a briefing took a push')
+  }
+})
+
+test('answer meter: an answer pass that stops before its round ends at its own drift line', () => {
+  const stopLine = fencedLines('skills/settle/SKILL.md', ['interlock']).find(l => /^interlock drift --changed "" /.test(l.line))
+  assert.ok(stopLine, 'the shipped skill carries no fenced `interlock drift --changed ""` line for a stopped answer pass')
+  assert.equal(settleLineKind(stopLine.line), 'drift', 'the stopped pass\'s line is the drift line the meter ends a run at')
+
+  const s = live(0, false)
+  const listing = fencedLines('skills/settle/SKILL.md', ['gh']).find(l => /answer-comments .*--list\b/.test(l.line))
+  assert.ok(listing, 'the shipped skill carries no fenced listing line')
+  cross(s, okBash(listing.line, '8121224743  reviewer  OWNER  2026-12-27  412 chars  `## Review`'), 2)
+  assert.equal(s.phase, 'live', 'the listing does not end the run')
+  cross(s, okBash(stopLine.line, json({ root: '.', unarchived: [], stale: { skipped: false, reason: null, broken: [], aging: [] } })), 9)
+  assert.equal(s.phase, 'done', 'the drift line ends the stopped pass')
+  assert.equal(s.endedAt, at(9), 'with the time it ended')
+  const drawn = () => JSON.stringify([textsOf(settlePaneLines(s, 144)), settleStatusText(s, OPEN)])
+  const was = drawn()
+  cross(s, R.BASH_SETTLE_BRIEF, 20)
+  cross(s, okBash('git push'), 21)
+  assert.equal(s.phase, 'done')
+  assert.equal(s.endedAt, at(9))
+  assert.equal(drawn(), was, 'a keyed line after the stop changed what is drawn')
 })
 
 // --- the purity pin ------------------------------------------------------------

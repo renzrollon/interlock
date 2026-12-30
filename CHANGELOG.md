@@ -5,6 +5,12 @@ All notable changes to this project are documented here.
 The format follows Keep a Changelog 1.1.0, and
 this project adheres to Semantic Versioning 2.0.0.
 
+## [Unreleased]
+
+### Added
+
+- `/interlock:settle --answer <comment>` answers a review posted on the pull request: it reads only the conversation comments you name, shows which findings it will brief before any file is edited, runs one fix round with no review behind it, and posts one reply with a row per finding. `--answer-all` also briefs the findings below the default cut. A finding can only point the round at a file whose edit would show in a diff: a path outside the repository, one inside `.git` and one git ignores are refused before any edit, and the `ANSWER CUT TARGETS:` lines name each file the round is pointed at. Three verbs do the deciding: `interlock settle answer-comments`, `answer-cut` and `answer-reply`, and `interlock limits` publishes the reply's size bound.
+
 ## [1.28.1] - 2026-12-28
 
 ### Fixed

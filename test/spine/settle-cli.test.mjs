@@ -53,9 +53,14 @@ const SUBCOMMANDS = [
   'description-brief',
   'description-check',
   // The two commands of change post-the-proof-beside-the-findings (spec: review/validation-comment,
-  // "Both new commands SHALL be members of the `settle` family"): the family is thirteen.
+  // "Both new commands SHALL be members of the `settle` family").
   'handoff-check',
-  'validation'
+  'validation',
+  // The three commands of change answer-a-posted-review-in-settle (spec: review/posted-review-answer,
+  // "The three answer commands SHALL be members of the `settle` family"): the family is sixteen.
+  'answer-comments',
+  'answer-cut',
+  'answer-reply'
 ]
 
 let dir
@@ -141,9 +146,10 @@ test('settle --help prints every subcommand with its flags and exits 0', () => {
 
 test('settle help prints the same usage lines as the exported help, and exits 0', () => {
   // Moved pin (review/validation-comment: "Both new commands SHALL be members of the `settle`
-  // family"): the family is thirteen subcommands, `handoff-check` and `validation` among them.
+  // family"): `handoff-check` and `validation` are among them. Moved again by "The three answer
+  // commands SHALL be members of the `settle` family": sixteen subcommands.
   assert.deepEqual([...SETTLE_SUBCOMMANDS], SUBCOMMANDS)
-  assert.equal(SETTLE_SUBCOMMANDS.length, 13, 'the settle family is thirteen subcommands')
+  assert.equal(SETTLE_SUBCOMMANDS.length, 16, 'the settle family is sixteen subcommands')
   const r = settle('help')
   assert.equal(r.code, 0, `stderr: ${r.stderr}`)
   assert.equal(r.stdout, SETTLE_HELP)

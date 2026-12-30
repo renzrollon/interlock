@@ -560,6 +560,23 @@ test('review capture — each refusal exits 1 with its cause and creates no dire
   refuse('both sources', runReview(tmp, { base, head, extra: ['--run', 'some-run'] }), /separate drafts/)
 })
 
+// PR #68 review, F-d42186f8: `settle answer-cut` writes a record of a review record's shape whose
+// claims nobody adjudicated (spec: review/posted-review-answer, "`review proof` and `evals capture
+// --review` SHALL name a posted record as one").
+test('review capture — a posted review\'s record is refused and creates no directory', () => {
+  const { base, head } = reviewRepo(tmp)
+  const surviving = [FINDINGS[0], FINDINGS[1]]
+  const posted = runReview(tmp, { base, head, findings: { source: 'posted', head, surviving, unsorted: [] } })
+  assert.equal(posted.code, 1, posted.text)
+  assert.match(posted.text, /posted review's record/)
+  assert.match(posted.text, /nobody adjudicated/)
+  assert.equal(existsSync(join(tmp, 'draft')), false, 'no directory')
+  // The marker is what refuses: the same list in an adjudicated record is drafted.
+  const adjudicated = runReview(tmp, { base, head, findings: { head, surviving } })
+  assert.equal(adjudicated.code, 0, adjudicated.text)
+  assert.equal(readDraft(join(tmp, 'draft')).graders.length, 2)
+})
+
 test('review capture — an output directory that already holds a case is refused and left as it was', () => {
   const { base, head } = reviewRepo(tmp)
   mkdirSync(join(tmp, 'draft'))
