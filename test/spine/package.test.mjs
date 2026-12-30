@@ -1113,7 +1113,9 @@ const DIRECTORY_INVENTORY = Object.freeze({
   // LOCAL_CODE_HOOK_COMMAND, LOCAL_CODE_MOD, LOCAL_CODE_NOT_READ, LOCAL_CODE_WORKFLOW.
   counts: Object.freeze({ hooks: 13, hooksModules: 1, hooksFilesNamingModule: 1, workflowScripts: 1, workflowsKey: 1 }),
   // LOCAL_CODE_FILE_TYPE: where files outside the allowed types ship. `LICENSE` is plain text and is no place.
-  fileTypePlaces: Object.freeze(['cli/', 'hooks/', 'lib/', 'workflows/', 'skills/spec/scripts/', 'types/']),
+  // `shared/capture/` holds the four corrections of proof-capture, "The document corrections SHALL each change
+  // one named thing and say what they changed" (change settle-tester-proof).
+  fileTypePlaces: Object.freeze(['cli/', 'hooks/', 'lib/', 'workflows/', 'skills/spec/scripts/', 'types/', 'shared/capture/']),
   // LOCAL_CODE_TOOL_GRANT: every skill and agent that grants beyond Read, Grep, Glob and LS. Only skills/ship/SKILL.md does not.
   toolGrantPaths: Object.freeze([
     'agents/ping.md',

@@ -457,6 +457,34 @@ export const INVENTORY = [
     keys: ['head', 'startHead', 'round', 'rows', 'counts'],
     check: r => (stepOf(r).round === 'none' && stepOf(r).counts.open === 1 ? '' : 'the finding no round took does not read open')
   },
+  // The tester's verbs. The first makes a scratch directory in the system's temporary directory and
+  // the second removes it, so the pair leaves nothing there.
+  {
+    bin: I,
+    argv: ['settle', 'proof-brief', '--pr', '{in}/proof-pr.json', '--changed', 'src/a.mjs', '--out', '{in}/proof/brief.json', '--json'],
+    codes: [0],
+    keys: ['brief', 'scratch', 'steps', 'lines']
+  },
+  {
+    bin: I,
+    argv: ['settle', 'merge-tree', '--brief', '{in}/proof/brief.json', '--remove', '--json'],
+    codes: [0],
+    keys: ['removed', 'kept', 'reason'],
+    check: r => (stepOf(r).removed === true ? '' : 'the scratch directory was not removed')
+  },
+  {
+    bin: I,
+    argv: ['settle', 'proof-run', '--brief', '{in}/settle-proof-brief.json', '--trees', '{in}/settle-proof-trees.json', '--step', 'g9'],
+    codes: [1],
+    check: r => (r.stdout === '' && r.stderr.startsWith('PROOF STEP NOT RUN: g9') ? '' : 'the unknown step was not refused by name')
+  },
+  {
+    bin: I,
+    argv: ['settle', 'proof-check', '--brief', '{in}/settle-proof-brief.json', '--list', '--json'],
+    codes: [0],
+    keys: ['look', 'notLooked', 'files']
+  },
+  { bin: I, argv: ['settle', 'proof', '--manifest', '{in}/settle-proof.json', '--summary', '--json'], codes: [0], keys: ['line'] },
   // The description the settle skill writes: the facts it is written from, and the
   // check of the copy the platform holds, piped in as `gh pr view <id> --json body` prints it.
   {
@@ -683,6 +711,7 @@ function prepare(scratch, repo) {
   git('commit', '-qm', 'init')
   put('src/a.mjs', 'export const x = 1\nexport const y = 2\n')
   git('commit', '-qam', 'second')
+  const headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: work, encoding: 'utf8' }).trim()
 
   input('blocker.json', [{ dimension: 'qa', findings: [{ severity: 'blocker', file: 'src/a.mjs', line: 1, title: 't', description: 'd', evidence: 'src/a.mjs:1' }] }])
   input('empty.json', [])
@@ -743,6 +772,47 @@ function prepare(scratch, repo) {
     surviving: [{ id: 'F-00000001', severity: 'blocker', postedSeverity: 'High', refs: [{ comment: '1', ref: 'H1' }], file: 'src/a.mjs', line: 2, title: 'y is unused' }],
     unsorted: []
   })
+  input('proof-pr.json', { url: 'https://github.com/o/r/pull/7', number: 7, headRefOid: headSha, baseRefName: 'main', body: '' })
+  // A brief of the tester with its scratch directory: no step, and nothing captured.
+  const proofScratch = join(inputs, 'proof-scratch')
+  mkdirSync(join(proofScratch, 'tree'), { recursive: true })
+  writeFileSync(join(proofScratch, '.interlock-proof'), 'smoke\n')
+  input('settle-proof-brief.json', {
+    schema: 'interlock.proof-brief/1',
+    change: null,
+    platform: 'github',
+    pr: { url: 'https://github.com/o/r/pull/7', number: 7, host: 'github.com', project: 'o/r' },
+    head: headSha,
+    target: 'main',
+    base: 'origin/main',
+    root: work,
+    profile: null,
+    scratch: proofScratch,
+    scratchId: 'smoke',
+    tree: join(proofScratch, 'tree'),
+    out: join(proofScratch, 'out'),
+    work: join(proofScratch, 'work'),
+    fetch: [],
+    linked: [],
+    steps: [],
+    recipes: [],
+    tcs: [],
+    needs: { unsandboxed: [], hosts: [], ports: [] },
+    notRun: [],
+    privacy: { allow: [], deny: [] },
+    lines: []
+  })
+  input('settle-proof.json', {
+    schema: 'interlock.proof/1',
+    at: '2026-12-30T00:00:00.000Z',
+    platform: 'github',
+    pr: { url: 'https://github.com/o/r/pull/7', number: 7, host: 'github.com', project: 'o/r' },
+    head: headSha,
+    gateState: 'green',
+    artefacts: [],
+    comment: null
+  })
+  input('settle-proof-trees.json', { schema: 'interlock.merge-tree/1', scratch: proofScratch, main: { state: 'built', head: headSha }, linked: [], lines: [] })
   input('batch.json', batchResults())
   input('lcov.info', 'TN:\nSF:src/a.mjs\nDA:1,1\nDA:2,0\nLF:2\nLH:1\nend_of_record\n')
   input('big.txt', 'x'.repeat(20000))

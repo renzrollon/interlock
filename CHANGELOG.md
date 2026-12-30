@@ -5,6 +5,13 @@ All notable changes to this project are documented here.
 The format follows Keep a Changelog 1.1.0, and
 this project adheres to Semantic Versioning 2.0.0.
 
+## [Unreleased]
+
+### Added
+
+- `/interlock:settle --tester` tests a pull request's merge result, captures proof with the commands of the test profile's new `capture` section, scans every file before anything is published and posts one comment the CLI rendered. `--with <pr-url>` tests a linked pull request beside it. GitLab gets the files uploaded and embedded; on GitHub they are listed and kept on disk. `interlock merge-confidence` and `interlock settle validation` accept `--proof`, which feeds the informational signal `verify.proof` ([15](docs/15-merge-confidence.md#the-proof-comment---tester)).
+- `/interlock:manual-test-plan --out <file>` writes the plan to that file, and a test case may carry a `Capture:` line.
+
 ## [1.28.2] - 2026-12-30
 
 ### Added

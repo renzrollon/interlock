@@ -1,0 +1,372 @@
+// The plan of the settle tester (proof-capture): the `capture` section of the test profile, the
+// steps, the recipes, the banner and the linked pull requests.
+//
+// `lib/capture-recipes.mjs` exports `validateCapture(section) -> string|null`,
+// `identityOf(text) -> { host, project, number }|null`, `parseTestCases(text)`,
+// `planProof({ profile, profilePath, pr, linked, tcs, planReason, changed, scratch, root,
+// captureDir, stepTimeoutMs, headPresent, clones, has }) -> brief` and `CORRECTIONS`. `pr` is the
+// platform's own document and `linked` a list of such documents, in the order of their places.
+// `tcs` is what `parseTestCases` answered. A document with no head commit makes `planProof` throw.
+// Every input is in memory. The module is read through `await import`.
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { planVerification, profileProblem } from '../../lib/verify.mjs'
+
+const recipes = () => import('../../lib/capture-recipes.mjs')
+
+const HEAD = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
+const GITHUB = { url: 'https://github.com/o/r/pull/7', number: 7, headRefOid: HEAD, baseRefName: 'main', body: '' }
+const GITLAB = {
+  web_url: 'https://gitlab.example.com/group/app/-/merge_requests/342',
+  iid: 342,
+  sha: HEAD,
+  target_branch: 'uat',
+  description: ''
+}
+const KIT = {
+  web_url: 'https://gitlab.example.com/group/kit/-/merge_requests/48',
+  iid: 48,
+  sha: 'b'.repeat(40),
+  target_branch: 'develop',
+  description: ''
+}
+const recipe = (id, extra = {}) => ({ id, kind: 'web', steps: [{ command: `node shoot-${id}.mjs` }], ...extra })
+const KIT_ENTRY = { repo: 'gitlab.example.com/group/kit', clone: '../kit', gate: [{ kind: 'unit', command: 'node --test' }] }
+const profileWith = (capture, extra = {}) => ({ version: 1, unit: { command: 'npm test', cwd: 'app' }, ...extra, capture })
+const tcsText = entries =>
+  entries.map(([id, title, rec]) => `### ${id} — ${title}\n\n- **Steps:** open it\n${rec ? `- **Capture:** ${rec}\n` : ''}`).join('\n')
+
+async function plan(overrides = {}, planText) {
+  const { planProof, parseTestCases } = await recipes()
+  return planProof({
+    profile: profileWith({ recipes: [] }),
+    profilePath: '/work/app/.claude/testing/profile.json',
+    pr: GITLAB,
+    linked: [],
+    tcs: planText === undefined ? [] : parseTestCases(planText),
+    planReason: planText === undefined ? 'not given' : null,
+    changed: ['src/a.mjs'],
+    scratch: '/private/tmp/interlock-proof-x',
+    root: '/work/app',
+    captureDir: '/plugin/shared/capture',
+    stepTimeoutMs: 123456,
+    headPresent: true,
+    clones: { '../kit': true },
+    has: () => true,
+    ...overrides
+  })
+}
+
+const stepsOf = (brief, phase) => brief.steps.filter(s => s.phase === phase)
+const recipeOf = (brief, id) => brief.recipes.find(r => r.id === id)
+
+async function refusal(section) {
+  const { validateCapture } = await recipes()
+  return validateCapture(section)
+}
+
+test('capture plan: a valid section is not refused', async () => {
+  const problem = await refusal({
+    prepare: [{ command: 'true', unsandboxed: true }],
+    gate: { unsandboxed: ['unit'], hosts: [], ports: [] },
+    recipes: [recipe('a', { kind: 'document', corrections: ['one-slide-copies', 'colour-profile', 'text-insets', 'bullets'] })],
+    linked: [KIT_ENTRY],
+    privacy: { allow: [], deny: [] }
+  })
+  assert.equal(problem, null)
+})
+
+test('capture plan: Failure — a malformed recipe is refused by name', async () => {
+  const problem = await refusal({ recipes: [recipe('a'), recipe('b', { kind: 'slides' })] })
+  assert.ok(problem.includes('capture.recipes[1].kind'), problem)
+  for (const kind of ['web', 'document', 'terminal', 'server', 'image-build']) assert.ok(problem.includes(kind), kind)
+  assert.match(await refusal({ recipes: [recipe('a'), recipe('a')] }), /capture\.recipes\[1\]\.id/, 'a repeated id')
+  assert.match(await refusal({ recipes: [recipe('a', { steps: [] })] }), /capture\.recipes\[0\]\.steps/, 'no step')
+  assert.match(await refusal({ recipes: [recipe('a', { steps: [{ cwd: '.' }] })] }), /capture\.recipes\[0\]\.steps/, 'no command')
+})
+
+test('capture plan: Failure — corrections on a recipe that is not a document', async () => {
+  const web = await refusal({ recipes: [recipe('a', { corrections: ['bullets'] })] })
+  assert.match(web, /capture\.recipes\[0\]\.corrections/)
+  assert.match(web, /document/)
+  const unknown = await refusal({ recipes: [recipe('a', { kind: 'document', corrections: ['sharpen'] })] })
+  assert.match(unknown, /sharpen/)
+})
+
+test('capture plan: Failure — a kind the planner does not know', async () => {
+  const problem = await refusal({ gate: { unsandboxed: ['docker'] } })
+  assert.ok(problem.includes('capture.gate.unsandboxed[0]'), problem)
+  for (const kind of ['typecheck', 'unit', 'lint', 'build', 'coverage', 'e2e']) assert.ok(problem.includes(kind), kind)
+})
+
+test('capture plan (guard): Edge case — a malformed section does not stop a verification plan', () => {
+  const base = { version: 1, unit: { command: 'npm test' } }
+  const bad = { ...base, capture: 'later' }
+  assert.equal(profileProblem(bad), null)
+  assert.deepEqual(planVerification(bad, { context: 'final' }), planVerification(base, { context: 'final' }))
+})
+
+test('capture plan: Happy path — a suite that binds a port', async () => {
+  const brief = await plan({
+    profile: profileWith({
+      prepare: [{ command: 'cp -R a b', unsandboxed: true }],
+      gate: { unsandboxed: ['unit'], ports: [3000] }
+    })
+  })
+  for (const id of ['p1', 'g1']) assert.equal(brief.steps.find(s => s.id === id).unsandboxed, true, id)
+  assert.match(brief.lines[0], /^TESTER NEEDS: 2 line\(s\) with the sandbox off:.*p1.*g1 \(npm test\)/)
+  assert.ok(brief.lines.includes('TESTER NEEDS: ports: 3000'))
+  assert.deepEqual(brief.needs.ports, [3000])
+})
+
+test('capture plan: Happy path — a GitHub document', async () => {
+  const brief = await plan({ pr: GITHUB })
+  assert.equal(brief.platform, 'github')
+  assert.equal(brief.head, HEAD)
+  assert.equal(brief.target, 'main')
+  assert.equal(brief.base, 'origin/main')
+  assert.equal(brief.pr.number, 7)
+})
+
+test('capture plan: Happy path — a GitLab document', async () => {
+  const brief = await plan()
+  assert.equal(brief.platform, 'gitlab')
+  assert.equal(brief.head, HEAD)
+  assert.equal(brief.target, 'uat')
+  assert.equal(brief.base, 'origin/uat')
+  assert.equal(brief.pr.project, 'group/app')
+  assert.equal(brief.pr.number, 342)
+})
+
+test('capture plan: Failure — a document with no head commit', async () => {
+  const { planProof } = await recipes()
+  assert.ok(planProof)
+  await assert.rejects(plan({ pr: { url: 'https://github.com/o/r/pull/7' } }), /head commit/)
+})
+
+test('capture plan: Happy path — four phases in order', async () => {
+  const brief = await plan(
+    {
+      profile: profileWith({
+        prepare: [{ command: 'npm ci' }],
+        linked: [KIT_ENTRY],
+        recipes: [recipe('decks', { steps: [{ command: 'one' }, { command: 'two' }] })]
+      }),
+      linked: [KIT]
+    },
+    tcsText([['TC-01', 'Deck opens', 'decks']])
+  )
+  assert.deepEqual(brief.steps.map(s => s.id), ['p1', 'g1', 'l1-1', 'c-decks-1', 'c-decks-2'])
+  assert.deepEqual(brief.steps.map(s => s.phase), ['prepare', 'gate', 'linked-gate', 'capture', 'capture'])
+  assert.equal(stepsOf(brief, 'gate')[0].cwd, join(brief.tree, 'app'))
+  assert.equal(brief.tree, join('/private/tmp/interlock-proof-x', 'tree'))
+  for (const s of brief.steps) {
+    assert.ok(s.cwd.startsWith('/private/tmp/interlock-proof-x'), s.id)
+    assert.equal(typeof s.timeoutMs, 'number', s.id)
+  }
+})
+
+test('capture plan: Edge case — end-to-end runs only when the profile enables it', async () => {
+  const coverage = { enabled: true, command: 'npm run cov' }
+  const on = await plan({ profile: profileWith({}, { e2e: { enabled: true, command: 'npm run e2e' }, coverage }) })
+  const off = await plan({ profile: profileWith({}, { e2e: null, coverage }) })
+  assert.ok(on.steps.some(s => s.phase === 'gate' && s.kind === 'e2e'))
+  assert.ok(!off.steps.some(s => s.kind === 'e2e'))
+  const skipped = planVerification(profileWith({}, { e2e: null }), { context: 'final', e2e: true, coverage: false })
+    .skipped.find(s => s.kind === 'e2e')
+  assert.ok(off.notRun.some(n => JSON.stringify(n).includes(skipped.reason)), 'the planner reason')
+  for (const brief of [on, off]) assert.ok(!brief.steps.some(s => s.kind === 'coverage'))
+})
+
+test('capture plan: Edge case — no profile', async () => {
+  const brief = await plan({ profile: null, profilePath: null })
+  const planned = planVerification(null, { context: 'final', changed: ['src/a.mjs'], e2e: true, coverage: false })
+  assert.deepEqual(brief.steps.map(s => [s.phase, s.kind]), planned.steps.map(s => ['gate', s.kind]))
+  assert.ok(brief.lines.some(l => l.startsWith('CAPTURE NOT CONFIGURED:')))
+})
+
+test('capture plan: Happy path — a named recipe is planned and an unnamed one is not', async () => {
+  const brief = await plan(
+    { profile: profileWith({ recipes: [recipe('decks'), recipe('pages')] }) },
+    tcsText([['TC-01', 'Deck opens', 'decks']])
+  )
+  assert.equal(recipeOf(brief, 'decks').state, 'planned')
+  assert.equal(recipeOf(brief, 'pages').state, 'not named')
+  assert.deepEqual(stepsOf(brief, 'capture').map(s => s.recipe), ['decks'])
+})
+
+test('capture plan: Failure — a tool is missing', async () => {
+  const brief = await plan(
+    {
+      profile: profileWith({ recipes: [recipe('decks', { kind: 'document', requires: ['qlmanage'] })] }),
+      has: name => name !== 'qlmanage'
+    },
+    tcsText([['TC-01', 'Deck opens', 'decks'], ['TC-02', 'Deck prints', 'decks']])
+  )
+  assert.ok(brief.lines.includes('CAPTURE UNAVAILABLE: document — decks needs qlmanage'))
+  assert.equal(recipeOf(brief, 'decks').state, 'unavailable')
+  assert.deepEqual(stepsOf(brief, 'capture'), [])
+  for (const id of ['TC-01', 'TC-02']) assert.ok(brief.lines.some(l => l.startsWith(`TEST CASE NOT CAPTURED: ${id}`)), id)
+})
+
+test('capture plan: a path under the working copy that is not there makes the recipe unavailable', async () => {
+  const brief = await plan({
+    profile: profileWith({ recipes: [recipe('pages', { always: true, requires: ['node_modules/playwright'] })] }),
+    has: name => !String(name).endsWith('node_modules/playwright')
+  })
+  assert.equal(recipeOf(brief, 'pages').state, 'unavailable')
+  assert.ok(brief.lines.includes('CAPTURE UNAVAILABLE: web — pages needs node_modules/playwright'))
+})
+
+test('capture plan: Edge case — a test case with no recipe, and a plan that cannot be read', async () => {
+  const profile = profileWith({ recipes: [recipe('decks'), recipe('boot', { always: true })] })
+  const unnamed = await plan({ profile }, tcsText([['TC-01', 'Deck', 'decks'], ['TC-02', 'Login', null]]))
+  assert.ok(unnamed.lines.includes('TEST CASE NOT CAPTURED: TC-02 — the plan names no recipe for it'))
+  assert.equal(unnamed.tcs.find(t => t.id === 'TC-02').recipe, null)
+  assert.equal(unnamed.tcs.find(t => t.id === 'TC-01').recipe, 'decks')
+
+  const unread = await plan({ profile, tcs: [], planReason: 'no such file: plan.md' })
+  assert.ok(unread.lines.some(l => l.startsWith('TEST PLAN NOT READ:') && l.includes('no such file: plan.md')))
+  assert.deepEqual(stepsOf(unread, 'capture').map(s => s.recipe), ['boot'])
+})
+
+test('capture plan: Edge case — no plan was given', async () => {
+  const brief = await plan({ profile: profileWith({ recipes: [recipe('boot', { always: true }), recipe('pages')] }) })
+  assert.ok(brief.lines.includes('TEST PLAN NOT GIVEN: only recipes marked always are captured'))
+  assert.deepEqual(stepsOf(brief, 'capture').map(s => s.recipe), ['boot'])
+})
+
+test('capture plan: Edge case — a test case names a recipe the profile does not hold', async () => {
+  const brief = await plan({ profile: profileWith({ recipes: [] }) }, tcsText([['TC-03', 'Clip', 'videos']]))
+  assert.ok(brief.lines.includes('TEST CASE NOT CAPTURED: TC-03 — the profile has no recipe videos'))
+})
+
+test('capture plan: Happy path — two steps, one host and one port', async () => {
+  const boot = recipe('decks', {
+    always: true,
+    hosts: ['gitlab.example.com'],
+    ports: [3000],
+    steps: [{ command: 'node shoot.mjs', unsandboxed: true }]
+  })
+  const brief = await plan({ profile: profileWith({ recipes: [boot] }), headPresent: false })
+  assert.match(brief.lines[0], /^TESTER NEEDS: 2 line\(s\) with the sandbox off:.*fetch.*c-decks-1 \(node/)
+  assert.equal(brief.lines[1], 'TESTER NEEDS: hosts: gitlab.example.com')
+  assert.equal(brief.lines[2], 'TESTER NEEDS: ports: 3000')
+  assert.ok(brief.fetch.some(f => f.line.includes('refs/merge-requests/342/head')))
+})
+
+test('capture plan: Edge case — nothing needs it', async () => {
+  const brief = await plan()
+  assert.equal(brief.lines[0], "TESTER NEEDS: nothing outside the sandbox but the platform's own calls")
+  assert.deepEqual(brief.fetch, [])
+})
+
+test('capture plan: Failure — a branch name that a shell would run', async t => {
+  const branch = "it's-$(id)"
+  const brief = await plan({
+    profile: profileWith({ linked: [KIT_ENTRY] }),
+    linked: [{ ...KIT, target_branch: branch }]
+  })
+  const dir = mkdtempSync(join(tmpdir(), 'interlock-fetch-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const log = join(dir, 'argv')
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> '${log}'; done\necho ---- >> '${log}'\n`)
+  writeFileSync(join(dir, 'id'), `#!/bin/sh\ntouch '${join(dir, 'ran-id')}'\n`)
+  chmodSync(join(dir, 'git'), 0o755)
+  chmodSync(join(dir, 'id'), 0o755)
+
+  const lines = brief.fetch.map(f => f.line.replace(/^fetch: /, ''))
+  assert.ok(lines.length >= 1)
+  for (const line of lines) {
+    assert.match(line, /^git -C /)
+    assert.ok(brief.lines.includes(`fetch: ${line}`), 'the banner block prints the same line')
+    execFileSync('/bin/sh', ['-c', line], { cwd: dir, env: { PATH: `${dir}:/usr/bin:/bin` } })
+  }
+  assert.equal(existsSync(join(dir, 'ran-id')), false, 'no other command is started')
+  const calls = readFileSync(log, 'utf8').split('----\n').filter(Boolean).map(c => c.replace(/\n$/, '').split('\n'))
+  assert.equal(calls.length, lines.length)
+  for (const argv of calls) assert.deepEqual(argv.slice(0, 4), ['-C', '../kit', 'fetch', 'origin'])
+  assert.ok(calls.some(argv => argv.slice(4).some(word => word.includes(branch))), 'the branch is one word')
+})
+
+test('capture plan: Happy path — a linked document with an entry', async () => {
+  const brief = await plan({ profile: profileWith({ linked: [KIT_ENTRY] }), linked: [KIT] })
+  const [linked] = brief.linked
+  assert.equal(linked.state, 'planned')
+  assert.equal(linked.head, KIT.sha)
+  assert.equal(linked.target, 'develop')
+  assert.ok(brief.fetch.some(f => f.line.includes("'../kit'") && f.line.includes('develop')))
+  assert.deepEqual(stepsOf(brief, 'linked-gate').map(s => s.command), ['node --test'])
+})
+
+test('capture plan: Failure — no entry for the repository', async () => {
+  const brief = await plan({ profile: profileWith({}), linked: [KIT] })
+  const line = brief.lines.find(l => l.startsWith('LINKED PR NOT TESTED:'))
+  assert.ok(line.includes(KIT.web_url), line)
+  assert.match(line, /no clone/)
+  assert.equal(brief.linked[0].state, 'not tested')
+  assert.deepEqual(stepsOf(brief, 'linked-gate'), [])
+  assert.deepEqual(brief.fetch, [])
+})
+
+test('capture plan: a clone that is not a git repository plans nothing', async () => {
+  const brief = await plan({ profile: profileWith({ linked: [KIT_ENTRY] }), linked: [KIT], clones: { '../kit': false } })
+  assert.equal(brief.linked[0].state, 'not tested')
+  assert.ok(brief.lines.some(l => l.startsWith('LINKED PR NOT TESTED:')))
+  assert.deepEqual(stepsOf(brief, 'linked-gate'), [])
+  assert.deepEqual(brief.fetch, [])
+})
+
+test('capture plan: Failure — a mount that leaves the tree', async () => {
+  for (const mount of ['../outside', 'vendor/../../outside', '/etc']) {
+    const problem = await refusal({ linked: [{ ...KIT_ENTRY, mount }] })
+    assert.ok(problem?.includes('capture.linked[0].mount'), mount)
+  }
+  assert.equal(await refusal({ linked: [{ ...KIT_ENTRY, mount: 'vendor/kit' }] }), null)
+})
+
+test('capture plan: Edge case — a pull request the description names and nobody passed', async () => {
+  const other = 'https://gitlab.example.com/group/kit/-/merge_requests/48'
+  const own = GITLAB.web_url
+  const brief = await plan({ pr: { ...GITLAB, description: `Needs ${other} and is ${own}` } })
+  const lines = brief.lines.filter(l => l.startsWith('LINKED PR NOT TESTED:'))
+  assert.deepEqual(lines, [`LINKED PR NOT TESTED: ${other} — named in the description and not passed with --with`])
+  const passed = await plan({ pr: { ...GITLAB, description: `Needs ${other}` }, profile: profileWith({ linked: [KIT_ENTRY] }), linked: [KIT] })
+  assert.ok(!passed.lines.some(l => l.startsWith('LINKED PR NOT TESTED:')), 'one passed with --with is not named')
+})
+
+test('capture plan: Happy path — one project written two ways', async () => {
+  const brief = await plan({
+    profile: profileWith({ linked: [{ ...KIT_ENTRY, repo: 'GitLab.example.com/Group/Kit.git' }] }),
+    linked: [KIT]
+  })
+  assert.equal(brief.linked[0].state, 'planned')
+  const { identityOf } = await recipes()
+  assert.deepEqual(
+    identityOf('https://user@GitLab.example.com/Group/Kit/-/merge_requests/48/diffs?x=1#note_7'),
+    { host: 'gitlab.example.com', project: 'group/kit', number: 48 }
+  )
+  assert.deepEqual(identityOf('gitlab.example.com/group/kit/'), { host: 'gitlab.example.com', project: 'group/kit', number: null })
+})
+
+test("capture plan: Edge case — the pull request's own URL with a suffix and a fragment", async () => {
+  const description = `${GITLAB.web_url}/diffs and ${GITLAB.web_url}#note_7`
+  const brief = await plan({ pr: { ...GITLAB, description } })
+  assert.ok(!brief.lines.some(l => l.startsWith('LINKED PR NOT TESTED:')))
+})
+
+test('capture plan: Edge case — a step with no allowance of its own', async () => {
+  const gate = brief => Object.fromEntries(stepsOf(brief, 'gate').map(s => [s.kind, s.timeoutMs]))
+  const own = await plan({
+    profile: { version: 1, unit: { command: 'npm test', timeout_ms: 300000 }, lint: { command: 'npm run lint' } }
+  })
+  assert.equal(gate(own).lint, 300000)
+  const none = await plan({ profile: { version: 1, unit: { command: 'npm test' }, lint: { command: 'npm run lint' } } })
+  assert.deepEqual(gate(none), { unit: 123456, lint: 123456 })
+})

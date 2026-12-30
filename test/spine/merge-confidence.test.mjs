@@ -86,9 +86,10 @@ const SPEC_ORDER = [
   // signal SHALL have a producer": the informational signals follow the gating ones, in this order.
   'plan.fidelity',
   'verify.probe',
-  'run.evidence'
+  'run.evidence',
+  'verify.proof'
 ]
-const INFORMATIONAL = ['plan.fidelity', 'verify.probe', 'run.evidence']
+const INFORMATIONAL = ['plan.fidelity', 'verify.probe', 'run.evidence', 'verify.proof']
 const GATING_IDS = SPEC_ORDER.filter(id => !INFORMATIONAL.includes(id))
 
 const KINDS = ['person', 'evidence', 'finding']
@@ -4446,9 +4447,10 @@ test('shared size reading — guard: the policy.humanPaths result is what it is 
 
 const GREEN_SCORE = () => assessMergeConfidence(fixture('all-observable-green')).score
 
-test('informational signals — the registry ends plan.fidelity, verify.probe, run.evidence, and the gating count is what it was', () => {
+// Pins "Every registered signal SHALL appear in the output in a fixed order".
+test('informational signals — the registry ends plan.fidelity, verify.probe, run.evidence, verify.proof, and the gating count is what it was', () => {
   const ids = SIGNALS.map(s => s.id)
-  assert.deepEqual(ids.slice(-3), ['plan.fidelity', 'verify.probe', 'run.evidence'])
+  assert.deepEqual(ids.slice(-4), ['plan.fidelity', 'verify.probe', 'run.evidence', 'verify.proof'])
   assert.deepEqual(ids, SPEC_ORDER)
   assert.deepEqual(SIGNALS.filter(s => !s.gating).map(s => s.id), INFORMATIONAL)
   assert.equal(SIGNALS.filter(s => s.gating).length, 19)

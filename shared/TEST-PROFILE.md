@@ -91,6 +91,52 @@ passes `--e2e` **and** `e2e.command` is set.
 — a missing coverage tool, a failed coverage run, or 0% covered changed lines
 must never fail a gate or turn a green suite red.
 
+### The `capture` section
+
+Optional. Only `/interlock:settle --tester` reads it: it says how to make pictures, documents and transcripts of a pull request's merge result, with the project's own commands. No other reader fails on it, and Interlock installs none of the tools it names. A malformed section is refused by `interlock settle proof-brief`, naming the field. Commands are read from the working copy's profile only, never from a profile in the merged tree or a linked repository.
+
+```json
+"capture": {
+  "prepare": [{ "command": "cp -cR \"$INTERLOCK_PROOF_ROOT/node_modules\" node_modules", "timeout_ms": 120000 }],
+  "gate": { "unsandboxed": ["unit"], "hosts": [], "ports": [] },
+  "recipes": [{
+    "id": "screens", "kind": "web", "always": false,
+    "requires": ["node_modules/playwright"],
+    "hosts": [], "ports": [3000],
+    "steps": [{ "command": "node scripts/shoot.mjs \"$INTERLOCK_PROOF_OUT\"", "cwd": ".", "timeout_ms": 600000, "unsandboxed": true }]
+  }],
+  "linked": [{ "repo": "gitlab.example.com/group/kit", "clone": "../kit", "mount": "vendor/kit",
+               "gate": [{ "kind": "unit", "command": "node --test", "timeout_ms": 600000 }] }],
+  "privacy": { "allow": [], "deny": [] }
+}
+```
+
+| Key | Meaning |
+|-----|---------|
+| `prepare` | Commands that make the merged tree able to run, in order, before anything else. A failed one stops the tester |
+| `gate` | What the project's own gate steps (from `unit`, `build` and the other sections) need: `unsandboxed` names their kinds, `hosts` and `ports` what they reach |
+| `recipes` | Each with a unique `id`, a `kind`, at least one `steps` entry, and optionally `always`, `requires`, `hosts`, `ports` and, for a `document` recipe, `corrections`. A recipe runs when a test case's `Capture:` line names it or when `always` is true |
+| `linked` | One entry per repository a linked pull request may be in: `repo`, the local `clone`, an optional `mount` inside the merged tree, and its `gate` commands |
+| `privacy` | `allow` holds texts the scan lets through, which is a person's word that they may be published; `deny` holds texts that must not be |
+
+A step is `{ command, cwd, timeout_ms, unsandboxed }`; `cwd` stays inside the tree. The five kinds are `web`, `document`, `terminal`, `server` and `image-build`. `requires` names a program on PATH or, with a `/`, a path under the working copy; a missing one makes the recipe unavailable. `corrections` names `one-slide-copies`, `colour-profile`, `text-insets` or `bullets`, and a recipe that declares one must keep an uncorrected `.raw.` render.
+
+Only a `prepare` entry, a recipe step and a linked `gate` entry may be marked `unsandboxed`. The gate's own commands are named by kind in `gate.unsandboxed`.
+
+Every step gets `INTERLOCK_PROOF_ROOT` (the working copy), `INTERLOCK_PROOF_TREE` (the merged tree), `INTERLOCK_PROOF_LINKED` (the linked trees that have no mount), `INTERLOCK_PROOF_OUT` (what a recipe wants published), `INTERLOCK_PROOF_WORK` (its intermediate files, never published) and `INTERLOCK_CAPTURE` (Interlock's own capture scripts).
+
+**A step's processes end with it.** Its process group is ended when the step ends, so a recipe that needs a server starts it, uses it and stops in one step. Two things can outlive a step, because they start a group of their own: Playwright's browsers and `webServer`, and the container of a killed `docker run`. Give each a time limit of its own, below the step's.
+
+**What the scratch repository lacks**, with the `prepare` line for each:
+
+| Lacking | `prepare` line |
+|---------|----------------|
+| A submodule's content | `cp -R "$INTERLOCK_PROOF_ROOT/<submodule>/." <submodule>` |
+| Tags | `git fetch "$INTERLOCK_PROOF_ROOT" 'refs/tags/*:refs/tags/*'` |
+| `origin/<target>` | `git update-ref refs/remotes/origin/<target> HEAD^1` |
+
+A shallow clone's history ends in a missing parent, and no line mends that.
+
 ### The coverage baseline
 
 The coverage section above says how a project's coverage is produced; the

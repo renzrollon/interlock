@@ -3,7 +3,7 @@ name: manual-test-plan
 description: Produce an expert-QA manual UI test plan from an OpenSpec change plus a git commit range — every touched file accounted for, spec scenarios and tasks mapped to numbered test cases, and non-UI-testable changes flagged rather than dropped. Use when asked for a manual test plan, QA checklist, or UI verification plan after implementing and before opening a PR.
 license: MIT
 compatibility: Requires git. Optional openspec CLI for change scoping. Node.js >= 18 for the bundled interlock CLI.
-argument-hint: "[change-name] [commit-range]"
+argument-hint: "[change-name] [commit-range] [--out <file>]"
 allowed-tools: Bash(git *) Bash(interlock *) Bash(interlock-graph *) Bash(openspec *) Read Write Grep Glob
 metadata:
   type: generation
@@ -65,6 +65,8 @@ If `needsManualTestPlan` is false, say so and stop. A backend-only change does n
 
 Write to `openspec/changes/<change-name>/manual-test-plan.md`. If nothing scopes it, write `./manual-test-plan.md` and say so.
 
+With `--out <file>`, write the plan to that file and nowhere else: write and create nothing under `openspec/changes/`, whether or not a plan is already there or the change is archived. The change's artifacts are still read as above.
+
 Output **exactly** this structure — no preamble, no sign-off inside the file:
 
 ```markdown
@@ -93,6 +95,7 @@ Every changed source file in the range MUST appear here.
 - **Priority:** P0 (blocks ship) / P1 (core flow) / P2 (edge / polish)
 - **Traces to:** <spec scenario / task id / diff observation>
 - **Covers files:** `path/a`, `path/b`
+- **Capture:** <recipe id>
 - **Preconditions:** …
 - **Steps:**
   1. …
@@ -117,5 +120,7 @@ TC ids for adjacent UI that tends to break when this area changes.
 |------|---------------------|------------------------|
 | path/to/x | pure utility / infra / docs-only | unit test / CI job / manual CLI invoke / N/A |
 ```
+
+`Capture:` is optional. It names the recipe whose output shows this case, and only an id that `capture.recipes` in `.claude/testing/profile.json` holds: read the profile and leave the line out when it has no such recipe, or none that fits. `/interlock:settle --tester` reads it.
 
 Group assertions into one case when they share a navigation path; split them when the outcomes differ.

@@ -34,6 +34,8 @@ Read `.claude/testing/profile.json`. If it is missing or `--reconfigure` was pas
 
 Resolve `typecheck.command`, `lint.command` and `build.command` on the same pass, the way `coverage.command` is resolved: the profile's own value first, then `package.json` `scripts.typecheck` / `scripts["type-check"]` `scripts.lint` and `scripts.build`, then the step in the CI job that runs it. Never ask for any of them and never invent one — nothing found is `command: null`, which a ship run skips with a stated reason. A ship run's inter-wave checkpoint has no typecheck to run unless this field is filled, and a typecheck failure is a halting kind there.
 
+On the same pass, a `capture` section may be written from tools you found in the project: a screenshot script, a Playwright config, a script that renders a document. Name only commands that are there, ask nothing and invent none; the keys are in the reference page above. An existing `capture` section is kept as it is. Only `/interlock:settle --tester` reads it.
+
 This is the only skill permitted to interview the user about tests. Every later run is zero-question.
 
 Persist the profile and mirror it into the `## Testing` block of the first instruction file that exists — `CLAUDE.md`, then `.claude/CLAUDE.md`, then `AGENTS.md` — between the managed markers, idempotently.

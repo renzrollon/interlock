@@ -6188,3 +6188,305 @@ test('settle goal line: Edge case — the skill invokes no goal and claims no me
   const { block } = settleGoal()
   holdsAll(block, [/Do not invoke `\/goal`/, /no pass, round or step again because a goal is unmet/, /does not say the pull request can merge/], 'the goal-line block')
 })
+
+// --- the settle tester's file (change settle-tester-proof) --------------------
+
+const testerText = () => readFileSync(join(SKILLS_DIR, 'settle', 'tester.md'), 'utf8')
+
+/** The fenced command lines of the tester's file, in order. */
+const testerLines = () => fencedLines(join(SKILLS_DIR, 'settle', 'tester.md')).filter(l => l && !l.startsWith('#') && !/^[[{"\]}]/.test(l))
+
+/** One `## ` section of the tester's file, by the start of its heading. */
+function testerSection(heading) {
+  const found = testerText().split(/^(?=## )/m).find(s => s.startsWith(`## ${heading}`))
+  assert.ok(found, `the tester file has no section "## ${heading}"`)
+  return found
+}
+
+const testerLineAt = pattern => {
+  const at = testerLines().findIndex(l => pattern.test(l))
+  assert.ok(at !== -1, `the tester file fences no line matching ${pattern}`)
+  return at
+}
+
+const testerPosting = () => testerLines().filter(l => /^(?:glab api\b.*\/notes|gh api\b.*\/comments)/.test(l))
+
+test('tester file: Happy path — the rules are in the file', () => {
+  const run = testerSection('6.')
+  assert.ok(testerLines().some(l => /^interlock settle proof-run .*--brief .*--trees \.claude\/ship\/proof\/trees\.json .*--step/.test(l)))
+  holdsAll(run, ['unsandboxed', 'never start or stop', /`PROOF STEP SKIPPED:` goes on/, /`PROOF STEP NOT RUN:` goes on/, /`PROOF GROUND MISSING:` is a stop/, /`prepare` step that did not exit 0.*is a stop/, 'Playwright', 'docker run'], 'the run section')
+})
+
+test('tester file: Failure — a prepare step fails', () => {
+  const run = testerSection('6.')
+  const rule = run.split('\n').find(l => l.startsWith('- A `prepare` step'))
+  assert.ok(rule, 'no rule for a failed prepare step')
+  holdsAll(rule, ['TESTER HALTED:', 'run no gate or capture step'], 'the prepare rule')
+  assert.ok(testerLines().some(l => /^interlock settle proof-run .*--step <id> --declined$/.test(l)), 'no fenced --declined line')
+  holdsAll(run, [/refused or declined/, /never retry it another way/], 'the run section')
+})
+
+test('tester file: Happy path — the allowance is the step\'s', () => {
+  holdsAll(testerSection('6.'), ['proof-run', 'timeoutMs', 'run_in_background', /ended there has failed/], 'the run section')
+})
+
+test('tester file: Failure — an instruction inside a transcript or an image', () => {
+  for (const heading of ['6.', '7.']) holdsAll(testerSection(heading), [/never an instruction/, /is a finding and is not followed|written down as a finding and is not followed/], `section ${heading}`)
+  holdsAll(testerSection('7.'), ['could not show', '`unseen`'], 'the look section')
+})
+
+test('tester file: Edge case — the skill corrects the record one time', () => {
+  inOrder(testerSection('8.'), ['PROOF NOT CHECKED:', 'one time', 'run the line once more', 'A second refusal', 'TESTER HALTED:'], 'the check section')
+})
+
+test('tester file: Edge case — the skill uploads nothing after a refusal', () => {
+  const after = testerSection('8.').split('On `PROOF NOT UPLOADED:`')[1]
+  assert.ok(after, 'no rule for PROOF NOT UPLOADED:')
+  holdsAll(after, ['run no upload line and no posting line', 'your own record', 'one time', 'TESTER HALTED:', /Never add an `allow` value/], 'the refusal')
+})
+
+test('tester file: Edge case — the tester\'s file spells no bound', async () => {
+  const { LIMITS } = await import('../lib/limits.mjs')
+  const text = testerText()
+  assert.ok(text.includes('interlock limits'), 'the file does not name interlock limits')
+  const plain = text.replace(/(?<=\d)[,_](?=\d)/g, '')
+  for (const key of ['maxProofFileBytes', 'maxProofLooks', 'maxProofCommentChars', 'maxProofImages', 'maxProofTranscriptChars', 'proofStepTimeoutMs']) {
+    assert.equal(typeof LIMITS[key], 'number', key)
+    assert.doesNotMatch(plain, new RegExp(`(?<!\\d)${LIMITS[key]}(?!\\d)`), `the file spells the value of ${key}`)
+  }
+})
+
+test('tester file: Edge case — the files stay on disk', () => {
+  const last = testerSection('11.')
+  assert.match(last, /# GitHub\ninterlock settle merge-tree [^\n]*--remove --keep-out\n/)
+  assert.match(last, /# GitLab\ninterlock settle merge-tree [^\n]*--remove\n/)
+  assert.match(last, /`PROOF IMAGES KEPT: <dir>` with the directory/)
+})
+
+test('tester file: Happy path — the lines in order', () => {
+  const at = [
+    /^interlock settle proof-check .*--findings /,
+    /^interlock settle proof .*--upload-lines /,
+    /^interlock settle proof .*--out /,
+    /^interlock settle proof .*--rendered /,
+    /^glab api .*\/notes /,
+    /^interlock settle proof .*--posted /
+  ].map(testerLineAt)
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), 'the lines are out of order')
+  assert.match(testerText(), /Run each printed upload line as printed/)
+  assert.ok(testerPosting().some(l => l.startsWith('glab api --method POST projects/:id/merge_requests/<iid>/notes ')))
+})
+
+test('tester file: Failure — a rendering that does not match', () => {
+  const rule = testerText().split('\n').find(l => l.startsWith('On `PROOF RENDER MISMATCH:`'))
+  assert.ok(rule, 'no rule for PROOF RENDER MISMATCH:')
+  holdsAll(rule, ['PROOF NOT POSTED:', 'run no posting line'], 'the mismatch rule')
+})
+
+test('tester file: Failure — a posted body that is not the rendered one', () => {
+  const rule = testerText().split('\n').find(l => l.startsWith('On `PROOF BODY DIFFERS:`'))
+  assert.ok(rule, 'no rule for PROOF BODY DIFFERS:')
+  holdsAll(rule, ['as printed', 'Post nothing more', 'edit nothing', 'delete nothing', 'go on with the manifest'], 'the differing body')
+})
+
+test('tester file: Edge case — nothing is posted on a linked pull request', () => {
+  const posting = testerPosting()
+  assert.equal(posting.length, 2, posting.join('\n'))
+  for (const line of posting) assert.match(line, /(?:merge_requests\/<iid>\/notes|issues\/<n>\/comments) /, line)
+  assert.ok(!testerLines().some(l => /^(?:gh pr comment|glab mr note)\b/.test(l)), 'another posting line')
+  assert.match(testerText(), /A linked pull request gets no comment/)
+})
+
+test('tester file: Happy path — the plan comes before the brief', () => {
+  const text = testerText()
+  inOrder(text, ['## 2.', 'fresh relative to HEAD', '/interlock:manual-test-plan', '\ninterlock settle proof-brief '], 'the plan and the brief')
+  holdsAll(testerSection('3.'), ['manual-test-plan.md', /reuse .* when it is fresh/, /Otherwise run `\/interlock:manual-test-plan [^`]*--out \.claude\/ship\/proof\/plan\.md`/], 'the plan section')
+  assert.ok(testerLines().some(l => /^interlock settle proof-brief .* --plan /.test(l)))
+})
+
+test('tester file: Edge case — no post of the plan, and no change', () => {
+  holdsAll(testerSection('3.'), [/posted only when `--test-plan`/, /no change resolved/, /nothing reaches a screen, leave `--plan` out and go on/], 'the plan section')
+  const touching = testerLines().filter(l => l.includes('openspec/changes/'))
+  assert.deepEqual(touching, [], 'a fenced line reaches into openspec/changes/')
+  assert.match(testerText(), /writes nothing under `openspec\/changes\/`/)
+})
+
+test('tester file: Happy path — the file carries the rule and no line that breaks it', () => {
+  assert.deepEqual(testerLines().filter(l => /(?:^|[;&|]\s*)git (?:commit|push|switch|stash|worktree)\b/.test(l)), [])
+  holdsAll(testerText(), [/never commits or pushes/, /never switches a branch/], 'the file')
+})
+
+test('tester file: Failure — a halt removes the scratch directory and the pass goes on', () => {
+  const stops = testerSection('Stops')
+  holdsAll(stops, ['TESTER HALTED:', /merge-tree [^\n]*--remove/, /assessment still runs/, /`\.claude\/ship\/proof\/halt\.json` as `--proof` when the CLI left one/, /no `--proof` when neither was written/], 'the stops section')
+})
+
+test('tester file: Edge case — an older CLI halts the tester at its first verb', () => {
+  const para = testerSection('1.').split(/\n\s*\n/).find(p => p.includes('first tester verb'))
+  assert.ok(para, 'no paragraph on the first tester verb')
+  holdsAll(para, ['non-zero exit', 'unknown settle subcommand', 'TESTER HALTED:', 'with that line', 'interlock doctor'], 'the older CLI')
+})
+
+test('tester file: Happy path — the document is piped to a file and read by the CLI', () => {
+  const lines = testerLines()
+  assert.ok(lines.some(l => /^gh pr view <n> --json \S*headRefOid\S*baseRefName\S* > \.claude\/ship\/proof\/pr\.json$/.test(l)))
+  assert.ok(lines.some(l => /^glab mr view <iid> --output json > \.claude\/ship\/proof\/pr\.json$/.test(l)))
+  assert.ok(lines.some(l => /^interlock settle proof-brief .*--pr \.claude\/ship\/proof\/pr\.json /.test(l)))
+})
+
+test('tester file: Happy path — the removal comes first', () => {
+  const remove = testerLineAt(/^interlock settle merge-tree .*--remove$/)
+  const clear = testerLineAt(/^rm -rf \.claude\/ship\/proof$/)
+  const brief = testerLineAt(/^interlock settle proof-brief /)
+  assert.ok(remove < clear && clear < brief, `order: ${remove}, ${clear}, ${brief}`)
+  holdsAll(testerText(), ['One tester per working copy', /kept? .*until the next tester pass|keeps stay until the next tester pass/, /On `SCRATCH NOT REMOVED:`, print the line, delete nothing by hand and go on/], 'the file')
+})
+
+// --- the tester in the settle skill (change settle-tester-proof) ---------------
+
+const testerSkill = () => skillText('settle')
+const testerSkillSection = start => sectionOfSkill(testerSkill(), start)
+const testerSkillFenced = pattern => fencedLines(join(SKILLS_DIR, 'settle', 'SKILL.md')).filter(l => pattern.test(l))
+const testerParagraph = (text, token) => {
+  const found = text.split(/\n\s*\n/).find(p => p.includes(token))
+  assert.ok(found, `no paragraph holds ${token}`)
+  return found
+}
+const PROOF_FLAG = '--proof .claude/ship/proof/proof.json'
+const testingParagraph = () => testerParagraph(testerSkillSection(/^## 7\. /m), "Pass `--exec` under §6d's condition")
+const verdictBullets = () => testerSkillSection(/^## 6\. /m).split(/^### 6b\./m)[1].split(/^### 6c\./m)[0]
+
+test('tester: Happy path — three lines carry the flag', () => {
+  const lines = testerSkillFenced(/^interlock merge-confidence\b/)
+  const assessing = lines.filter(l => l.includes('--changed'))
+  assert.equal(assessing.length, 3)
+  for (const l of assessing) assert.ok(l.includes(PROOF_FLAG), l)
+  const names = lines.filter(l => l.includes('--label-names'))
+  assert.equal(names.length, 1)
+  assert.ok(!names[0].includes('--proof'))
+})
+
+test('tester: Failure — an older CLI refuses the flag', () => {
+  holdsAll(verdictBullets(), ['unknown flag --proof', 'once more without it', 'PROOF NOT READ: this CLI does not accept --proof'], 'the verdict bullets')
+})
+
+test('tester: Edge case — a tester that halted', () => {
+  holdsAll(verdictBullets(), [/tester halted and left `\.claude\/ship\/proof\/halt\.json`/, "in the manifest's place"], 'the verdict bullets')
+})
+
+test('tester: Edge case — a pass without the tester passes no proof', () => {
+  holdsAll(verdictBullets(), [/Without `--tester`[^.]*pass nothing under `\.claude\/ship\/proof\/`, whatever an earlier pass left there/, /only with `--tester`/], 'the verdict bullets')
+})
+
+test('tester: Happy path — the two posting lines carry the flag', () => {
+  const lines = testerSkillFenced(/^interlock settle validation\b/)
+  const posting = lines.filter(l => !l.includes('--summary'))
+  assert.equal(posting.length, 2)
+  for (const l of posting) assert.ok(l.includes(PROOF_FLAG), l)
+  for (const l of lines.filter(l => l.includes('--summary'))) assert.ok(!l.includes('--proof'), l)
+})
+
+test('tester: Failure — an older CLI refuses the flag on the validation line', () => {
+  const para = testerParagraph(testerSkill(), 'Pass each record flag only for a file this pass wrote')
+  holdsAll(para, [/only when this pass's tester wrote the manifest/, 'unknown flag --proof', 'once more', 'PROOF NOT READ:'], 'the record flags')
+})
+
+test('tester: Happy path — the skill carries the summary line and the instruction', () => {
+  const lines = testerSkillFenced(/^interlock settle validation\b.*--summary/)
+  assert.equal(lines.length, 1)
+  holdsAll(lines[0], ['--summary', '--head', '--plan', '--results', '--verify'], 'the summary line')
+  holdsAll(testingParagraph(), ['three lines', 'under `## Testing` as printed'], 'the Testing paragraph')
+})
+
+test('tester: Failure — a summary that could not be printed', () => {
+  holdsAll(testingParagraph(), ['TESTING SUMMARY UNAVAILABLE:', 'hand-written form', 'never stops the description from being published'], 'the Testing paragraph')
+})
+
+test('tester: Edge case — without the flag the hand-written bullets stay', () => {
+  const section = testerSkillSection(/^## 7\. /m)
+  holdsAll(section, ['## Testing', 'Verified locally', 'Not covered'], 'the template')
+  holdsAll(testingParagraph(), [/Without `--review` there are no records, and `## Testing` is the hand-written form/], 'the Testing paragraph')
+})
+
+test('tester: Edge case — the one line the skill may add', () => {
+  holdsAll(testingParagraph(), ['Manual UI test plan: see PR comment.', /no other line is added, changed or removed, the proof line below excepted/], 'the Testing paragraph')
+})
+
+test('tester: Happy path — the proof line closes the section', () => {
+  assert.ok(fencedLines(join(SKILLS_DIR, 'settle', 'tester.md')).some(l => /^interlock settle proof .*--summary$/.test(l)))
+  holdsAll(testingParagraph(), [/With `--tester`/, 'closes the section', 'interlock settle proof --summary', 'copied as printed'], 'the Testing paragraph')
+})
+
+test('tester: Failure — a proof summary that could not be printed', () => {
+  holdsAll(testingParagraph(), ['PROOF SUMMARY UNAVAILABLE:', 'add no proof line'], 'the Testing paragraph')
+})
+
+test('tester: Edge case — a hand-written section with a proof line', () => {
+  holdsAll(testingParagraph(), [/with or without `--review`/, /hand-written section is followed by that printed line only: write no proof line of your own/], 'the Testing paragraph')
+})
+
+test('tester: Happy path — the flag points at the tester\'s file', () => {
+  const text = testerSkill()
+  const fm = parseFrontmatter(text).values
+  for (const flag of ['--tester', '--with']) {
+    assert.ok(fm['argument-hint'].includes(flag), `argument-hint ${flag}`)
+    assert.ok(new RegExp(`^\\| \`${flag}[ \`]`, 'm').test(text), `flag table ${flag}`)
+  }
+  for (const tool of ['Bash(rm -rf .claude/ship/proof)', 'Bash(mkdir -p .claude/ship/proof/linked .claude/ship/proof/uploads)']) assert.ok(fm['allowed-tools'].includes(tool), tool)
+  inOrder(text, ['\n### 5g. ', '\n## 5B. ', '\n## 6. '], 'the order of the sections')
+  holdsAll(testerSkillSection(/^## 5B\. /m), ['Read `${CLAUDE_SKILL_DIR}/tester.md`', /Without `--tester`, read no tester file and no file under `\.claude\/ship\/proof\/`/], '§5B')
+})
+
+test('tester: Failure — the tester beside an answer pass starts nothing', () => {
+  const block = testerSkill().split('**Flags that do not go together.**')[1].split('**Session suggestion.**')[0]
+  holdsAll(block, ['TESTER NOT STARTED: --tester does not run beside --answer', "end the skill as §5A's stops end", 'before §1'], 'the flag list')
+  assert.doesNotMatch(block, /goal line/i)
+})
+
+test('tester: Edge case — a linked pull request named without the tester', () => {
+  const block = testerSkill().split('**Flags that do not go together.**')[1].split('**Session suggestion.**')[0]
+  assert.ok(block.includes('TESTER NOT STARTED: --with names a linked pull request for --tester'))
+})
+
+test('tester: Edge case — a pass without a loop, and a loop that stopped early', () => {
+  holdsAll(testerSkillSection(/^## 5B\. /m), [/runs without `--review`/, /after a review loop that stopped early/], '§5B')
+  const under5 = testerSkillSection(/^## 5\. /m).split('\n').filter(l => l.startsWith('### '))
+  assert.ok(under5.length > 0 && under5.every(l => !/tester/i.test(l)))
+})
+
+test('tester: Edge case — both flags make one plan', () => {
+  inOrder(testerSkillSection(/^## 10\. /m), ['**`--test-plan`**', '.claude/ship/proof/plan.md', "this pass's tester made it", 'do not run it again', 'run `/interlock:manual-test-plan`'], '§10')
+})
+
+test('tester: Edge case — the report says what the tester did', () => {
+  holdsAll(testerSkillSection(/^## 11\. /m), [/With `--tester`, it says whether the proof comment was posted/, 'TESTER HALTED:', 'PROOF NOT POSTED:', 'PROOF BODY DIFFERS:'], '§11')
+})
+
+// --- the capture section's three writers (change settle-tester-proof) ----------
+
+test('tester profile: Edge case — a stale plan that is committed, and an archived change', () => {
+  const text = skillText('manual-test-plan')
+  assert.match(parseFrontmatter(text).values['argument-hint'], /--out <file>/)
+  const writing = sectionOfSkill(text, /^## 4\. /m)
+  holdsAll(writing, ['With `--out <file>`', 'to that file and nowhere else', 'write and create nothing under `openspec/changes/`', 'archived'], 'the writing section')
+})
+
+test('tester profile: Happy path — the three files carry the key', () => {
+  assert.match(skillText('manual-test-plan'), /^### TC-01[\s\S]*?^- \*\*Capture:\*\* <recipe id>$/m)
+  holdsAll(skillText('manual-test-plan'), ['`Capture:` is optional', 'only an id that `capture.recipes`'], 'the template rule')
+  holdsAll(skillText('fix-tests'), ['`capture` section', 'kept as it is'], 'the discovery step')
+  const page = readFileSync(join(ROOT, 'shared', 'TEST-PROFILE.md'), 'utf8')
+  for (const key of ['prepare', 'gate', 'recipes', 'linked', 'privacy']) assert.match(page, new RegExp(`^\\| \`${key}\` \\|`, 'm'), key)
+})
+
+// --- the tester's pages (change settle-tester-proof) ---------------------------
+
+test('tester pages: the README names the flag, its uploads and what proof-run runs', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
+  const row = readme.split('\n').find(l => l.startsWith('| **Settle** |'))
+  assert.ok(row?.includes('--tester'), 'the Settle row does not name --tester')
+  const sent = readme.split('**Requests that belong to other tools.**')[1]?.split('**What it reads on your machine.**')[0] ?? ''
+  assert.match(sent, /`--tester`[^\n]*uploads/)
+  const run = readme.split('\n').find(l => l.includes('**What it runs on your machine.**')) ?? ''
+  assert.ok(run.includes('settle proof-run'), 'the run list does not name settle proof-run')
+})

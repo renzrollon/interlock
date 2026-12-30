@@ -38,6 +38,7 @@ One row per registered signal. A signal reads green, amber, red or `unobserved`;
 | `plan.fidelity` | Whether the run record carries the planned and the touched path sets | Informational, not gating: it is reported and never banded, and it never enters the verdict or the score |
 | `verify.probe` | The result `interlock verify probe` wrote, given with `--probe`: the change's added or changed test files run against the merge base, in a temporary tree, with a control file that must pass first | Informational, not gating: it is reported and never banded, and it never enters the verdict or the score. It says a changed test fails without the change (`red shown`), that every one that was run passes without it (`all pass`, with the number left out and not run when there is one), or that nothing could be read (`no command`, `could not run`, `no test file`, `no control`, `not built`). A `could not run` result whose files were run counts each reading and draws no conclusion. A result for another change, commit or merge base is named as not for this assessment and none of its readings is carried. A result with another schema, with no change, or whose counts do not match the files it lists is said to be not read (`PROBE NOT READ:`). With no `--probe` it says the change was not probed |
 | `run.evidence` | The run evidence records the diff brings, placed against the diff by blob id: how many paths read verified, changed since or unrecorded, each run with its change and unit status, and each path not verified. It is the object `interlock evidence check` prints, read from git objects alone, so uncommitted work and `--changed` move nothing | Informational, not gating: it is reported and never banded, and it never enters the verdict or the score. With no base it says there is no base to diff against; a check that could not run says why; a diff with no record says none was found. A result with another schema, another head or merge base, or counts that do not match the paths it lists is said to be not read (`EVIDENCE NOT READ:`), and no count and no run is named |
+| `verify.proof` | The record `/interlock:settle --tester` left, given with `--proof`: its manifest (`interlock.proof/1`), or the halt record (`interlock.proof-halt/1`) when the tester halted | Informational, not gating: it is reported and never banded, and it never enters the verdict or the score. From a manifest it says how many test cases were captured of the total, the gate's state on the merge result, the blocker findings, the checks a person still owes, and the comment's address, that it was not posted, or that the posted body is not the rendered one. From a halt record it says the tester halted, at which verb, and the line it printed. A record for another commit is named as such, with both commits, and nothing from it is carried. A file with another schema is said to be not read (`PROOF NOT READ:`). With no `--proof` it says no proof was made |
 
 ## The flags
 
@@ -399,6 +400,48 @@ On a mods host, `/interlock-settle` draws this loop live, section by section, fr
 The pass then assesses as a pass without `--review` does: a posted record is not a review, and the verdict does not read it. `--answer` beside `--review` or `--create`, and `--answer-all` without `--answer`, start nothing: the skill checks its flags before it pushes, creates or reviews anything.
 
 **When it stops.** `ANSWER NOT STARTED:` means the pass stopped before the round: nothing was edited, assessed or published, and the line says why. `ANSWER NOT POSTED:` means the round began but no reply went out; the line says why, and when only the posting failed the skill prints the command to run again.
+
+## The proof comment: `--tester`
+
+`/interlock:settle --tester` tests what the merge would produce, captures proof with the project's own commands, and posts one comment whose every line the CLI rendered. It needs no `--review`, runs after the review loop and before the assessment, and does not run beside `--answer`. `--with <pr-url>`, repeatable, names a linked pull request. It never commits, pushes, switches a branch, merges or approves. A linked pull request gets no comment.
+
+**The merge result.** `interlock settle merge-tree` writes the tree a merge of the pull request's head into its target would make, into a scratch directory, with no worktree. It needs git 2.38 or later. The head is the one the platform holds, read from fetched objects, so your working tree is not read. A linked pull request is merged the same way in the local clone the profile names; one that cannot be tested is one `LINKED PR NOT TESTED:` line.
+
+**The banner.** Before anything is fetched or run, `proof-brief` prints `TESTER NEEDS:` lines: what needs the sandbox off, and the hosts and ports. Degradations follow, one line each.
+
+**The `capture` section.** What to capture, and with which commands, is the test profile's `capture` section: see [`shared/TEST-PROFILE.md`](../shared/TEST-PROFILE.md). Without one, the merge result is still gated and a comment posted with no capture. A test case of the manual test plan names its recipe with a `Capture:` line.
+
+**The scan.** Every file is scanned before anything is published. It reads Office documents (`.pptx`, `.docx`, `.xlsx`), the properties of a PDF, the metadata of PNG and JPEG images, and UTF-8 text, for author names, metadata, email addresses, your git name and email, secrets and your `deny` texts. A file of another type is not uploaded. **One hit stops every upload**, because a name in one file says the fixtures are not synthetic. No file is rewritten. **The scan does not read text drawn inside an image or the text of a PDF page**; the comment says so on its last line.
+
+**What each platform publishes.** On GitLab, the files are uploaded, the images embedded and the rest linked, and one note is posted. On GitHub nothing is uploaded and no image is embedded, because GitHub has no upload call for a comment: the comment lists each file with its size and hash, and the files stay on disk for a person to drag in. The GitHub rendering check and comparison are not exercised.
+
+**The gate's state** reads the blocking steps, and is one of four:
+
+| State | Meaning |
+|---|---|
+| `green` | Every blocking step passed |
+| `red` | One failed |
+| `incomplete` | Some passed, none failed, and one has no record |
+| `not run` | None has a record |
+
+**When it halts.** `TESTER HALTED: <reason>` ends the tester and not the pass: the scratch directory is removed and the assessment runs. The assessment is given the halt record when the CLI left one.
+
+| Line | Meaning |
+|---|---|
+| `MERGE RESULT HAS CONFLICTS:` | The head does not merge into the target |
+| `MERGE RESULT NOT BUILT:` | The merge tree could not be written |
+| `PROOF GROUND MISSING:` | A `prepare` step did not pass, or the scratch directory or tree record is gone |
+| `PROOF STEP SKIPPED:` | A linked gate step whose pull request was not tested; the tester goes on |
+| `PROOF STEP NOT RUN:` | A step that could not start; the tester goes on |
+| `PROOF NOT CHECKED:` | The session's record or a step's record did not hold up |
+| `PROOF NOT UPLOADED:` | The scan refused a file or a text |
+| `PROOF FILE CHANGED:` | A file differs from the one that was scanned |
+| `PROOF RENDER MISMATCH:` | The platform renders other images than the comment embeds, so nothing is posted |
+| `PROOF BODY DIFFERS:` | The posted body is not the rendered one; nothing is edited or deleted |
+
+**Bounds.** `interlock limits` publishes them: `maxProofCommentChars` for the comment, `maxProofImages` for embedded images, `maxProofFileBytes` for an uploaded file, `maxProofTranscriptChars` for one transcript, `maxProofLooks` for the images the session looks at, and `proofStepTimeoutMs` for a step the profile gives no allowance.
+
+**Limits worth knowing.** Run one tester per working copy: a second one removes the first one's scratch directory. The scratch repository has an empty directory for each submodule, no tag and no `origin/<target>`, and a shallow clone's history ends in a missing parent; [`shared/TEST-PROFILE.md`](../shared/TEST-PROFILE.md) gives the `prepare` line for each that has one. With `--review --tester` the test suite runs twice: the review loop verifies the head, and the tester gates the merge result.
 
 ## Platform recipes
 
