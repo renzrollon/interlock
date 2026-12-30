@@ -144,7 +144,7 @@ function world({ files = {}, userName = USER, linked = [] } = {}) {
 }
 
 function settle(w, args) {
-  const r = spawnSync(process.execPath, [BIN, 'settle', ...args], { cwd: w.root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } })
+  const r = spawnSync(process.execPath, [BIN, 'settle', ...args], { cwd: w.root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV, ...w.env } })
   assert.equal(r.error, undefined, `spawn failed: ${r.error && r.error.message}`)
   assert.doesNotMatch(r.stderr, /unknown settle subcommand/)
   return { code: r.status, stdout: r.stdout, stderr: r.stderr }
@@ -370,4 +370,47 @@ test('proof verbs check: a list for a brief its seal was not printed for is refu
   assert.equal(r.code, 1)
   assert.match(r.stderr, /PROOF NOT CHECKED:/)
   assert.equal(r.stdout, '')
+})
+
+test("proof verbs check: Edge case — a user name that is the repository owner's login", () => {
+  const w = world({ userName: 'renzrollon', files: { 'decks/run.txt': 'ok\n' } })
+  const url = 'https://github.com/renzrollon/kit/pull/4'
+  const other = 'https://github.com/renzrollon/lib/pull/9'
+  const linked = { n: 1, url, repo: 'github.com/renzrollon/kit', head: 'e'.repeat(40), target: 'main', clone: '../kit', mount: null, dir: join(w.scratch, 'linked', '1'), state: 'planned', reason: null }
+  const step = { ...w.brief.steps[0], id: 'l1-1', phase: 'linked-gate', kind: 'unit', recipe: null, command: 'npm test', cwd: linked.dir, blocking: true, record: join(w.state, 'exec', 'l1-1.jsonl') }
+  write(w.state, 'brief.json', { ...w.brief, linked: [linked], steps: [...w.brief.steps, step], notRun: [{ what: other, why: 'named in the description and not passed with --with' }] })
+  write(w.state, 'trees.json', { ...w.trees, linked: [{ n: 1, url, state: 'tested', reason: null, baseSha: 'b'.repeat(40), head: linked.head, mergeTree: 'd'.repeat(40), behind: 0, conflicts: [], dir: linked.dir }] })
+  write(w.state, 'exec/l1-1.jsonl', `${JSON.stringify({ kind: 'unit', exitCode: 0, durationMs: 5, command: step.command, at: '2026-12-30T00:00:00.000Z' })}\n`)
+  const manifest = checked(w)
+  assert.equal(manifest.linked[0].repo, linked.repo)
+
+  const finding = { severity: 'suggestion', where: 'the page', what: `it greets renzrollon, of ${linked.repo}`, evidence: 'seen' }
+  const r = check(w, { findings: [finding] })
+  refused(w, r, /PROOF NOT UPLOADED: the scan refused 1 file/)
+  assert.match(r.stderr, /findings\[0\]\.what: git user name/)
+})
+
+test('proof verbs check: Failure — a transcript that holds a line of `.env`', () => {
+  const password = 'correct-horse-battery'
+  const w = world({ files: { 'decks/run.txt': `connecting with ${password}\n` } })
+  assert.equal(check(w).code, 0, 'without the file the text says nothing')
+  rmSync(w.manifest)
+  write(w.root, '.env', `DB_PASSWORD=${password}\n`)
+  const r = check(w)
+  refused(w, r, /PROOF NOT UPLOADED:/)
+  assert.match(r.stderr, /decks\/run\.txt: secret of this machine/)
+  assert.ok(!r.stderr.includes(password), 'the value is printed')
+
+  // One git tracks is public already, and one in the environment counts as one in the file does.
+  const added = spawnSync('git', ['add', '-f', '.env'], { cwd: w.root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } })
+  assert.equal(added.status, 0, added.stderr)
+  assert.equal(check(w).code, 0)
+  rmSync(w.manifest)
+  refused(w, check({ ...w, env: { DB_PASSWORD: password } }), /decks\/run\.txt: secret of this machine/)
+})
+
+test('proof verbs check: a .env file that cannot be read is said not to have been checked', () => {
+  const w = world({ files: { 'decks/run.txt': 'ok\n' } })
+  write(w.root, '.env.local', `# ${'x'.repeat(1024 * 1024)}\nA=1\n`)
+  assert.ok(checked(w).privacy.notChecked.includes('every .env file'))
 })

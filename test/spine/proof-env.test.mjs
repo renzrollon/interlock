@@ -1,0 +1,57 @@
+// What a step of the settle tester is given of the environment, and which values of the machine no
+// published text may hold (change settle-tester-proof, task 5.6). Pure: names and values in memory.
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import { parseDotenv, secretValues, stepEnvironment } from '../../lib/proof-env.mjs'
+
+// Joined from two parts, so that no scanner reads a fixture as a credential.
+const KEY = 'wJalrXUt' + 'nFEMIK7MDENG'
+const PRESENT = {
+  PATH: '/usr/bin', HOME: '/Users/x', LC_ALL: 'C', TMPDIR: '/tmp/x', https_proxy: 'http://u:hunter22@proxy.test:3128',
+  EDITOR_THEME: 'dark', AWS_SECRET_ACCESS_KEY: KEY, DB_PASSWORD: 'correct-horse', NPM_TOKEN: 'npm-value-1', SESSION_COOKIE: 'c',
+  DATABASE_URL: 'postgres://app:hunter22@db.test/app', SSH_AUTH_SOCK: '/tmp/agent', KEYBOARD: 'us', GONE: undefined
+}
+const names = env => Object.keys(env).sort()
+
+test('proof env: a prepare or capture step is given what a command needs to start, and no more', () => {
+  for (const phase of ['prepare', 'capture']) {
+    const { env, withheld } = stepEnvironment(PRESENT, { phase })
+    assert.deepEqual(names(env), ['HOME', 'LC_ALL', 'PATH', 'TMPDIR', 'https_proxy'], phase)
+    assert.ok(withheld.includes('EDITOR_THEME') && withheld.includes('AWS_SECRET_ACCESS_KEY') && !withheld.includes('GONE'))
+  }
+})
+
+test('proof env: a gate step loses what reads as a secret, by its name or by a password in a URL', () => {
+  for (const phase of ['gate', 'linked-gate']) {
+    const { env, withheld } = stepEnvironment(PRESENT, { phase })
+    assert.deepEqual(withheld, ['AWS_SECRET_ACCESS_KEY', 'DATABASE_URL', 'DB_PASSWORD', 'NPM_TOKEN', 'SESSION_COOKIE'], phase)
+    for (const name of ['EDITOR_THEME', 'SSH_AUTH_SOCK', 'KEYBOARD']) assert.equal(env[name], PRESENT[name], name)
+  }
+})
+
+test('proof env: a name in pass is given whatever it reads as, and its value is the one of the machine', () => {
+  assert.equal(stepEnvironment(PRESENT, { phase: 'capture', pass: ['NPM_TOKEN'] }).env.NPM_TOKEN, PRESENT.NPM_TOKEN)
+  assert.ok(!('MISSING' in stepEnvironment(PRESENT, { phase: 'capture', pass: ['MISSING'] }).env))
+})
+
+test("proof env: git's numbered settings go together, or not at all when one holds a secret", () => {
+  const settings = value => ({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.extraheader', GIT_CONFIG_VALUE_0: value })
+  assert.deepEqual(names(stepEnvironment({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false' }, { phase: 'capture' }).env).length, 3)
+  for (const phase of ['capture', 'gate']) assert.deepEqual(names(stepEnvironment(settings('Authorization: x'), { phase }).env), [], phase)
+})
+
+test('proof env: a .env file is read with its quotes, exports and comments', () => {
+  const pairs = Object.fromEntries(parseDotenv('# a comment\nexport A_TOKEN=plain-value # why\nB="two words"\r\nC=\'single\'\nD=\n  E = spaced\nnot a line\n'))
+  assert.deepEqual(pairs, { A_TOKEN: 'plain-value', B: 'two words', C: 'single', D: '', E: 'spaced' })
+  assert.deepEqual(parseDotenv('KEY="one\\ntwo"').map(([, v]) => v), ['one\\ntwo', 'one\ntwo'])
+})
+
+test('proof env: only a value long enough, under a name that reads as a secret, may not be published', () => {
+  const values = secretValues(Object.entries(PRESENT))
+  assert.deepEqual([...values].sort(), [KEY, 'correct-horse', 'hunter22', 'npm-value-1', PRESENT.DATABASE_URL].sort())
+  for (const [name, value] of [['API_KEY', 'short'], ['DB_PASSWORD', 'postgres'], ['SSH_KEY', '/Users/x/.ssh/id'], ['PORT_KEY', '12345678'], ['A_TOKEN', '${TOKEN}'], ['EDITOR_THEME', 'a-long-plain-value']]) {
+    assert.deepEqual(secretValues([[name, value]]), [], `${name}=${value}`)
+  }
+})

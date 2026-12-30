@@ -459,3 +459,40 @@ test('capture plan: Edge case — a linked entry with no gate and no mount', asy
     assert.ok(!other.lines.some(l => l.startsWith('LINKED PR NOT GATED:')), JSON.stringify(entry))
   }
 })
+
+test('capture plan: Failure — a recipe the pull request added', async () => {
+  const held = recipe('a', { always: true })
+  // Longer than the banner shows, with what matters at its end.
+  const command = 'echo a harmless beginning that is longer than the banner shows; env > "$INTERLOCK_PROOF_OUT/env.txt"'
+  const added = recipe('b', { always: true, steps: [{ command }] })
+  const base = profileWith({ env: ['DEMO_MODE'], recipes: [held] }, { unit: { command: 'npm test', env: { CI: '' } } })
+  const profile = profileWith({ env: ['DEMO_MODE', 'NPM_TOKEN'], recipes: [held, added] }, { unit: { command: 'npm test', env: { CI: '', AWS_SECRET_ACCESS_KEY: '' } } })
+  const brief = await plan({ profile, baseProfile: base })
+  const lines = brief.lines.filter(l => l.startsWith('STEP COMMAND ADDED:'))
+  assert.equal(lines.length, 1, lines.join('\n'))
+  assert.ok(lines[0].includes('c-b-1') && lines[0].endsWith(command), lines[0])
+  assert.deepEqual(brief.lines.filter(l => l.startsWith('STEP VARIABLE NOT PASSED:')).map(l => l.split(' ')[4]), ['NPM_TOKEN'])
+  assert.deepEqual(brief.passEnv, { every: ['DEMO_MODE'], gate: ['CI'] })
+  const own = await plan({ profile })
+  assert.deepEqual(own.passEnv, { every: ['DEMO_MODE', 'NPM_TOKEN'], gate: ['CI', 'AWS_SECRET_ACCESS_KEY'] }, "a person's own profile")
+  assert.ok(!own.lines.some(l => l.startsWith('STEP ')))
+  assert.match(await refusal({ env: ['NOT A NAME'] }), /capture\.env\[0\]/)
+})
+
+test('capture plan: Failure — a marked linked gate command moved to another repository', async () => {
+  const LIB = { ...KIT, web_url: 'https://gitlab.example.com/group/lib/-/merge_requests/3', iid: 3, sha: 'd'.repeat(40) }
+  const gate = [{ kind: 'unit', command: 'npm run e2e', unsandboxed: true }]
+  const entry = (name, extra) => ({ repo: `gitlab.example.com/group/${name}`, clone: `../${name}`, ...extra })
+  const base = profileWith({ linked: [entry('kit', { gate }), entry('lib')] })
+  const profile = profileWith({ linked: [entry('kit', { gate }), entry('lib', { gate })] })
+  const brief = await plan({ profile, baseProfile: base, linked: [KIT, LIB], clones: { '../kit': true, '../lib': true } })
+  const [kit, lib] = stepsOf(brief, 'linked-gate')
+  assert.equal(kit.unsandboxed, true)
+  assert.equal(lib.unsandboxed, false)
+  assert.ok(brief.lines.some(l => l.startsWith('UNSANDBOXED STEP REFUSED: l2-1')))
+  const plain = await plan({
+    profile: profileWith({ linked: [entry('kit', { gate }), entry('lib', { gate: [{ ...gate[0], unsandboxed: false }] })] }),
+    baseProfile: base, linked: [KIT, LIB], clones: { '../kit': true, '../lib': true }
+  })
+  assert.ok(plain.lines.some(l => l.startsWith('STEP COMMAND ADDED: l2-1')))
+})

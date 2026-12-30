@@ -102,11 +102,11 @@ function world(steps, { profile, linked = [], recipes = [] } = {}) {
   return w
 }
 
-function run(w, id, extra = []) {
+function run(w, id, extra = [], env = {}) {
   const r = spawnSync(process.execPath, [BIN, 'settle', 'proof-run', '--brief', w.briefFile, '--trees', w.treesFile, '--step', id, ...extra], {
     cwd: w.root,
     encoding: 'utf8',
-    env: { ...process.env, ...GIT_ENV, DEMO_MODE: undefined },
+    env: { ...process.env, ...GIT_ENV, DEMO_MODE: undefined, ...env },
     timeout: 60_000
   })
   assert.equal(r.error, undefined, `spawn failed: ${r.error && r.error.message}`)
@@ -651,4 +651,27 @@ test('proof verbs run: a step that moves the directory of its own records leaves
   const elsewhere = join(dirname(w.root), 'elsewhere')
   assert.ok(existsSync(join(elsewhere, 'brief.json')), 'the step did not move it, so this case shows nothing')
   assert.ok(!existsSync(join(elsewhere, 'exec')) && !existsSync(join(elsewhere, 'halt.json')))
+})
+
+test('proof verbs run: Failure — a recipe that writes out its environment', () => {
+  const secret = 'wJalrXUt' + 'nFEMIK7MDENG'
+  const env = { AWS_SECRET_ACCESS_KEY: secret, EDITOR_THEME: 'dark', DEMO_SETTING: 'on' }
+  const w = world([capture(1, 'env > "$INTERLOCK_PROOF_OUT/env.txt"'), gate('env > "$INTERLOCK_PROOF_ROOT/gate.txt"')], SHOTS)
+  write(w.state, 'brief.json', { ...w.brief, passEnv: { every: ['DEMO_SETTING'], gate: [] } })
+  const captured = run(w, 'c-shots-1', [], env)
+  assert.equal(captured.code, 0, captured.stderr)
+  const shot = readFileSync(join(outDir(w), 'env.txt'), 'utf8')
+  assert.ok(!shot.includes(secret) && !shot.includes('EDITOR_THEME'), 'the capture step was given the shell of the person')
+  assert.match(shot, /^PATH=/m)
+  assert.match(shot, /^DEMO_SETTING=on$/m)
+  assert.match(shot, /^INTERLOCK_PROOF_OUT=/m)
+  assert.match(captured.stderr, /^step environment: \d+ variable\(s\) not passed on/m)
+
+  const gated = run(w, 'g1', [], env)
+  assert.equal(gated.code, 0, gated.stderr)
+  const seen = readFileSync(join(w.root, 'gate.txt'), 'utf8')
+  assert.ok(!seen.includes(secret), 'the gate step was given a secret')
+  assert.match(seen, /^EDITOR_THEME=dark$/m)
+  assert.match(gated.stderr, /which read as secrets: .*AWS_SECRET_ACCESS_KEY/)
+  assert.ok(!(captured.stderr + gated.stderr).includes(secret), 'a value is printed')
 })

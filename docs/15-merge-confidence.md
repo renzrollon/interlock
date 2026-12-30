@@ -434,7 +434,7 @@ The pass then assesses as a pass without `--review` does: a posted record is not
 | `MERGE RESULT NOT BUILT:` | The merge tree could not be written |
 | `PROOF GROUND MISSING:` | A `prepare` step did not pass or was declined, the scratch directory or the tree record is gone, the brief or a record is not the one its seal was printed for, a step changed one of them, or the test profile changed since the brief |
 | `PROOF STEP SKIPPED:` | A linked gate step whose pull request was not tested; the tester goes on |
-| `PROOF STEP NOT RUN:` | A step that could not start, or one refused the sandbox off; the tester goes on |
+| `PROOF STEP NOT RUN:` | A step that could not start, or one refused the sandbox off; the tester goes on, unless it is a `prepare` step |
 | `PROOF NOT CHECKED:` | The session's record or a step's record did not hold up |
 | `PROOF NOT UPLOADED:` | The scan refused a file or a text |
 | `PROOF FILE CHANGED:` | A file differs from the one that was scanned |

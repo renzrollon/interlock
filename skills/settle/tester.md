@@ -102,7 +102,7 @@ interlock settle proof-run --brief .claude/ship/proof/brief.json --trees .claude
 
 - `PROOF GROUND MISSING:` is a stop. It is also what a step that rewrote the brief or a record gets.
 - `PROOF STEP SKIPPED:` goes on to the next step: that linked pull request was not tested.
-- `PROOF STEP NOT RUN:` goes on: the step reads `not run`.
+- `PROOF STEP NOT RUN:` goes on: the step reads `not run`. For a `prepare` step it is a stop, as any `prepare` step that did not pass is.
 - A `prepare` step that did not exit 0, or was declined, is a stop: print `TESTER HALTED:`, and run no gate or capture step.
 - A failed gate or capture step does not stop the tester: the proof says it failed.
 

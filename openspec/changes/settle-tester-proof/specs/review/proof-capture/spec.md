@@ -232,7 +232,7 @@ covered by task 2.3
 
 ### Requirement: A pull request SHALL not take its own command out of the sandbox
 
-When git tracks the test profile, a step it marks `unsandboxed` SHALL be planned so only when the profile on `origin/<target>` marks the same command in the same phase and directory and, for a gate step, gives it the same `env`. Any other SHALL print `UNSANDBOXED STEP REFUSED:` and SHALL not be started. Each command planned with the sandbox off SHALL be printed whole, under a line saying that the pull request's own code can run in it.
+When git tracks the test profile, a step it marks `unsandboxed` SHALL be planned so only when the profile on `origin/<target>` marks the same command in the same phase and directory and, for a gate step, gives it the same `env`, and for a linked gate step names the same project. Any other SHALL print `UNSANDBOXED STEP REFUSED:` and SHALL not be started. Each command planned with the sandbox off SHALL be printed whole, under a line saying that the pull request's own code can run in it.
 
 #### Scenario: Failure — a profile the pull request changed
 
@@ -242,6 +242,14 @@ When git tracks the test profile, a step it marks `unsandboxed` SHALL be planned
 - **AND** the second is marked `unsandboxed`, and a `sandbox off:` line holds its whole command
 
 covered by task 3.2
+
+#### Scenario: Failure — a marked linked gate command moved to another repository
+
+- **GIVEN** a target branch that marks a gate command `unsandboxed` for one linked project, and a pull request that marks the same command for another
+- **WHEN** the brief is planned with a linked document of the other
+- **THEN** its gate step is refused, and is printed as a command the target branch does not hold
+
+covered by task 5.6
 
 #### Scenario: Failure — a marked gate step whose env the pull request changed
 

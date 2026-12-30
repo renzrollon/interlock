@@ -1814,3 +1814,11 @@ test('the release and bundle workflow definitions are tracked in version control
     )
   }
 })
+
+test('no shipped module lists a directory with an option Node 18.0 ignores', () => {
+  // `recursive` came to readdir in 18.17: an earlier Node lists the first level alone and says nothing.
+  assert.equal(readJson(PKG_PATH).engines.node, '>=18')
+  const scripts = shippedTexts().filter(isScript)
+  assert.ok(scripts.some(s => s.path === 'lib/settle-proof-cli.mjs'), 'the scripts were not found')
+  assert.deepEqual(scripts.filter(s => /\breaddir(?:Sync)?\(.*\brecursive\b/.test(s.text)).map(s => s.path), [])
+})

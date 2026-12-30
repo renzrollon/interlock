@@ -4,7 +4,7 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -352,4 +352,40 @@ test('proof verbs post: an artefact behind a link is not published', () => {
   const r = proof(w, ['--upload-lines', '--pr', '48'])
   assert.equal(r.code, 1)
   assert.match(r.stderr, /PROOF FILE CHANGED:/)
+})
+
+test('proof verbs post: Failure — links at the paths of the answers', () => {
+  const w = world()
+  const kept = write(w.root, 'outside/profile.txt', 'mine\n')
+  const dir = join(w.root, 'outside', 'dir')
+  mkdirSync(dir)
+  symlinkSync(dir, w.uploads)
+  for (const name of ['posted.json', 'rendered.json']) symlinkSync(kept, join(w.state, name))
+
+  const lines = proof(w, ['--upload-lines', '--pr', '48'])
+  assert.equal(lines.code, 0, lines.stderr)
+  // As the session redirects the platform's answers, by the paths the lines name.
+  const redirect = path => {
+    const r = spawnSync('/bin/sh', ['-c', `echo '{ "url": "/uploads/abc123/a.bin" }' > '${path}'`], { cwd: w.root, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+  }
+  for (const a of w.manifest.artefacts) redirect(join(w.uploads, `${a.id}.json`))
+  const out = proof(w, ['--out', w.comment, '--pr', '48', '--uploads', w.uploads])
+  assert.equal(out.code, 0, out.stderr)
+  assert.match(readFileSync(w.comment, 'utf8'), /\/uploads\/abc123/, 'the upload answers were cleared before they were read')
+  for (const name of ['posted.json', 'rendered.json']) redirect(join(w.state, name))
+  assert.equal(readFileSync(kept, 'utf8'), 'mine\n')
+  assert.deepEqual(readdirSync(dir), [])
+})
+
+test('proof verbs post: a directory of the records that moved since the brief publishes nothing', () => {
+  const w = world()
+  write(w.state, 'proof.json', { ...w.manifest, real: { state: w.state, records: join(w.root, 'elsewhere') } })
+  for (const mode of [['--upload-lines'], ['--out', w.comment]]) {
+    const r = proof(w, [...mode, '--pr', '48'])
+    assert.equal(r.code, 1)
+    assert.match(r.stderr, /PROOF NOT RENDERED:.*no longer the directory the brief was written for/)
+    assert.equal(r.stdout, '')
+  }
+  assert.ok(!existsSync(w.comment))
 })

@@ -6214,7 +6214,7 @@ const testerPosting = () => testerLines().filter(l => /^(?:glab api\b.*\/notes|g
 test('tester file: Happy path — the rules are in the file', () => {
   const run = testerSection('6.')
   assert.ok(testerLines().some(l => /^interlock settle proof-run .*--brief .*--trees \.claude\/ship\/proof\/trees\.json .*--step/.test(l)))
-  holdsAll(run, ['unsandboxed', 'never start or stop', /`PROOF STEP SKIPPED:` goes on/, /`PROOF STEP NOT RUN:` goes on/, /`PROOF GROUND MISSING:` is a stop/, /`prepare` step that did not exit 0.*is a stop/, 'Playwright', 'docker run'], 'the run section')
+  holdsAll(run, ['unsandboxed', 'never start or stop', /`PROOF STEP SKIPPED:` goes on/, /`PROOF STEP NOT RUN:` goes on/, /For a `prepare` step it is a stop/, /`PROOF GROUND MISSING:` is a stop/, /`prepare` step that did not exit 0.*is a stop/, 'Playwright', 'docker run'], 'the run section')
 })
 
 test('tester file: Failure — a prepare step fails', () => {
@@ -6261,6 +6261,8 @@ test('tester file: Edge case — the files stay on disk', () => {
   assert.match(last, /# GitHub\ninterlock settle merge-tree [^\n]*--remove --keep-out\n/)
   assert.match(last, /# GitLab\ninterlock settle merge-tree [^\n]*--remove\n/)
   assert.match(last, /`PROOF IMAGES KEPT: <dir>` with the directory/)
+  // A file that was not uploaded has its only copy in the scratch directory, on GitLab too.
+  holdsAll(last, [/printed no `not uploaded:` line/, /On GitLab, when the render printed any `not uploaded:` line/], 'the removal')
 })
 
 test('tester file: Happy path — the lines in order', () => {
