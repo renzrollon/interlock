@@ -178,6 +178,14 @@ covered by task 2.3
 
 covered by task 2.3
 
+#### Scenario: Edge case — a plan that reads as no test case
+
+- **GIVEN** a plan whose headings are written `#### TC-01`, which is no test case heading
+- **WHEN** the brief is planned
+- **THEN** it prints `TEST PLAN HOLDS NO TEST CASE: only recipes marked always are captured` and exits 0
+
+covered by task 5.11
+
 #### Scenario: Edge case — a test case names a recipe the profile does not hold
 
 - **GIVEN** a plan whose `TC-03` carries `Capture: videos` and a profile with no such recipe
@@ -209,6 +217,14 @@ covered by task 2.3
 ### Requirement: A step SHALL not be given the secrets of whoever runs the tester
 
 A `prepare` or `capture` step SHALL get only the variables a command needs to start and the `INTERLOCK_*` ones named above. A gate step SHALL get every variable but those that read as a secret, by name or by a password in the value. A name in `capture.env` SHALL be passed, when the profile is not a person's own only if the one on `origin/<target>` lists it too. `proof-run` SHALL say how many variables it did not pass on.
+
+#### Scenario: Failure — a secret whose name has no separator
+
+- **GIVEN** an environment that holds `SSHPASS`, `DEPLOY_PRIVATEKEY`, `GIT_ASKPASS` and `HOTKEY`
+- **WHEN** a gate step's environment is made
+- **THEN** it holds the last two alone
+
+covered by task 5.11
 
 #### Scenario: Failure — a recipe that writes out its environment
 

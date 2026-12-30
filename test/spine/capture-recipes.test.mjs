@@ -547,3 +547,12 @@ test('capture plan: Failure — a clone whose origin is a fork', async () => {
     assert.ok(line?.includes('../kit') && line.includes(KIT.web_url), String(origin))
   }
 })
+
+test('capture plan: Edge case — a plan that reads as no test case', async () => {
+  const profile = profileWith({ recipes: [recipe('a'), recipe('b', { always: true })] })
+  const line = 'TEST PLAN HOLDS NO TEST CASE: only recipes marked always are captured'
+  const brief = await plan({ profile }, '#### TC-01 — the page\n\n- **Capture:** a\n')
+  assert.ok(brief.lines.includes(line), brief.lines.join('\n'))
+  assert.deepEqual(stepsOf(brief, 'capture').map(s => s.recipe), ['b'])
+  for (const text of [undefined, '### TC-01 — the page\n\n- **Capture:** a\n']) assert.ok(!(await plan({ profile }, text)).lines.includes(line))
+})

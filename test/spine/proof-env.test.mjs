@@ -52,3 +52,11 @@ test('proof env: a gate step is given no webhook address and no connection strin
   assert.deepEqual(withheld, Object.keys(held).sort())
   assert.deepEqual(names(env), Object.keys(free).sort())
 })
+
+test('proof env: Failure — a secret whose name has no separator', () => {
+  const held = ['SSHPASS', 'PRIVATEKEY', 'DEPLOY_PRIVATEKEY', 'SIGNINGKEY', 'MINIO_ACCESSKEY', 'privateKey', 'HOSTKEYS']
+  const free = ['GIT_ASKPASS', 'SSH_ASKPASS', 'HOTKEY', 'MONKEY', 'SKIP_BYPASS', 'COMPASS', 'KEYBOARD', 'PASSENGER']
+  const { env, withheld } = stepEnvironment(Object.fromEntries([...held, ...free].map(name => [name, 'x'])), { phase: 'gate' })
+  assert.deepEqual(withheld, [...held].sort())
+  assert.deepEqual(names(env), [...free].sort())
+})

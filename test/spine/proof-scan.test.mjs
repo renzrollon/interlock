@@ -330,3 +330,14 @@ test('proof scan: Failure — an address in a private chunk', async () => {
   assert.deepEqual((await scan('f.png', plain)).hits, [])
   assert.deepEqual((await scan('g.jpg', jpeg(segment(0xe2, 'ICC_PROFILE\0\x01\x01'), segment(0xee, 'Adobe\0d\0\0\0\0\0')))).hits, [])
 })
+
+test('proof scan: Failure — a document with a comment or a leftover behind its end', async () => {
+  const clean = await deck()
+  const comment = Buffer.concat([clean, Buffer.from('made on my laptop')])
+  comment.writeUInt16LE('made on my laptop'.length, clean.length - 2)
+  const tail = 'data after the end of the document'
+  for (const [name, bytes, want] of [
+    ['clean.pptx', clean, []], ['comment.pptx', comment, [tail]], ['left.docx', Buffer.concat([clean, Buffer.from('left over')]), [tail]],
+    ['padded.xlsx', Buffer.concat([clean, Buffer.alloc(8)]), []]
+  ]) assert.deepEqual(kinds(await scan(name, bytes)), want, name)
+})

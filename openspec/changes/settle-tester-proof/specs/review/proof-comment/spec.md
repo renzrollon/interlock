@@ -186,9 +186,17 @@ The scan SHALL apply the rules of a text file to every chunk of a PNG but `PLTE`
 
 covered by task 5.8
 
-### Requirement: What follows the end of an image SHALL be a hit
+### Requirement: What follows the end of a file SHALL be a hit
 
-A PNG with a byte other than zero after its `IEND` chunk, and a JPEG with one after its end marker, SHALL be a hit, because the file is sent whole and no viewer shows that part.
+A PNG with a byte other than zero after its `IEND` chunk, a JPEG with one after its end marker, and an Office document with one after its archive's end record, the archive's comment included, SHALL be a hit, because the file is sent whole and no viewer shows that part.
+
+#### Scenario: Failure — a document with a comment or a leftover behind its end
+
+- **GIVEN** a clean deck, one with an archive comment, one with text appended to it, and one with zero bytes appended
+- **WHEN** each is scanned
+- **THEN** the second and the third have the hit `data after the end of the document`, and the other two have none
+
+covered by task 5.11
 
 #### Scenario: Failure — data after the end of an image
 
