@@ -9,6 +9,8 @@
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
+import { declaredCorrections } from '../../lib/capture-recipes.mjs'
+
 const OBJECT = /(?<![\d.])(\d+)[ \t\r\n]+(\d+)[ \t\r\n]+obj\b/g
 const ICC = /\[\s*\/ICCBased\s+(\d+)\s+\d+\s+R\s*\]/g
 const BY_CHANNELS = { 1: 'DeviceGray', 3: 'DeviceRGB', 4: 'DeviceCMYK' }
@@ -96,6 +98,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   const [input, output] = process.argv.slice(2)
   if (!output) {
     console.error('usage: deicc-pdf.mjs <in.pdf> <out.pdf>')
+    process.exit(2)
+  }
+  if (!declaredCorrections(process.env).includes('colour-profile')) {
+    console.error('deicc-pdf.mjs: the recipe does not declare colour-profile')
     process.exit(2)
   }
   console.log(deiccPdf(input, output))

@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import { declaredCorrections } from '../../lib/capture-recipes.mjs'
 import { readZip, writeZip } from '../../lib/zip-read.mjs'
 
 const PRESENTATION = 'ppt/presentation.xml'
@@ -39,6 +40,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   const [deck, outdir, name] = process.argv.slice(2)
   if (!name) {
     console.error('usage: split-slides.mjs <deck.pptx> <outdir> <name>')
+    process.exit(2)
+  }
+  if (!declaredCorrections(process.env).includes('one-slide-copies')) {
+    console.error('split-slides.mjs: the recipe does not declare one-slide-copies')
     process.exit(2)
   }
   console.log(splitSlides(deck, outdir, name))

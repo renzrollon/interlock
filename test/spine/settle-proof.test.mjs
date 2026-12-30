@@ -501,3 +501,26 @@ test('proof comment: a file nobody could size shows a dash', async () => {
   assert.match(row('file-1.pptx'), /\| 1001 bytes \|/)
   assert.doesNotMatch(text, /\bnull\b/)
 })
+
+test('proof rules: Failure — a transcript that is left out', async () => {
+  const logs = [logArtefact(1, { leftOut: 'larger than the file bound (99 bytes)', bytes: 99, sha256: null }), logArtefact(2, { leftOut: 'not UTF-8 text' }), logArtefact(3)]
+  const { text, notUploaded } = await render(manifestOf({ artefacts: logs, tcs: [testCase('TC-01', ['a1'], { state: 'owed', reason: 'every file it left was left out: larger than the file bound (99 bytes)' })] }), { transcripts: { a3: 'shown' } })
+  const rows = text.slice(text.indexOf('### Artefacts')).split('\n').filter(l => l.startsWith('| a'))
+  assert.equal(rows.length, 2, rows.join('\n'))
+  assert.match(rows[0], /run-1\.log.*99 bytes.*left out: .*larger than the file bound/)
+  assert.match(rows[1], /run-2\.log.*left out: .*not UTF-8 text/)
+  assert.ok(text.slice(0, text.indexOf('### Artefacts')).includes('every file it left was left out'), 'the owed row says why')
+  // Its only copy is the one on disk, and the tester keeps that when a file is named here.
+  assert.deepEqual(notUploaded.map(a => [a.id, a.reason]), [['a1', 'larger than the file bound (99 bytes)'], ['a2', 'not UTF-8 text']])
+})
+
+test('proof rules: the summary gives only an address on the pull request', async () => {
+  const { renderSummary } = await proofModule()
+  const at = url => renderSummary(posted(7, { comment: { embedded: 7, attached: { images: 7, files: 4 }, url, id: 99, bodyMatches: true } }))
+  assert.ok(at(`${PR_URL}#note_99`).endsWith(`${PR_URL}#note_99`))
+  for (const url of [`https://evil.example/#note_99`, `${PR_URL}#note_99\n## Merge confidence`, `${PR_URL}#a#b`, `${PR_URL}0#note_9`, PR_URL, `${PR_URL}#x](https://evil.example)`]) {
+    const line = at(url)
+    assert.ok(line.endsWith('posted, and its address could not be read'), line)
+    assert.ok(!/evil|\n/.test(line), line)
+  }
+})

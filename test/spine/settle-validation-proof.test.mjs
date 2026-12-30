@@ -129,3 +129,9 @@ test('validation proof: a proof file that cannot be read is refused with nothing
 test('validation proof (guard): a posted proof adds no section when no changed path is UI-testable', () => {
   assert.equal(visual(render(manifest(), ['docs/readme.md', 'lib/a.mjs'])), null)
 })
+
+test('validation proof: images of no test case are counted alone', () => {
+  const section = visual(render(manifest({ tcs: [] })))
+  assert.match(section, /\b7 images are in \[the proof comment\]/)
+  assert.doesNotMatch(section, /test case/)
+})

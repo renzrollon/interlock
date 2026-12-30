@@ -1,6 +1,7 @@
 // The pages of a document as Quick Look draws them, uncorrected and corrected (design "6"): for
 // each slide a directory with `Preview-raw.html` and `Preview-png.html`. It starts `qlmanage` and
-// `pdftocairo` and no browser; the project's own step screenshots the pages.
+// `pdftocairo` and no browser; the project's own step screenshots the pages. It applies the
+// corrections the recipe declares and no other, and names the ones it left out.
 //
 //   node quicklook-pages.mjs <document> <outdir>
 
@@ -10,14 +11,15 @@ import { tmpdir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import { CORRECTIONS, declaredCorrections } from '../../lib/capture-recipes.mjs'
 import { deiccPdf } from './deicc-pdf.mjs'
 import { correctPreview } from './fix-preview.mjs'
 import { writeSlideCopies } from './split-slides.mjs'
 
 const start = (program, args) => execFileSync(program, args, { stdio: 'pipe' })
 
-/** `run(program, args)` is all that starts a program. */
-export function quicklookPages(document, outdir, { run = start } = {}) {
+/** `run(program, args)` is all that starts a program. `corrections` names the ones to apply. */
+export function quicklookPages(document, outdir, { run = start, corrections = Object.keys(CORRECTIONS) } = {}) {
   const out = resolve(outdir)
   mkdirSync(out, { recursive: true })
   // Never under `out`: a step ended at its allowance leaves this directory, and what is under a
@@ -27,8 +29,8 @@ export function quicklookPages(document, outdir, { run = start } = {}) {
     const extension = extname(document)
     const name = basename(document, extension)
     // Only a deck is split; another type is converted whole.
-    const inputs =
-      extension.toLowerCase() === '.pptx' ? writeSlideCopies(document, join(work, 'decks'), name) : [resolve(document)]
+    const deck = extension.toLowerCase() === '.pptx'
+    const inputs = deck && corrections.includes('one-slide-copies') ? writeSlideCopies(document, join(work, 'decks'), name) : [resolve(document)]
 
     const previews = inputs.map(input => {
       const to = join(work, basename(input, extname(input)))
@@ -39,6 +41,7 @@ export function quicklookPages(document, outdir, { run = start } = {}) {
       return { preview, pages: join(out, basename(input, extname(input))), to }
     })
 
+    const recolour = corrections.includes('colour-profile')
     let attachments = 0
     let tables = 0
     let bullets = 0
@@ -53,19 +56,23 @@ export function quicklookPages(document, outdir, { run = start } = {}) {
         const stem = file.slice(0, -4)
         const flags = ['-png', '-singlefile', '-transp', '-r', '150']
         run('pdftocairo', [...flags, join(preview, file), join(pages, `${stem}.raw`)])
-        deiccPdf(join(preview, file), join(to, file))
-        run('pdftocairo', [...flags, join(to, file), join(pages, stem)])
+        if (recolour) deiccPdf(join(preview, file), join(to, file))
+        run('pdftocairo', [...flags, join(recolour ? to : preview, file), join(pages, stem)])
         raw = raw.replaceAll(file, `${stem}.raw.png`)
         corrected = corrected.replaceAll(file, `${stem}.png`)
         attachments++
       }
-      const fixed = correctPreview(corrected)
+      const fixed = correctPreview(corrected, corrections)
       tables += fixed.tables
       bullets += fixed.bullets
       writeFileSync(join(pages, 'Preview-raw.html'), raw)
       writeFileSync(join(pages, 'Preview-png.html'), fixed.html)
     }
-    return `${outdir}: ${previews.length} pages of ${basename(document)}, ${attachments} attachments rendered without their colour profile, ${tables} table rules, ${bullets} bullets corrected`
+    const left = Object.keys(CORRECTIONS).filter(id => !corrections.includes(id) && (deck || id !== 'one-slide-copies'))
+    return (
+      `${outdir}: ${previews.length} pages of ${basename(document)}, ${attachments} attachments rendered ${recolour ? 'without' : 'with'} their colour profile, ${tables} table rules, ${bullets} bullets corrected` +
+      (left.length ? `; not declared, so not applied: ${left.join(', ')}` : '')
+    )
   } finally {
     rmSync(work, { recursive: true, force: true })
   }
@@ -77,5 +84,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     console.error('usage: quicklook-pages.mjs <document> <outdir>')
     process.exit(2)
   }
-  console.log(quicklookPages(document, outdir))
+  console.log(quicklookPages(document, outdir, { corrections: declaredCorrections(process.env) }))
 }

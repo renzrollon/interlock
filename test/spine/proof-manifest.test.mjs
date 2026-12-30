@@ -302,3 +302,12 @@ test('proof manifest: a linked row says whether anything ran in it', async () =>
   const m = await build({ brief, trees: treesOf({ linked: [tree(1), tree(2), tree(11)] }) })
   assert.deepEqual(m.linked.map(l => l.gated), [false, true, true])
 })
+
+test('proof manifest: a test case all of whose files were left out is owed', async () => {
+  const m = await build({ artefacts: [art('decks/run.log', { utf8: false })] })
+  assert.equal(m.tcs[0].state, 'owed')
+  assert.match(m.tcs[0].reason, /left out: not UTF-8 text/)
+  const over = await build({ artefacts: [art('decks/run.log', { leftOut: 'larger than the file bound (9 bytes)' }), art('decks/more.log', { utf8: false })] })
+  assert.match(over.tcs[0].reason, /larger than the file bound \(9 bytes\)/)
+  assert.match(over.tcs[0].reason, /not UTF-8 text/)
+})

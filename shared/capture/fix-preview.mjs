@@ -7,6 +7,8 @@
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
+import { declaredCorrections } from '../../lib/capture-recipes.mjs'
+
 const PX = String.raw`(-?[\d.]+)(?:px)?`
 const declaration = (name, value) => String.raw`\s*${name}\s*:\s*${value}\s*;`
 const TABLE_RULE = new RegExp(
@@ -46,11 +48,12 @@ function styleOf(attributes, rules) {
   return new Map([...classes.flatMap(c => [...(rules.get(c) ?? [])]), ...declarations(attribute(attributes, 'style'))])
 }
 
-/** -> { html, tables, bullets } */
-export function correctPreview(input) {
+/** -> { html, tables, bullets }. Of `apply` only the two corrections of this file are read. */
+export function correctPreview(input, apply = ['text-insets', 'bullets']) {
   let tables = 0
   let bullets = 0
   const boxed = input.replace(TABLE_RULE, (rule, top, left, bottom, right, width, height) => {
+    if (!apply.includes('text-insets')) return rule
     const w = px(Number(width) - Number(left) - Number(right))
     const h = px(Number(height) - Number(top) - Number(bottom))
     if (![top, left, bottom, right].some(Number)) return rule
@@ -59,6 +62,7 @@ export function correctPreview(input) {
   })
   const rules = classRules(boxed)
   const html = boxed.replace(BULLET, (span, attributes, glyph, next) => {
+    if (!apply.includes('bullets')) return span
     const margin = parseFloat(styleOf(attributes, rules).get('margin-left'))
     if (!(margin < 0)) return span
     bullets++
@@ -72,9 +76,9 @@ export function correctPreview(input) {
   return { html, tables, bullets }
 }
 
-export function fixPreview(input, output) {
+export function fixPreview(input, output, apply) {
   const bytes = readFileSync(input)
-  const { html, tables, bullets } = correctPreview(bytes.toString('utf8'))
+  const { html, tables, bullets } = correctPreview(bytes.toString('utf8'), apply)
   writeFileSync(output, tables || bullets ? html : bytes)
   return `${output}: ${tables} table rules, ${bullets} bullets corrected`
 }
@@ -85,5 +89,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     console.error('usage: fix-preview.mjs <in.html> <out.html>')
     process.exit(2)
   }
-  console.log(fixPreview(input, output))
+  const declared = declaredCorrections(process.env)
+  if (!declared.includes('text-insets') && !declared.includes('bullets')) {
+    console.error('fix-preview.mjs: the recipe declares neither text-insets nor bullets')
+    process.exit(2)
+  }
+  console.log(fixPreview(input, output, declared))
 }

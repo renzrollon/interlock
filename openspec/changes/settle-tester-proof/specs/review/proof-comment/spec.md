@@ -465,6 +465,14 @@ covered by task 2.7
 
 covered by task 2.7
 
+#### Scenario: Failure — a transcript that is left out
+
+- **GIVEN** a test case whose recipe left one transcript over the file bound, and one whose recipe left one that is not UTF-8
+- **WHEN** the manifest is built and the comment rendered
+- **THEN** each test case is owed with the reason, and the artefacts table lists each transcript with it
+
+covered by task 5.9
+
 #### Scenario: Edge case — a file over the size bound, and a long transcript
 
 - **GIVEN** an artefact one byte over the file bound, and a transcript twice the transcript bound

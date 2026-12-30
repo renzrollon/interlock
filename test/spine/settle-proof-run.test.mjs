@@ -714,3 +714,16 @@ test('proof verbs run: a scratch directory that holds a person\'s files is not e
   assert.match(run(w, 'c-shots-1').stderr, /PROOF GROUND MISSING: .* holds the repository or lies in it/)
   assert.ok(existsSync(mine), 'it was emptied through the link')
 })
+
+test('proof verbs run: a capture step is told the corrections its recipe declares', () => {
+  const corrections = [{ id: 'colour-profile', text: 'x' }, { id: 'bullets', text: 'y' }]
+  const command = 'printf "%s" "${INTERLOCK_PROOF_CORRECTIONS-none}" > "$INTERLOCK_PROOF_OUT/said.txt"'
+  const said = (step, recipes, dir) => {
+    const w = world([step], recipes)
+    assert.equal(run(w, step.id).code, 0)
+    return readFileSync(join(w.scratch, 'out', dir, 'said.txt'), 'utf8')
+  }
+  assert.equal(said(capture(1, command), { recipes: [{ ...SHOTS.recipes[0], corrections }] }, 'shots'), 'colour-profile,bullets')
+  assert.equal(said(capture(1, command), SHOTS, 'shots'), '', 'none is declared')
+  assert.equal(said(gate(command), {}, ''), 'none', 'a gate step corrects nothing')
+})

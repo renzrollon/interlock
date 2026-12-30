@@ -256,6 +256,32 @@ When git tracks the test profile, a host that no `capture.gate` or recipe of the
 
 covered by task 5.7
 
+### Requirement: The profile a pull request is held to SHALL be the one on the default branch
+
+Where a rule here reads the test profile on `origin/<target>`, and the pull request targets another branch than the default one of `origin`, the rule SHALL read the default branch's profile, because whoever pushes the target branch writes the one there. `proof-brief` SHALL then print `TARGET NOT THE DEFAULT BRANCH:`. When git does not know the default branch, the rule SHALL read the target's profile and `proof-brief` SHALL print `DEFAULT BRANCH NOT KNOWN:`.
+
+#### Scenario: Failure — a pull request into a branch its author pushed
+
+- **GIVEN** a default branch whose profile marks no command, and a pull request into another branch, where both hold a profile that marks one `unsandboxed`
+- **WHEN** the brief is planned
+- **THEN** it prints `TARGET NOT THE DEFAULT BRANCH:` and `UNSANDBOXED STEP REFUSED:`, each naming the default branch
+- **AND** the base of the merge is still the target branch
+
+covered by task 5.9
+
+### Requirement: A profile behind a link a commit made SHALL be the pull request's
+
+A test profile SHALL count as a person's own file only when git does not track it and no link inside the working copy that git holds stands on the way to it. Behind such a link it SHALL be held to the other branch's profile at the same path.
+
+#### Scenario: Failure — a committed link at the path of the profile
+
+- **GIVEN** a pull request that commits the profile, or its directory, as a link to an untracked file whose content marks a command `unsandboxed`
+- **WHEN** the brief is planned
+- **THEN** the step is refused, and the command is printed as one the other branch does not hold
+- **AND** with a link git does not track, the profile is the person's own
+
+covered by task 5.9
+
 ### Requirement: A pull request SHALL not take its own command out of the sandbox
 
 When git tracks the test profile, a step it marks `unsandboxed` SHALL be planned so only when the profile on `origin/<target>` marks the same command in the same phase and directory and, for a gate step, gives it the same `env`, and for a linked gate step names the same project. Any other SHALL print `UNSANDBOXED STEP REFUSED:` and SHALL not be started. Each command planned with the sandbox off SHALL be printed whole, under a line saying that the pull request's own code can run in it.
@@ -754,6 +780,19 @@ The tester's file SHALL say, where the session runs the steps and where it looks
 - **AND** the second names `unseen` for an image that could not be seen
 
 covered by task 4.1
+
+### Requirement: A capture script SHALL apply only the corrections the recipe declares
+
+`proof-run` SHALL give a capture step `INTERLOCK_PROOF_CORRECTIONS`, the ids its recipe declares. `quicklook-pages.mjs` and `fix-preview.mjs` SHALL apply those and no other, and `quicklook-pages.mjs` SHALL name each it left out. A script with nothing declared to apply SHALL exit 2 naming the correction. Without the variable, when a person runs one, every correction SHALL apply.
+
+#### Scenario: Failure — a recipe that declares one correction of four
+
+- **GIVEN** a recipe that declares `colour-profile` alone, and a preview with a table rule and a bullet to correct
+- **WHEN** its step runs each script
+- **THEN** the pages script changes the colour profile, leaves the rule and the bullet, and names the three it did not apply
+- **AND** `fix-preview.mjs` and `split-slides.mjs` exit 2 and write nothing
+
+covered by task 5.9
 
 ### Requirement: The document corrections SHALL each change one named thing and say what they changed
 

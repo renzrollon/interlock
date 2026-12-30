@@ -572,7 +572,7 @@ The tester never commits, pushes, switches a branch, stashes or adds a worktree,
 
 The assessment reads the pull request's own checks and head commit, so the pull request has to exist. With `--create` it was created in §4, and publishing it in §9 is an update.
 
-**The assessment reads nothing from the pull request's title, description or comments.** It is handed the change, the base, the platform's checks, the run's evidence file when there is one, and, with `--review`, the records the loop (§5) wrote for the pushed head.
+**The assessment reads nothing from the pull request's title, description or comments.** It is handed the change, the base, the platform's checks, the run's evidence file when there is one, with `--review`, the records the loop (§5) wrote for the pushed head, and, with `--tester`, the manifest or the halt record this pass's tester wrote.
 
 ### 6a. The pipeline input
 

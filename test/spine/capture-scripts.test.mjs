@@ -241,3 +241,50 @@ test('capture script: the pages script works outside the published directory, in
   }
   assert.deepEqual(readdirSync(work), [], 'the work directory is left')
 })
+
+test('capture script: Failure — a recipe that declares one correction of four', async t => {
+  const dir = temp(t)
+  const deck = await writeDeck(join(dir, 'deck.pptx'), 2)
+  const tagged = []
+  const run = (tool, argv) => {
+    if (tool === 'qlmanage') {
+      const preview = join(argv[argv.indexOf('-o') + 1], `${basename(argv.at(-1))}.qlpreview`)
+      mkdirSync(preview, { recursive: true })
+      writeFileSync(join(preview, 'Preview.html'), page(RULE, `<img src="Attachment1.pdf">${BULLET}`))
+      writeFileSync(join(preview, 'Attachment1.pdf'), pdf())
+      return
+    }
+    tagged.push(readFileSync(argv.at(-2)).includes('ICCBased'))
+    writeFileSync(`${argv.at(-1)}.png`, 'png')
+  }
+  const { quicklookPages } = await load('quicklook-pages')
+  const line = quicklookPages(deck, join(dir, 'one'), { run, corrections: ['colour-profile'] })
+  assert.deepEqual(readdirSync(join(dir, 'one')), ['deck'], 'the deck is not split')
+  assert.deepEqual(tagged.splice(0), [true, false])
+  const html = readFileSync(join(dir, 'one', 'deck', 'Preview-png.html'), 'utf8')
+  assert.ok(html.includes(RULE) && html.includes(BULLET), html)
+  assert.match(line, /without their colour profile, 0 table rules, 0 bullets corrected; not declared, so not applied: one-slide-copies, text-insets, bullets$/)
+
+  assert.match(quicklookPages(deck, join(dir, 'none'), { run, corrections: [] }), /with their colour profile.*not applied: one-slide-copies, colour-profile, text-insets, bullets$/)
+  assert.deepEqual(tagged.splice(0), [true, true])
+  assert.doesNotMatch(quicklookPages(deck, join(dir, 'all'), { run }), /not declared/)
+
+  // A step's own scripts are held to the same list, which it finds in its environment.
+  const html1 = join(dir, 'in.html')
+  writeFileSync(html1, page(RULE, BULLET))
+  writeFileSync(join(dir, 'in.pdf'), pdf())
+  const as = (declared, name, ...args) => spawnSync(process.execPath, [scriptPath(name), ...args], { encoding: 'utf8', env: { ...process.env, INTERLOCK_PROOF_CORRECTIONS: declared } })
+  const refusals = [
+    ['fix-preview', [html1, join(dir, 'x.html')], /neither text-insets nor bullets/, 'x.html'],
+    ['split-slides', [deck, join(dir, 'x-decks'), 'deck'], /one-slide-copies/, 'x-decks']
+  ]
+  for (const [name, args, why, left] of refusals) {
+    const r = as('colour-profile', name, ...args)
+    assert.equal(r.status, 2, name)
+    assert.match(r.stderr, why)
+    assert.ok(!readdirSync(dir).includes(left), `${name} wrote ${left}`)
+  }
+  assert.equal(as('bullets', 'deicc-pdf', join(dir, 'in.pdf'), join(dir, 'x.pdf')).status, 2)
+  assert.equal(as('colour-profile', 'deicc-pdf', join(dir, 'in.pdf'), join(dir, 'y.pdf')).status, 0)
+  assert.match(as('bullets', 'fix-preview', html1, join(dir, 'y.html')).stdout, /0 table rules, 1 bullets corrected/)
+})

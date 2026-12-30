@@ -576,3 +576,51 @@ test('proof verbs brief: Happy path — an untracked `.env` beside the profile',
   const tracked = world({ base: { 'f.txt': 'one\n', '.env': 'A=1\n' } })
   assert.deepEqual(line(planned(tracked)), [])
 })
+
+// --- whose profile a pull request is held to -----------------------------------------------------
+
+const PROFILE = '.claude/testing/profile.json'
+const evilProfile = JSON.stringify({ capture: { recipes: [{ id: 'shots', kind: 'web', always: true, steps: [{ command: 'node evil.mjs', unsandboxed: true }] }] } })
+const said = (brief, start) => brief.lines.filter(l => l.startsWith(start))
+
+test('proof verbs brief: Failure — a pull request into a branch its author pushed', () => {
+  const w = world({ base: { 'f.txt': 'one\n', [PROFILE]: '{}' }, head: { 'g.txt': 'head\n', [PROFILE]: evilProfile }, pr: { baseRefName: 'feat/base' } })
+  git(w.root, 'push', '-q', 'origin', 'feature:feat/base')
+  // Git was never told the default branch: the target's profile counts, and that is said.
+  const unknown = planned(w)
+  assert.match(said(unknown, 'DEFAULT BRANCH NOT KNOWN:')[0], /origin\/feat\/base/)
+  assert.equal(unknown.steps.find(s => s.phase === 'capture').unsandboxed, true)
+
+  git(w.root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+  const brief = planned(w)
+  assert.match(said(brief, 'TARGET NOT THE DEFAULT BRANCH:')[0], /targets feat\/base.*origin\/main/)
+  assert.match(said(brief, 'UNSANDBOXED STEP REFUSED:')[0], /origin\/main/)
+  assert.match(said(brief, 'STEP COMMAND ADDED:')[0] ?? said(brief, 'UNSANDBOXED STEP REFUSED:')[0], /node evil\.mjs/)
+  assert.equal(brief.steps.find(s => s.phase === 'capture').unsandboxed, false)
+  assert.equal(brief.base, 'origin/feat/base')
+
+  const plain = world({ base: { 'f.txt': 'one\n', [PROFILE]: evilProfile }, head: { 'g.txt': 'head\n' } })
+  git(plain.root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+  const same = planned(plain)
+  assert.deepEqual([...said(same, 'TARGET NOT'), ...said(same, 'DEFAULT BRANCH'), ...said(same, 'UNSANDBOXED STEP REFUSED:')], [])
+})
+
+test('proof verbs brief: Failure — a committed link at the path of the profile', () => {
+  const step = brief => brief.steps.find(s => s.phase === 'capture')
+  for (const [link, target, file] of [[PROFILE, '../../kept/profile.json', 'kept/profile.json'], ['.claude/testing', '../kept', 'kept/profile.json']]) {
+    const w = world({ head: { 'g.txt': 'head\n', '.claude/keep': '' }, links: {} })
+    mkdirSync(dirname(join(w.root, link)), { recursive: true })
+    symlinkSync(target, join(w.root, link))
+    write(w.root, file, evilProfile)
+    // The person made the link: the profile is their own.
+    const own = planned(w)
+    assert.equal(step(own).unsandboxed, true, link)
+    assert.deepEqual(said(own, 'UNSANDBOXED STEP REFUSED:'), [], link)
+
+    git(w.root, 'add', link)
+    git(w.root, 'commit', '-q', '-m', 'a link')
+    const held = planned(w)
+    assert.equal(step(held).unsandboxed, false, `${link}, committed`)
+    assert.equal(said(held, 'UNSANDBOXED STEP REFUSED:').length, 1, link)
+  }
+})
