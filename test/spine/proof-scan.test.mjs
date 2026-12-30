@@ -314,3 +314,19 @@ test('proof scan: Failure — data after the end of an image', async () => {
     assert.deepEqual((await scan(name, Buffer.concat([clean, zeros]))).hits, [], `${name} with padding`)
   }
 })
+
+test('proof scan: Failure — an address in a private chunk', async () => {
+  const address = 'quentin@corp-mail.dev'
+  const images = [
+    ['a.png', png([chunk('prVt', `\0\x01${address}\0`)])],
+    ['b.png', png([chunk('tEXt', `Software\0${address}`)])],
+    ['c.jpg', jpeg(segment(0xe4, `NOTE\0${address}`))],
+    ['d.pptx', await deck({ 'ppt/media/image1.png': png([chunk('prVt', address)]) })]
+  ]
+  for (const [name, bytes] of images) assert.deepEqual(kinds(await scan(name, bytes)), ['email address in its data'], name)
+  assert.deepEqual(kinds(await scan('e.png', png([chunk('prVt', 'a denied word')]), { deny: ['denied word'] })), ['denied string in its data'])
+  // What a picture or a colour profile holds is no text.
+  const plain = png([chunk('pHYs', Buffer.alloc(9, 1)), chunk('iDOT', Buffer.alloc(28, 2)), chunk('tEXt', 'Software\0shooter 1.0')], Buffer.from(address))
+  assert.deepEqual((await scan('f.png', plain)).hits, [])
+  assert.deepEqual((await scan('g.jpg', jpeg(segment(0xe2, 'ICC_PROFILE\0\x01\x01'), segment(0xee, 'Adobe\0d\0\0\0\0\0')))).hits, [])
+})

@@ -1822,3 +1822,10 @@ test('no shipped module lists a directory with an option Node 18.0 ignores', () 
   assert.ok(scripts.some(s => s.path === 'lib/settle-proof-cli.mjs'), 'the scripts were not found')
   assert.deepEqual(scripts.filter(s => /\breaddir(?:Sync)?\(.*\brecursive\b/.test(s.text)).map(s => s.path), [])
 })
+
+test('no shipped script reads a .env file (SECURITY.md: the bundle reads no credential)', () => {
+  const reads = text => /dotenv/i.test(text) || /\b(?:readFile|open|createReadStream)(?:Sync)?\([^\n]*\.env\b(?!\.|\[)/.test(text)
+  assert.ok(reads("readFileSync(join(root, '.env'), 'utf8')") && reads('parseDotenv(text)'))
+  assert.ok(!reads("readFileSync(file)\nconst names = ['.env']") && !reads('readFileSync(process.env.HOME)'))
+  assert.deepEqual(shippedTexts().filter(isScript).filter(s => reads(s.text)).map(s => s.path), [])
+})

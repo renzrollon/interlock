@@ -208,7 +208,7 @@ covered by task 2.3
 
 ### Requirement: A step SHALL not be given the secrets of whoever runs the tester
 
-A `prepare` or `capture` step SHALL get only the variables a command needs to start and the `INTERLOCK_*` ones named above. A gate step SHALL get every variable but those that read as a secret. A name in `capture.env` SHALL be passed, when git tracks the profile only if the profile on `origin/<target>` lists it too. `proof-run` SHALL say how many variables it did not pass on.
+A `prepare` or `capture` step SHALL get only the variables a command needs to start and the `INTERLOCK_*` ones named above. A gate step SHALL get every variable but those that read as a secret, by name or by a password in the value. A name in `capture.env` SHALL be passed, when git tracks the profile only if the profile on `origin/<target>` lists it too. `proof-run` SHALL say how many variables it did not pass on.
 
 #### Scenario: Failure — a recipe that writes out its environment
 
@@ -217,6 +217,19 @@ A `prepare` or `capture` step SHALL get only the variables a command needs to st
 - **THEN** the capture step's file holds neither, and the gate step's holds `EDITOR_THEME` alone
 
 covered by task 3.2
+
+### Requirement: The tester SHALL read no secret of the machine
+
+No tester verb SHALL open a `.env` file, or keep, print or look for the value of a secret variable. When git does not track a `.env` file of the working copy, or of a clone the profile names while a linked pull request is tested, `proof-brief` SHALL print its path on an `ENV FILES IN REACH:` line, which SHALL say that a step can read it and that the scan does not know what it holds.
+
+#### Scenario: Happy path — an untracked `.env` beside the profile
+
+- **GIVEN** a working copy with an untracked `.env` nobody may read, and one with a tracked `.env`
+- **WHEN** `proof-brief` runs in each
+- **THEN** the first prints one `ENV FILES IN REACH:` line naming `.env`, and exits 0
+- **AND** the second prints none
+
+covered by task 5.8
 
 ### Requirement: A command the target branch does not hold SHALL be printed before it runs
 
@@ -536,6 +549,19 @@ covered by task 3.2
 - **AND** the second exits 1 with `PROOF NOT CHECKED:` and writes no manifest
 
 covered by task 3.2
+
+### Requirement: A seal for another brief SHALL stop the pass
+
+The part of a seal before its dot is the digest of the brief, and `proof-brief` prints it before any code of the pull request runs. The skill SHALL stop when a later seal begins with another part, because on Linux a step can write into the output of the CLI that runs it.
+
+#### Scenario: Failure — a seal that begins with another part
+
+- **GIVEN** a pass whose brief has a seal, and a merge result and two steps that ran after it
+- **WHEN** their seals are compared
+- **THEN** each begins with the part `proof-brief` printed
+- **AND** the tester's rules say to stop on one that does not
+
+covered by task 5.8
 
 ### Requirement: No record SHALL be read or written through a link
 

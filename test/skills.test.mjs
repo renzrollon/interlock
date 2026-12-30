@@ -6217,6 +6217,17 @@ test('tester file: Happy path — the rules are in the file', () => {
   holdsAll(run, ['unsandboxed', 'never start or stop', /`PROOF STEP SKIPPED:` goes on/, /`PROOF STEP NOT RUN:` goes on/, /For a `prepare` step it is a stop/, /`PROOF GROUND MISSING:` is a stop/, /`prepare` step that did not exit 0.*is a stop/, 'Playwright', 'docker run'], 'the run section')
 })
 
+test('tester file: Failure — a seal that begins with another part', () => {
+  const rule = testerSection('4.').split('\n').find(l => l.startsWith('**The seal.**'))
+  holdsAll(rule, [/part before the dot is the brief's, and it never changes/, /begins with another part[^.]*: that is a stop/, /no line is run with that seal/], 'the seal rule')
+})
+
+test('tester file: the files a step can read are said again, and not opened', () => {
+  const rule = testerSection('4.').split('\n').find(l => l.includes('`ENV FILES IN REACH:`'))
+  assert.ok(rule, 'no rule for ENV FILES IN REACH:')
+  holdsAll(rule, [/`ENV FILES IN REACH:`[^.]*in the report, and open none of them/], 'the rule')
+})
+
 test('tester file: a host the pull request added is given to no step', () => {
   const rule = testerSection('4.').split('\n').find(l => l.includes('`HOST NOT ALLOWED:`'))
   assert.ok(rule, 'no rule for HOST NOT ALLOWED:')

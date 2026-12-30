@@ -3,7 +3,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -390,27 +390,25 @@ test("proof verbs check: Edge case — a user name that is the repository owner'
   assert.match(r.stderr, /findings\[0\]\.what: git user name/)
 })
 
-test('proof verbs check: Failure — a transcript that holds a line of `.env`', () => {
-  const password = 'correct-horse-battery'
-  const w = world({ files: { 'decks/run.txt': `connecting with ${password}\n` } })
-  assert.equal(check(w).code, 0, 'without the file the text says nothing')
-  rmSync(w.manifest)
-  write(w.root, '.env', `DB_PASSWORD=${password}\n`)
-  const r = check(w)
-  refused(w, r, /PROOF NOT UPLOADED:/)
-  assert.match(r.stderr, /decks\/run\.txt: secret of this machine/)
-  assert.ok(!r.stderr.includes(password), 'the value is printed')
 
-  // One git tracks is public already, and one in the environment counts as one in the file does.
-  const added = spawnSync('git', ['add', '-f', '.env'], { cwd: w.root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } })
-  assert.equal(added.status, 0, added.stderr)
-  assert.equal(check(w).code, 0)
-  rmSync(w.manifest)
-  refused(w, check({ ...w, env: { DB_PASSWORD: password } }), /decks\/run\.txt: secret of this machine/)
+test("proof verbs check: Failure — a link at the path of the session's record", () => {
+  const w = world({ files: { 'decks/1.png': png() } })
+  const outside = join(dirname(w.root), 'outside.json')
+  symlinkSync(outside, w.findings)
+  assert.equal(list(w).code, 0)
+  write(w.state, 'findings.json', '{}')
+  assert.ok(!existsSync(outside), 'the record was written through the link')
 })
 
-test('proof verbs check: a .env file that cannot be read is said not to have been checked', () => {
-  const w = world({ files: { 'decks/run.txt': 'ok\n' } })
-  write(w.root, '.env.local', `# ${'x'.repeat(1024 * 1024)}\nA=1\n`)
-  assert.ok(checked(w).privacy.notChecked.includes('every .env file'))
+test('proof verbs check: a file over the bound is listed, and not read', async () => {
+  const { LIMITS } = await import('../../lib/limits.mjs')
+  const w = world({ files: { 'decks/1.txt': 'ok\n', 'decks/big.pptx': '', 'decks/big.log': '' } })
+  for (const name of ['big.pptx', 'big.log']) {
+    truncateSync(join(w.out, 'decks', name), LIMITS.maxProofFileBytes + 1)
+    // One nobody may read stands for one too large to read.
+    chmodSync(join(w.out, 'decks', name), 0o000)
+  }
+  const rows = checked(w).artefacts.filter(a => a.path.includes('big.'))
+  assert.deepEqual(rows.map(a => [a.upload, a.sha256]), [[false, null], [false, null]])
+  for (const row of rows) assert.match(row.leftOut, new RegExp(`larger than the file bound \\(${LIMITS.maxProofFileBytes + 1} bytes\\)`))
 })

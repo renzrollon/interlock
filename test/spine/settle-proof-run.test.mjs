@@ -675,3 +675,42 @@ test('proof verbs run: Failure — a recipe that writes out its environment', ()
   assert.match(gated.stderr, /which read as secrets: .*AWS_SECRET_ACCESS_KEY/)
   assert.ok(!(captured.stderr + gated.stderr).includes(secret), 'a value is printed')
 })
+
+test('proof verbs run: Failure — a seal that begins with another part', () => {
+  const command = 'echo ran > "$INTERLOCK_PROOF_ROOT/ran"'
+  const w = tracked({ base: marked(command), head: marked(command) })
+  const first = seal => seal.split('.')[0]
+  const seals = [sealFrom(w.planned), sealFrom(w.merged)]
+  for (let i = 0; i < 2; i++) seals.push(sealFrom(run(w, 'c-shots-1', ['--seal', seals.at(-1)])))
+  assert.equal(new Set(seals).size, 4)
+  assert.deepEqual([...new Set(seals.map(first))], [first(seals[0])])
+
+  // A brief a step rewrote, with the seal it would compute for it: that first part gives it away.
+  const other = { ...w.brief, lines: [] }
+  write(w.state ?? dirname(w.briefFile), 'brief.json', other)
+  const digest = createHash('sha256').update(readFileSync(w.briefFile, 'utf8')).digest('hex').slice(0, 24)
+  assert.notEqual(digest, first(seals[0]))
+})
+
+test('proof verbs run: a scratch directory that holds a person\'s files is not emptied', () => {
+  const w = world([capture(1, 'true')], SHOTS)
+  const inside = join(w.root, 'scratch')
+  mkdirSync(join(inside, 'tree'), { recursive: true })
+  writeFileSync(join(inside, '.interlock-proof'), 'scratch-1')
+  const mine = write(join(inside, 'out', 'shots'), 'mine.txt', 'a person wrote this\n')
+  const brief = JSON.parse(JSON.stringify(w.brief).replaceAll(JSON.stringify(w.scratch).slice(1, -1), JSON.stringify(inside).slice(1, -1)))
+  write(w.state, 'brief.json', brief)
+  write(w.state, 'trees.json', { ...w.trees, scratch: inside, main: { ...w.trees.main, dir: join(inside, 'tree') } })
+  const r = run(w, 'c-shots-1')
+  assert.equal(r.code, 1)
+  assert.match(r.stderr, /PROOF GROUND MISSING: .* holds the repository or lies in it/)
+  assert.ok(existsSync(mine), 'it was emptied')
+
+  // Below a link to the repository it is the same directory.
+  symlinkSync(w.root, join(w.dir, 'link'))
+  const link = join(w.dir, 'link', 'scratch')
+  write(w.state, 'brief.json', { ...brief, scratch: link })
+  write(w.state, 'trees.json', { ...w.trees, scratch: link, main: { ...w.trees.main, dir: join(inside, 'tree') } })
+  assert.match(run(w, 'c-shots-1').stderr, /PROOF GROUND MISSING: .* holds the repository or lies in it/)
+  assert.ok(existsSync(mine), 'it was emptied through the link')
+})

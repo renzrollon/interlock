@@ -173,6 +173,19 @@ A document inside an Office document SHALL be scanned as one, and a text inside 
 
 covered by task 2.4
 
+### Requirement: The parts of an image no viewer shows SHALL be searched
+
+The scan SHALL apply the rules of a text file to every chunk of a PNG but `PLTE`, `IDAT` and `fdAT`, the value of a `Software` chunk included, and to every application segment of a JPEG. A hit SHALL say that the text is in the image's data. What is compressed or encoded there is not found.
+
+#### Scenario: Failure — an address in a private chunk
+
+- **GIVEN** a PNG with an email address in a `prVt` chunk, one with an address as its `Software` value, and a JPEG with one in an `APP4` segment
+- **WHEN** each is scanned
+- **THEN** each has the hit `email address in its data`
+- **AND** the same address in a PNG's `IDAT` chunk is no hit
+
+covered by task 5.8
+
 ### Requirement: What follows the end of an image SHALL be a hit
 
 A PNG with a byte other than zero after its `IEND` chunk, and a JPEG with one after its end marker, SHALL be a hit, because the file is sent whole and no viewer shows that part.
@@ -637,21 +650,17 @@ The git user name SHALL not be a hit where it stands in the host and project of 
 
 covered by task 3.3
 
-### Requirement: A secret of the machine SHALL not be published
-
-`proof-check` SHALL report a hit for a file or a shown text that holds the value of a secret variable of its environment, or of one in a `.env` file git does not track. The hit SHALL never print the value. When such a file cannot be read, the manifest SHALL say it was not checked.
-
-#### Scenario: Failure — a transcript that holds a line of `.env`
-
-- **GIVEN** an untracked `.env` that sets `DB_PASSWORD`, and a transcript that holds its value
-- **WHEN** `proof-check` runs
-- **THEN** it prints `PROOF NOT UPLOADED:` and a line naming the transcript without the value, and writes no manifest
-
-covered by task 3.3
-
 ### Requirement: No answer of the platform SHALL be written through a link a step left
 
-`proof --upload-lines` SHALL make the uploads directory anew before it prints a line, and `proof --out` SHALL remove `rendered.json` and `posted.json`. `proof-check` SHALL refuse with `PROOF NOT CHECKED:`, and those two modes with `PROOF NOT RENDERED:`, when the directory of the records is not the one the brief was written for.
+`proof --upload-lines` SHALL make the uploads directory anew before it prints a line, and `proof --out` SHALL remove `rendered.json` and `posted.json`. `proof-check` SHALL refuse with `PROOF NOT CHECKED:`, and those two modes with `PROOF NOT RENDERED:`, when the directory of the records is not the one the brief was written for. `proof-check --list` SHALL remove `findings.json`, which the session writes next.
+
+#### Scenario: Failure — a link at the path of the session's record
+
+- **GIVEN** a step that put a link to a path outside at `findings.json`
+- **WHEN** `proof-check --list` ran and the session writes its record there
+- **THEN** nothing is at the path outside
+
+covered by task 5.8
 
 #### Scenario: Failure — links at the paths of the answers
 

@@ -561,3 +561,18 @@ test('proof verbs brief: Failure — a clone whose origin is a fork', () => {
   git(kit, 'remote', 'remove', 'origin')
   assert.ok(planned(w, w.extra).lines.some(l => l.startsWith('LINKED CLONE NOT CHECKED:')))
 })
+
+test('proof verbs brief: Happy path — an untracked `.env` beside the profile', () => {
+  const line = brief => brief.lines.filter(l => l.startsWith('ENV FILES IN REACH:'))
+  const w = linkedWorld()
+  const files = [write(w.root, '.env', 'DB_PASSWORD=correct-horse\n'), write(w.root, 'web/.env.local', 'A=1\n'), write(w.root, 'node_modules/x/.env', 'A=1\n'), write(join(w.dir, 'kit'), '.env', 'A=1\n')]
+  // Nobody may read them: a verb that opened one would fail or say so.
+  for (const file of files) chmodSync(file, 0o000)
+  const alone = line(planned(w))
+  assert.equal(alone.length, 1)
+  assert.match(alone[0], /^ENV FILES IN REACH: \.env, web\/\.env\.local — a step can read them/)
+  assert.match(line(planned(w, w.extra))[0], /: \.env, web\/\.env\.local, \.\.\/kit\/\.env — /, 'the clone of a linked pull request')
+
+  const tracked = world({ base: { 'f.txt': 'one\n', '.env': 'A=1\n' } })
+  assert.deepEqual(line(planned(tracked)), [])
+})

@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { parseDotenv, secretValues, stepEnvironment } from '../../lib/proof-env.mjs'
+import { stepEnvironment } from '../../lib/proof-env.mjs'
 
 // Joined from two parts, so that no scanner reads a fixture as a credential.
 const KEY = 'wJalrXUt' + 'nFEMIK7MDENG'
@@ -42,16 +42,13 @@ test("proof env: git's numbered settings go together, or not at all when one hol
   for (const phase of ['capture', 'gate']) assert.deepEqual(names(stepEnvironment(settings('Authorization: x'), { phase }).env), [], phase)
 })
 
-test('proof env: a .env file is read with its quotes, exports and comments', () => {
-  const pairs = Object.fromEntries(parseDotenv('# a comment\nexport A_TOKEN=plain-value # why\nB="two words"\r\nC=\'single\'\nD=\n  E = spaced\nnot a line\n'))
-  assert.deepEqual(pairs, { A_TOKEN: 'plain-value', B: 'two words', C: 'single', D: '', E: 'spaced' })
-  assert.deepEqual(parseDotenv('KEY="one\\ntwo"').map(([, v]) => v), ['one\\ntwo', 'one\ntwo'])
-})
-
-test('proof env: only a value long enough, under a name that reads as a secret, may not be published', () => {
-  const values = secretValues(Object.entries(PRESENT))
-  assert.deepEqual([...values].sort(), [KEY, 'correct-horse', 'hunter22', 'npm-value-1', PRESENT.DATABASE_URL].sort())
-  for (const [name, value] of [['API_KEY', 'short'], ['DB_PASSWORD', 'postgres'], ['SSH_KEY', '/Users/x/.ssh/id'], ['PORT_KEY', '12345678'], ['A_TOKEN', '${TOKEN}'], ['EDITOR_THEME', 'a-long-plain-value']]) {
-    assert.deepEqual(secretValues([[name, value]]), [], `${name}=${value}`)
+test('proof env: a gate step is given no webhook address and no connection string', () => {
+  const held = {
+    SLACK_WEBHOOK_URL: 'https://hooks.example.com/T0/x9', AZURE_STORAGE_CONNECTION_STRING: 'AccountName=a;x=1', ConnectionStrings__Db: 'Server=db;Database=app',
+    MAIN_DB: 'Server=db.test;User Id=app;Password=hunter22', STORE: 'DefaultEndpointsProtocol=https;AccountKey=abc=='
   }
+  const free = { NODE_OPTIONS: '--max-old-space-size=4096', DB_HOST: 'db.test;port=5432', CONNECTION: 'keep-alive' }
+  const { env, withheld } = stepEnvironment({ ...held, ...free }, { phase: 'gate' })
+  assert.deepEqual(withheld, Object.keys(held).sort())
+  assert.deepEqual(names(env), Object.keys(free).sort())
 })
