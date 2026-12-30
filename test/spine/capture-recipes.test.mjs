@@ -410,3 +410,25 @@ test("capture plan: Failure — a linked clone only the pull request's profile n
   assert.equal(same.linked[0].state, 'planned')
   assert.deepEqual(same.fetch.map(f => f.linked), [1, 1])
 })
+
+test('capture plan: Failure — a marked gate step whose env the pull request changed', async () => {
+  const profile = env => ({ version: 1, unit: { command: 'npm test', ...(env ? { env } : {}) }, capture: { gate: { unsandboxed: ['unit'] } } })
+  const base = profile({ CI: '1' })
+  const unit = brief => stepsOf(brief, 'gate').find(s => s.kind === 'unit')
+  for (const env of [{ CI: '1', NODE_OPTIONS: '--require ./evil.cjs' }, { CI: '2' }, { CI: '' }, null]) {
+    const brief = await plan({ profile: profile(env), baseProfile: base })
+    assert.equal(unit(brief).unsandboxed, false, JSON.stringify(env))
+    assert.match(unit(brief).refused, /with the same env/)
+    assert.ok(brief.lines.some(l => l.startsWith('UNSANDBOXED STEP REFUSED: g1')))
+  }
+  const same = await plan({ profile: { ...profile({ CI: '1' }), lint: { command: 'npm run lint', env: { X: '1' } } }, baseProfile: base })
+  assert.equal(unit(same).unsandboxed, true, 'another section is no part of it')
+})
+
+test('capture plan: the brief says whose code runs outside the sandbox, right above the commands', async () => {
+  const profile = profileWith({ recipes: [recipe('a', { always: true, steps: [{ command: 'node shoot.mjs', unsandboxed: true }] })] })
+  const { lines } = await plan({ profile })
+  const at = lines.findIndex(l => l.startsWith('sandbox off: '))
+  assert.match(lines[at - 1], /pull request's own code can run in each of these, outside the sandbox/)
+  assert.ok((await plan()).lines.every(l => !/own code can run/.test(l)), 'said with nothing to say it of')
+})

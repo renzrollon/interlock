@@ -6310,6 +6310,9 @@ test('tester file: every verb that can check a seal is given one', () => {
 test('tester file: Failure — a fetch that was refused or failed', () => {
   holdsAll(testerSection('4.'), [/Keep the `id` of every one that was refused, declined or exited non-zero/, /run none of them another way/], 'the fetch rule')
   holdsAll(testerSection('5.'), [/add `--unfetched <id,id>` before `--out`/, /older target/], 'the merge section')
+  // This pull request's own target is fetched by the skill, before there is a brief.
+  holdsAll(testerSection('4.'), [/last `git fetch origin <target branch>` of this pass was refused, declined or exited non-zero, keep the id `target`/], 'the target rule')
+  holdsAll(sectionOfSkill(skillText('settle'), /^## 3\. /m), ['git fetch origin <target branch>', /refused or exits non-zero, print `TARGET NOT FETCHED:`/], 'the skill\'s own fetch')
 })
 
 test('tester file: Failure — a posted body that is not the rendered one', () => {

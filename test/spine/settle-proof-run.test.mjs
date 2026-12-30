@@ -595,3 +595,31 @@ test('proof verbs run: a prepare step and a gate step have the out and work dire
     assert.equal(r.code, 0, r.stderr)
   }
 })
+
+test('proof verbs run: Failure — a record file replaced by a link', async () => {
+  const records = '"$INTERLOCK_PROOF_ROOT/.claude/ship/proof/exec"'
+  for (const [what, plant] of [
+    ['the file', `mkdir -p ${records} && ln -s "$INTERLOCK_PROOF_ROOT/../outside/planted" ${records}/c-shots-1.jsonl`],
+    ['its directory', `rm -rf ${records} && ln -s "$INTERLOCK_PROOF_ROOT/../outside" ${records}`]
+  ]) {
+    const w = world([gate(plant), { ...capture(1, 'true'), unsandboxed: true }], SHOTS)
+    const outside = join(w.dir, 'outside')
+    mkdirSync(outside)
+    const seal = await firstSeal(w)
+    const planting = run(w, 'g1', ['--seal', seal])
+    assert.equal(planting.code, 1, what)
+    assert.match(planting.stderr, /PROOF GROUND MISSING:/, what)
+    assert.doesNotMatch(planting.stderr, /^proof seal:/m, what)
+    // The link stays: the next call meets it before anything of its own runs.
+    const next = run(w, 'c-shots-1', ['--seal', seal])
+    assert.equal(next.code, 1, what)
+    assert.match(next.stderr, /PROOF GROUND MISSING:.*(?:not a regular file|not a directory)/, what)
+    assert.deepEqual(readdirSync(outside), [], `${what}: something was written behind the link`)
+  }
+})
+
+test('proof verbs run: a step writes no timing line, in the repository or in the scratch directory', () => {
+  const w = world([gate('true')])
+  assert.equal(run(w, 'g1').code, 0)
+  for (const dir of [w.root, w.scratch]) assert.ok(!existsSync(join(dir, '.claude', 'ship', 'verify-timings.jsonl')), dir)
+})

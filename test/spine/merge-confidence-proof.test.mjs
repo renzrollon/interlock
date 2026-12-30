@@ -190,3 +190,9 @@ test('proof signal: the schema ids it reads are the ones the proof modules write
   assert.match(reading(manifest({ schema: PROOF_SCHEMA })).reason, /captured/i)
   assert.match(reading(halt({ schema: HALT_SCHEMA })).reason, /halted/i)
 })
+
+test('proof signal: Edge case — a linked pull request that was not tested', () => {
+  const entry = reading(manifest({ linked: [{ state: 'tested' }, { state: 'not tested', reason: 'no clone' }] }))
+  assert.match(entry.reason, /gate on the merge result: green; 1 linked pull request\(s\) not tested; /)
+  assert.doesNotMatch(reading(manifest({ linked: [{ state: 'tested' }] })).reason, /linked/)
+})

@@ -79,12 +79,12 @@ function world({ profile, pr = {}, ...shape } = {}) {
   return { dir, temp, root, head, state, prFile, brief: join(state, 'brief.json'), trees: join(state, 'trees.json') }
 }
 
-function settle(w, args, input = '') {
+function settle(w, args, input = '', env = {}) {
   const r = spawnSync(process.execPath, [BIN, 'settle', ...args], {
     cwd: w.root,
     encoding: 'utf8',
     input,
-    env: { ...process.env, ...GIT_ENV, TMPDIR: w.temp }
+    env: { ...process.env, ...GIT_ENV, TMPDIR: w.temp, ...env }
   })
   assert.equal(r.error, undefined, `spawn failed: ${r.error && r.error.message}`)
   return { code: r.status, stdout: r.stdout, stderr: r.stderr }
@@ -458,11 +458,79 @@ test('proof verbs brief: a removal that fails names the scratch directory, and c
   assert.ok(!existsSync(brief.scratch))
 })
 
-test('proof verbs brief: an out directory that holds nothing is not kept', () => {
+test('proof verbs brief: an out directory that holds no file is not kept', () => {
   const w = world()
   const { brief } = built(w)
-  mkdirSync(brief.out)
+  mkdirSync(join(brief.out, 'shots', 'empty'), { recursive: true })
   const removed = JSON.parse(ok(w, removeArgs(w, ['--keep-out', '--json'])).stdout)
   assert.equal(removed.kept, null)
+  assert.ok(!existsSync(brief.scratch))
+})
+
+test("proof verbs brief: Failure — this pull request's own target could not be fetched", () => {
+  const w = world()
+  const brief = planned(w)
+  const r = settle(w, [...treeArgs(w), '--unfetched', 'target'])
+  assert.equal(r.code, 1)
+  assert.match(r.stderr, /^MERGE RESULT NOT BUILT: the fetch of origin\/main was refused or failed/)
+  assert.ok(!existsSync(w.trees) && !existsSync(join(brief.tree, 'g.txt')))
+  assert.equal(readJson(join(w.state, 'halt.json')).by, 'merge-tree')
+})
+
+test('proof verbs brief: Failure — a committed brief that names the working copy', () => {
+  const ID = 'interlock-proof-abc123'
+  /** Both verbs refuse the directory, and it holds what it held. */
+  const refuses = (w, dir, brief, reason, env) => {
+    write(dir, '.interlock-proof', ID)
+    const kept = write(dir, 'work-in-progress.txt', 'not committed\n')
+    write(w.state, 'brief.json', { ...brief, scratch: dir, scratchId: ID })
+    for (const [args, line] of [[removeArgs(w), /^SCRATCH NOT REMOVED:/], [treeArgs(w), /^MERGE RESULT NOT BUILT:/]]) {
+      const r = settle(w, args, '', env)
+      assert.equal(r.code, 1, reason.source)
+      assert.match(r.stderr, line)
+      assert.match(r.stderr, reason)
+      assert.equal(readFileSync(kept, 'utf8'), 'not committed\n')
+    }
+  }
+
+  const named = world()
+  refuses(named, named.root, planned(named), /does not have the name of a scratch directory/)
+
+  // A checkout, and a directory above one, that happen to have such a name.
+  const same = world()
+  const brief = planned(same)
+  const checkout = join(same.dir, 'co', ID)
+  mkdirSync(dirname(checkout), { recursive: true })
+  git(same.dir, 'clone', '-q', join(same.dir, 'app.git'), checkout)
+  refuses({ ...same, root: checkout }, checkout, brief, /holds the repository or lies in it/)
+  const above = join(same.dir, 'up', ID)
+  mkdirSync(above, { recursive: true })
+  git(same.dir, 'clone', '-q', join(same.dir, 'app.git'), join(above, 'app'))
+  refuses({ ...same, root: join(above, 'app') }, above, brief, /holds the repository or lies in it/)
+
+  const home = world()
+  const holder = join(home.dir, ID)
+  mkdirSync(join(holder, 'home'), { recursive: true })
+  refuses(home, holder, planned(home), /holds the home directory/, { HOME: join(holder, 'home') })
+
+  const linked = world()
+  const real = join(linked.dir, 'real')
+  mkdirSync(join(real, ID), { recursive: true })
+  symlinkSync(real, join(linked.dir, 'link'))
+  refuses(linked, join(linked.dir, 'link', ID), planned(linked), /is not a real path/)
+})
+
+test('proof verbs brief: a brief git tracks removes nothing, even the scratch directory of this pass', () => {
+  const w = world()
+  const file = join(w.root, '.claude', 'ship', 'proof', 'brief.json')
+  const inside = { ...w, brief: file }
+  const brief = planned(inside)
+  git(w.root, 'add', '-f', file)
+  const r = settle(w, removeArgs(inside))
+  assert.equal(r.code, 1)
+  assert.match(r.stderr, /^SCRATCH NOT REMOVED:.*git tracks the brief/)
+  assert.ok(existsSync(brief.scratch))
+  git(w.root, 'rm', '-q', '--cached', file)
+  ok(w, removeArgs(inside))
   assert.ok(!existsSync(brief.scratch))
 })

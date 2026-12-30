@@ -112,6 +112,14 @@ covered by task 3.5
 
 `interlock merge-confidence` SHALL accept `--proof <file>`, a record this pass's tester left. From a manifest, `verify.proof` SHALL report how many test cases were captured of the total, the gate's state on the merge result, the blocker findings, the checks a person still owes, and the comment's address, that it was not posted, or that the posted body differs. With no `--proof` it SHALL say no proof was made. In every case its band SHALL be absent.
 
+#### Scenario: Edge case — a linked pull request that was not tested
+
+- **GIVEN** a manifest for the assessed head with a green gate and two linked pull requests, one of them not tested
+- **WHEN** the command runs with `--proof`
+- **THEN** `verify.proof` says beside the gate that one linked pull request was not tested
+
+covered by task 5.4
+
 #### Scenario: Happy path — a posted proof for this head
 
 - **GIVEN** a manifest for the assessed head with two of two test cases captured, a green gate, no blocker, one owed check and a recorded address

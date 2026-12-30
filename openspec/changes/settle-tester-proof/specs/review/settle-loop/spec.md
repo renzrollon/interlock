@@ -305,7 +305,7 @@ A commit can hold both a brief and a marker. So `merge-tree` SHALL refuse a scra
 - **WHEN** the verb runs with `--remove`
 - **THEN** it prints `SCRATCH NOT REMOVED:` with the reason, exits 1 and deletes nothing
 
-covered by task 3.1
+covered by task 5.4
 
 ### Requirement: `--remove` SHALL delete only a scratch directory that holds the brief's marker
 

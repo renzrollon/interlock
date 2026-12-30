@@ -208,7 +208,7 @@ covered by task 2.3
 
 ### Requirement: A pull request SHALL not take its own command out of the sandbox
 
-When git tracks the test profile, a step it marks `unsandboxed` SHALL be planned so only when the profile on `origin/<target>` marks the same command in the same phase and directory. Any other SHALL print `UNSANDBOXED STEP REFUSED:` and SHALL not be started. Each command planned with the sandbox off SHALL be printed whole.
+When git tracks the test profile, a step it marks `unsandboxed` SHALL be planned so only when the profile on `origin/<target>` marks the same command in the same phase and directory and, for a gate step, gives it the same `env`. Any other SHALL print `UNSANDBOXED STEP REFUSED:` and SHALL not be started. Each command planned with the sandbox off SHALL be printed whole, under a line saying that the pull request's own code can run in it.
 
 #### Scenario: Failure — a profile the pull request changed
 
@@ -218,6 +218,15 @@ When git tracks the test profile, a step it marks `unsandboxed` SHALL be planned
 - **AND** the second is marked `unsandboxed`, and a `sandbox off:` line holds its whole command
 
 covered by task 3.2
+
+#### Scenario: Failure — a marked gate step whose env the pull request changed
+
+- **GIVEN** a tracked profile that marks its unit gate `unsandboxed` with the target branch's own command, and gives it another `env`
+- **WHEN** the brief is planned
+- **THEN** the step is refused as one the target branch does not mark
+- **AND** with the same `env` it is planned with the sandbox off
+
+covered by task 5.4
 
 ### Requirement: The CLI SHALL print each fetch as a finished line
 
@@ -255,6 +264,14 @@ covered by task 5.1
 ### Requirement: A fetch that did not run SHALL leave no result that hides it
 
 `merge-tree --out` SHALL take `--unfetched <id,...>`, the ids of the brief's fetches that were refused or failed, and `target` for the skill's own fetch of this pull request's target. A linked pull request one of them was for SHALL read `not tested` with that reason, and one for this pull request SHALL print `MERGE RESULT NOT BUILT:` and exit 1. The skill SHALL pass every such id.
+
+#### Scenario: Failure — this pull request's own target could not be fetched
+
+- **GIVEN** a repository that still holds an older `origin/<target>`
+- **WHEN** the verb runs with `--unfetched target`
+- **THEN** it exits 1 with `MERGE RESULT NOT BUILT:` naming `origin/<target>`, and leaves `halt.json`
+
+covered by task 5.4
 
 #### Scenario: Failure — a linked target that could not be fetched
 
@@ -423,6 +440,14 @@ covered by task 3.2
 - **AND** the second exits 1 with `PROOF NOT CHECKED:` and writes no manifest
 
 covered by task 3.2
+
+#### Scenario: Failure — a record file replaced by a link
+
+- **GIVEN** a step that puts a link to a file outside the repository, which does not exist, at a later step's record, and one that puts a link at the directory of the records
+- **WHEN** the verb runs that step, and then the later one
+- **THEN** each exits 1 with `PROOF GROUND MISSING:`, and nothing is written behind the link
+
+covered by task 5.4
 
 ### Requirement: A step SHALL hold none of the CLI's own streams
 

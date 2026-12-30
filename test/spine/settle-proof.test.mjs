@@ -476,3 +476,10 @@ test('proof rules: the CUT line names only what was there to cut', async () => {
   const last = r.text.trimEnd().split('\n').at(-1)
   assert.match(last, /^CUT: owed rows, to keep/)
 })
+
+test('proof rules: the summary counts the linked pull requests that were not tested', async () => {
+  const { renderSummary } = await proofModule()
+  const row = state => ({ url: 'https://gitlab.example.com/group/kit/-/merge_requests/48', repo: 'gitlab.example.com/group/kit', head: HEAD, state, reason: null })
+  assert.match(renderSummary(manifestOf({ linked: [row('tested'), row('not tested')] })), /gate green, 1 linked pull request\(s\) not tested, head /)
+  assert.doesNotMatch(renderSummary(manifestOf({ linked: [row('tested')] })), /linked/)
+})

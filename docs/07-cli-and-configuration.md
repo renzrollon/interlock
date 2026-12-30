@@ -264,7 +264,7 @@ Every dimension answers with a coverage ledger beside its findings, `coverage: {
 
 ### The settle loop: `interlock settle`
 
-`interlock settle` is the deterministic half of `/interlock:settle --create --review` ([15](./15-merge-confidence.md#closing-the-loop-on-a-pull-request) has the loop in order). It lives in its own module, reads the files it is handed through the CLI's JSON-input helper, and never touches the network. A review record without a `surviving` list is refused in the words `merge-confidence --review` uses. `--json` on any subcommand prints JSON.
+`interlock settle` is the deterministic half of `/interlock:settle --create --review` ([15](./15-merge-confidence.md#closing-the-loop-on-a-pull-request) has the loop in order). It lives in its own module, reads the files it is handed through the CLI's JSON-input helper, and never touches the network. The five verbs of `--tester` (`proof-brief`, `merge-tree`, `proof-run`, `proof-check` and `proof`) are the exception: they live in a module of their own and run `git` on the repository, and `proof-run` runs the test profile's own commands, which can reach whatever they are written to reach. The `TESTER NEEDS:` lines name their hosts and ports. A review record without a `surviving` list is refused in the words `merge-confidence --review` uses. `--json` on any subcommand prints JSON.
 
 | Subcommand | Does |
 |---|---|

@@ -413,6 +413,7 @@ The planner is pure, so every fact about the machine is handed in: `has` answers
 ## Risks / Trade-offs
 
 - **[The suite runs twice under `--review --tester`]** → said in `tester.md` and in docs; `sameAsHead` is recorded so a later change can reuse section 5f's records.
+- **[A marked command runs the pull request's own code outside the sandbox]** → the target branch's mark is on the command's words and, for a gate step, its `env`; `npm test` still runs what the pull request changed. The brief says so above the `sandbox off:` lines, and docs/15 and `shared/TEST-PROFILE.md` say to mark only what cannot work sandboxed. Accepted: the person's word is asked for each such call.
 - **[A recipe is the project's command and can change files anywhere]** → it runs in a scratch tree, the banner names it before it runs, and the working copy's profile is the only source of commands. Accepted, as a test command already is.
 - **[The scan misses text inside an image and on a PDF page]** → said in every comment; fixtures must be synthetic; the lead looks at every image that is uploaded.
 - **[A scan hit in a file costs the pass's gate and capture]** → the rules leave out the shapes that name nobody, and a hit gives its file, line and kind, so one edit to the fixture or to `allow` is enough before the next pass. Accepted: keeping a scratch tree for a later pass would test a head that has moved.

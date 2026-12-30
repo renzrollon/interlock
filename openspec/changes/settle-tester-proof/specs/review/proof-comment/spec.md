@@ -741,7 +741,7 @@ covered by task 2.7
 
 ### Requirement: `--summary` SHALL print the one line the description carries
 
-`interlock settle proof --manifest <file> --summary` SHALL print one line beginning `- Proof:` that gives the count of images and files the comment attached, the gate's state, the head the proof is bound to, and the comment's address, or says that the proof was made and not posted. When the posted body differs the line SHALL say so beside the address. An unreadable manifest SHALL exit 1 with nothing on standard output.
+`interlock settle proof --manifest <file> --summary` SHALL print one line beginning `- Proof:` that gives the count of images and files the comment attached, the gate's state, how many linked pull requests were not tested when any was not, the head the proof is bound to, and the comment's address, or says that the proof was made and not posted. When the posted body differs the line SHALL say so beside the address. An unreadable manifest SHALL exit 1 with nothing on standard output.
 
 #### Scenario: Happy path — a posted proof
 
