@@ -1,6 +1,6 @@
 {
   "name": "@renzrollon/interlock",
-  "version": "1.28.2",
+  "version": "1.29.0",
   "description": "Spec-driven development for Claude Code, layered on OpenSpec. You read one spec; parallel agents ship it to a tested commit.",
   "type": "module",
   "engines": {
@@ -30,7 +30,8 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node --test $(find test -name '*.test.mjs' | sort)",
+    "test": "node scripts/test.mjs lean",
+    "test:full": "node scripts/test.mjs full",
     "validate": "claude plugin validate . --strict",
     "scan-pack": "node scripts/plugin-scan-pack.mjs"
   },
