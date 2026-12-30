@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { assessMergeConfidence, combineSignals } from '../../lib/merge-confidence.mjs'
+import { assessMergeConfidence, combineSignals, formatMergeConfidenceMarkdown } from '../../lib/merge-confidence.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const BIN = join(ROOT, 'cli', 'interlock')
@@ -196,4 +196,15 @@ test('proof signal: Edge case — a linked pull request that was not tested', ()
   assert.match(entry.reason, /gate on the merge result: green; 1 linked pull request\(s\) not tested; /)
   assert.doesNotMatch(reading(manifest({ linked: [{ state: 'tested', gated: true }] })).reason, /linked/)
   assert.match(reading(manifest({ linked: [{ state: 'tested', gated: false }] })).reason, /1 linked pull request\(s\) not tested; /, 'merged, and nothing ran in it')
+})
+
+test('proof signal: the block gives the whole address and a body that differs, whatever it cuts', () => {
+  const url = 'https://gitlab.example.com/platform/design-system/-/merge_requests/342#note_2734567890'
+  const linked = [{ state: 'not tested' }]
+  const row = comment => formatMergeConfidenceMarkdown(assess(manifest({ linked, comment })), { head: HEAD, base: { ref: 'origin/main', sha: null }, excluded: [] }).split('\n').find(l => l.includes('verify.proof'))
+  const differs = row({ url, id: 2734567890, bodyMatches: false })
+  assert.ok(differs.includes('…'), 'the reason is not cut, so this shows nothing')
+  assert.ok(differs.includes(url) && differs.includes('the posted proof comment is not the rendered one'), differs)
+  assert.ok(!row({ url, id: 2734567890, bodyMatches: true }).includes('is not the rendered one'))
+  assert.match(row(null), /no proof comment was posted/)
 })

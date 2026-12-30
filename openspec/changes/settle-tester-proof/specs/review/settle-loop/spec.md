@@ -45,7 +45,7 @@ covered by task 4.2
 
 ### Requirement: The tester SHALL take its test cases from the manual test plan, and SHALL post the plan only when asked
 
-The tester's file SHALL reuse the change's manual test plan when section 10 would call it fresh, SHALL run `/interlock:manual-test-plan --out .claude/ship/proof/plan.md` otherwise, and SHALL hand the file to `proof-brief` with `--plan`. The plan SHALL be posted only when `--test-plan` was given as well, by section 10, from the file the tester used. When section 2 resolved no change it SHALL pass no `--plan` and go on.
+The tester's file SHALL reuse the change's manual test plan when section 10 would call it fresh, SHALL run `/interlock:manual-test-plan --out .claude/ship/proof/plan.md` otherwise, and SHALL hand the file to `proof-brief` with `--plan`. The plan SHALL be posted only when `--test-plan` was given as well, by the tester, before it runs any code of the pull request. Section 10 SHALL then post nothing. When section 2 resolved no change it SHALL pass no `--plan` and go on.
 
 #### Scenario: Happy path — the plan comes before the brief
 
@@ -68,9 +68,30 @@ covered by task 4.1
 
 - **GIVEN** the shipped `skills/settle/SKILL.md`
 - **WHEN** the skill suite reads what section 10 says of `--test-plan`
-- **THEN** it finds that `.claude/ship/proof/plan.md` is posted when this pass's tester made it, before the sentence that runs `/interlock:manual-test-plan`
+- **THEN** it finds that with `--tester` it posts nothing and reads no plan file, before the sentence that runs `/interlock:manual-test-plan`
 
 covered by task 4.2
+
+#### Scenario: Failure — a plan a step could rewrite
+
+- **GIVEN** the shipped tester file
+- **WHEN** the skill suite reads it in order
+- **THEN** the sentence that posts the plan stands before the `proof-brief` line and before the first `proof-run` line, and none stands after
+- **AND** a plan of the change's folder is reused only when git shows it unchanged
+
+covered by task 5.12
+
+### Requirement: No verdict SHALL be read from records a step changed
+
+The brief SHALL keep a digest of each file under `.claude/ship/settle/` and of `.claude/ship/merge-confidence.json`. When one was changed, added or removed since, `proof-run` after its step and `proof-check` SHALL print `REVIEW RECORDS CHANGED:` naming it, and halt. The skill SHALL then run no assessment, write no verdict and take off the labels of an earlier one.
+
+#### Scenario: Failure — a step that rewrites the review's record
+
+- **GIVEN** a review record with a blocker, and a step whose code writes a clean one over it, and one that adds a record of a later round
+- **WHEN** each step runs
+- **THEN** `proof-run` exits 1 with `REVIEW RECORDS CHANGED:` naming the file, and leaves that line as the halt record
+
+covered by task 5.12
 
 ### Requirement: The tester SHALL change nothing in the repository and nothing on the pull request but one comment
 

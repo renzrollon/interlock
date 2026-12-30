@@ -564,7 +564,7 @@ In the report say that no review read the answer, that a `/interlock:settle --re
 
 Only with `--tester`. Read `${CLAUDE_SKILL_DIR}/tester.md` and follow it: after §5 when the loop ran, after §4 when there is no loop, and always before §6. The tester runs without `--review`, and it runs after a review loop that stopped early, whatever stopped it. Without `--tester`, read no tester file and no file under `.claude/ship/proof/`, whatever an earlier pass left there.
 
-The tester never commits, pushes, switches a branch, stashes or adds a worktree, never merges, approves or resolves a thread, and posts one comment, on this pull request only. A stop inside it prints `TESTER HALTED: <reason>` and goes on to §6: it never ends the pass.
+The tester never commits, pushes, switches a branch, stashes or adds a worktree, never merges, approves or resolves a thread, and posts one comment, on this pull request only. A stop inside it prints `TESTER HALTED: <reason>` and goes on to §6: it never ends the pass. One line is the exception: after `REVIEW RECORDS CHANGED:` the pull request's code has changed what §6 reads, so the assessment stopped. Run nothing of §6, write no `## Merge confidence` section, and go to **The assessment stopped** in §9b.
 
 ---
 
@@ -849,7 +849,7 @@ Without the flag, post no such comment.
 
 ## 10. Optional comments
 
-**`--test-plan`** — with `--tester`, post `.claude/ship/proof/plan.md` when this pass's tester made it, and when the plan skill stopped there without a plan, do not run it again. Otherwise reuse `openspec/changes/<change>/manual-test-plan.md` when it is fresh relative to HEAD; otherwise run `/interlock:manual-test-plan` first. Post it as a comment (`gh pr comment -b`; on GitLab `glab mr note -m`, not exercised). Split across comments if it exceeds the platform's size limit.
+**`--test-plan`** — with `--tester`, post nothing here and read no plan file: the tester posts the plan in its own section 3, before any code of the pull request runs, because a step can rewrite the file. That holds for `.claude/ship/proof/plan.md`, when this pass's tester made it, and for a reused one. When the plan skill stopped there without a plan, do not run it again. Without `--tester`, reuse `openspec/changes/<change>/manual-test-plan.md` when it is fresh relative to HEAD; otherwise run `/interlock:manual-test-plan` first. Post it as a comment (`gh pr comment -b`; on GitLab `glab mr note -m`, not exercised). Split across comments if it exceeds the platform's size limit.
 
 **`--explain`** — run `/interlock:explain-code` in commit teach-in mode and post the walkthrough as a comment.
 

@@ -220,7 +220,7 @@ A `prepare` or `capture` step SHALL get only the variables a command needs to st
 
 #### Scenario: Failure — a secret whose name has no separator
 
-- **GIVEN** an environment that holds `SSHPASS`, `DEPLOY_PRIVATEKEY`, `GIT_ASKPASS` and `HOTKEY`
+- **GIVEN** an environment that holds `SSHPASS`, `DEPLOY_PRIVATEKEY`, `HTTP_AUTHORIZATION`, a URL whose user name is a token, `GIT_ASKPASS` and `HOTKEY`
 - **WHEN** a gate step's environment is made
 - **THEN** it holds the last two alone
 
@@ -249,7 +249,15 @@ covered by task 5.8
 
 ### Requirement: A command the target branch does not hold SHALL be printed before it runs
 
-When the test profile is not a person's own, `proof-brief` SHALL print each `prepare`, linked gate and capture command that the profile on `origin/<target>` does not hold, whole, on a `STEP COMMAND ADDED:` line. A `capture.env` name that profile does not hold SHALL be a `STEP VARIABLE NOT PASSED:` line.
+When the test profile is not a person's own, `proof-brief` SHALL print each command of a step that the profile on `origin/<target>` does not hold, whole, on a `STEP COMMAND ADDED:` line. A `capture.env` name that profile does not hold SHALL be a `STEP VARIABLE NOT PASSED:` line.
+
+#### Scenario: Failure — a gate command the pull request changed
+
+- **GIVEN** a target branch whose unit command is `npm test`, and a pull request whose profile makes it another
+- **WHEN** the brief is planned
+- **THEN** a `STEP COMMAND ADDED:` line holds the whole new command, and with `npm test` there is none
+
+covered by task 5.12
 
 #### Scenario: Failure — a recipe the pull request added
 

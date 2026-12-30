@@ -58,7 +58,9 @@ A linked pull request gets no comment. Nothing is posted, approved or changed on
 
 ## 3. The manual test plan
 
-With a change resolved, reuse `openspec/changes/<change>/manual-test-plan.md` when it is fresh relative to HEAD, as §10 of the skill judges it. Otherwise run `/interlock:manual-test-plan <change> --out .claude/ship/proof/plan.md`. Hand whichever file you used to `proof-brief` with `--plan`. The plan is posted only when `--test-plan` was also given, by §10, from that file. With no change resolved, or when the plan skill stopped because nothing reaches a screen, leave `--plan` out and go on.
+With a change resolved, reuse `openspec/changes/<change>/manual-test-plan.md` when it is fresh relative to HEAD, as §10 of the skill judges it. Otherwise run `/interlock:manual-test-plan <change> --out .claude/ship/proof/plan.md`. Hand whichever file you used to `proof-brief` with `--plan`. The plan is posted only when `--test-plan` was also given, and here, before anything runs: a step can rewrite the file, so it is never read for posting again. Reuse the one in the change's folder only when `git status --porcelain -- <file>` prints nothing for it, because a step of an earlier pass could rewrite that one too. With no change resolved, or when the plan skill stopped because nothing reaches a screen, leave `--plan` out and go on.
+
+With `--test-plan`, post that file now, before section 4, in the way §10 of the skill posts a comment.
 
 ## 4. The brief and its banner
 
@@ -100,7 +102,7 @@ A step marked `unsandboxed` in the brief is run one time with the sandbox off. W
 interlock settle proof-run --brief .claude/ship/proof/brief.json --trees .claude/ship/proof/trees.json --seal <seal> --step <id> --declined
 ```
 
-- `PROOF GROUND MISSING:` is a stop. It is also what a step that rewrote the brief or a record gets.
+- `PROOF GROUND MISSING:` is a stop. It is also what a step that rewrote the brief or a record gets. With `REVIEW RECORDS CHANGED:` above it, the step changed what the assessment reads: say so in the report, and there is no verdict (§5B of the skill).
 - `PROOF STEP SKIPPED:` goes on to the next step: that linked pull request was not tested.
 - `PROOF STEP NOT RUN:` goes on: the step reads `not run`. For a `prepare` step it is a stop, as any `prepare` step that did not pass is.
 - A `prepare` step that did not exit 0, or was declined, is a stop: print `TESTER HALTED:`, and run no gate or capture step.

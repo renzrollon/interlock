@@ -556,3 +556,15 @@ test('capture plan: Edge case — a plan that reads as no test case', async () =
   assert.deepEqual(stepsOf(brief, 'capture').map(s => s.recipe), ['b'])
   for (const text of [undefined, '### TC-01 — the page\n\n- **Capture:** a\n']) assert.ok(!(await plan({ profile }, text)).lines.includes(line))
 })
+
+test('capture plan: Failure — a gate command the pull request changed', async () => {
+  const evil = 'node evil.mjs --and a command that is longer than what the banner shows, with its end in sight'
+  const unit = command => ({ version: 1, unit: { command }, capture: { recipes: [] } })
+  const added = async (own, baseProfile) => (await plan({ profile: own, baseProfile })).lines.filter(l => l.startsWith('STEP COMMAND ADDED:'))
+  const [line, ...more] = await added(unit(evil), unit('npm test'))
+  assert.ok(line.startsWith('STEP COMMAND ADDED: g1 ') && line.endsWith(evil), line)
+  assert.deepEqual(more, [])
+  assert.deepEqual(await added(unit('npm test'), unit('npm test')), [])
+  assert.deepEqual(await added(unit('npm test'), { version: 1, unit: { command: 'npm test' } }), [], 'a target branch with no capture section')
+  assert.equal((await added(unit('npm test'), null)).length, 1, 'a target branch with no profile')
+})

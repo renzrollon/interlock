@@ -379,7 +379,7 @@ async function firstSeal(w) {
 const script = (w, name, body) => `node "${write(w.root, name, body)}"`
 
 /** A repository checked out on the pull request's branch, with a tracked profile on both sides. */
-function tracked({ base, head }) {
+function tracked({ base, head, before = () => {} }) {
   const dir = mkdtempSync(join(BASE, 'tracked-'))
   const root = join(dir, 'app')
   const remote = join(dir, 'app.git')
@@ -404,6 +404,7 @@ function tracked({ base, head }) {
     assert.equal(r.status, 0, r.stderr)
     return r
   }
+  before(root)
   w.planned = settle(['proof-brief', '--pr', pr, '--changed', 'head.txt', '--out', w.briefFile])
   w.merged = settle(['merge-tree', '--brief', w.briefFile, '--seal', sealFrom(w.planned), '--out', w.treesFile])
   w.brief = readJson(w.briefFile)
@@ -785,5 +786,21 @@ test('proof verbs run: a brief whose directories are not those of its scratch di
     assert.equal(r.code, 1, name)
     assert.match(r.stderr, new RegExp(`PROOF GROUND MISSING: the brief's ${name} is not in`))
     assert.ok(existsSync(join(mine, 'file.txt')))
+  }
+})
+
+test("proof verbs run: Failure — a step that rewrites the review's record", () => {
+  const records = '.claude/ship/settle'
+  const write1 = body => `node -e "require('fs').writeFileSync(process.env.INTERLOCK_PROOF_ROOT + '/${records}/${body}', '{}')"`
+  const cases = [['review-r1.json', write1('review-r1.json')], ['review-r2.json', write1('review-r2.json')], ['verify.json', `rm "$INTERLOCK_PROOF_ROOT/${records}/verify.json"`]]
+  for (const [name, command] of cases) {
+    const w = tracked({ base: marked(command), head: marked(command), before: root => {
+      write(root, `${records}/review-r1.json`, { counts: { blocker: 1 } })
+      write(root, `${records}/verify.json`, { halt: true })
+    } })
+    const r = run(w, 'c-shots-1', ['--seal', sealFrom(w.merged)])
+    assert.equal(r.code, 1, name)
+    assert.match(r.stderr, new RegExp(`^REVIEW RECORDS CHANGED: 1 path\\(s\\): ${records}/${name} `, 'm'))
+    assert.match(readJson(join(w.state, 'halt.json')).line, /^REVIEW RECORDS CHANGED:/)
   }
 })

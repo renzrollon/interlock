@@ -412,3 +412,13 @@ test('proof verbs check: a file over the bound is listed, and not read', async (
   assert.deepEqual(rows.map(a => [a.upload, a.sha256]), [[false, null], [false, null]])
   for (const row of rows) assert.match(row.leftOut, new RegExp(`larger than the file bound \\(${LIMITS.maxProofFileBytes + 1} bytes\\)`))
 })
+
+test('proof verbs check: records of the review that changed after the brief leave no manifest', () => {
+  const w = world({ files: { 'decks/1.txt': 'ok\n' } })
+  write(w.root, '.claude/ship/merge-confidence.json', '{}')
+  // One that was not there, and one that is not as it was.
+  for (const assessed of [{}, { '.claude/ship/merge-confidence.json': 'a'.repeat(64) }]) {
+    write(w.state, 'brief.json', { ...w.brief, assessed })
+    refused(w, check(w), /REVIEW RECORDS CHANGED: 1 path\(s\): \.claude\/ship\/merge-confidence\.json/)
+  }
+})

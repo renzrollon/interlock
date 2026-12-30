@@ -6553,3 +6553,15 @@ test('tester pages: the README names the flag, its uploads and what proof-run ru
   const run = readme.split('\n').find(l => l.includes('**What it runs on your machine.**')) ?? ''
   assert.ok(run.includes('settle proof-run'), 'the run list does not name settle proof-run')
 })
+
+test('tester file: Failure — a plan a step could rewrite', () => {
+  inOrder(testerText(), ['With `--test-plan`, post that file now', '\ninterlock settle proof-brief ', '\ninterlock settle proof-run '], 'the plan is posted before anything runs')
+  assert.equal(testerText().split('--test-plan').length - 1, 2, 'the plan is posted in one place')
+  holdsAll(testerSection('3.'), [/a step can rewrite the file, so it is never read for posting again/, /only when `git status --porcelain -- <file>` prints nothing/], 'the plan section')
+  holdsAll(testerSkillSection(/^## 10\. /m), [/with `--tester`, post nothing here and read no plan file/], '§10')
+})
+
+test('tester: records a step changed leave no verdict', () => {
+  holdsAll(testerSection('6.'), [/`REVIEW RECORDS CHANGED:`[^.]*changed what the assessment reads/, /there is no verdict/], 'the run section')
+  holdsAll(testerSkillSection(/^## 5B\. /m), [/after `REVIEW RECORDS CHANGED:`/, /Run nothing of §6/, /\*\*The assessment stopped\*\* in §9b/], '§5B')
+})

@@ -332,12 +332,26 @@ test('proof scan: Failure — an address in a private chunk', async () => {
 })
 
 test('proof scan: Failure — a document with a comment or a leftover behind its end', async () => {
+  const { writeZip } = await import('../../lib/zip-read.mjs')
   const clean = await deck()
   const comment = Buffer.concat([clean, Buffer.from('made on my laptop')])
   comment.writeUInt16LE('made on my laptop'.length, clean.length - 2)
-  const tail = 'data after the end of the document'
+  // An editor that writes in place leaves the old part in front: its archive, without the directory, before this one.
+  const old = Buffer.from(writeZip([{ name: 'ppt/slides/old.xml', bytes: Buffer.from('written by Quentin'), stored: true }])).subarray(0, 66)
+  const stale = Buffer.concat([old, clean])
+  const end = stale.length - 22
+  const start = stale.readUInt32LE(end + 16) + old.length
+  stale.writeUInt32LE(start, end + 16)
+  for (let at = start; at < end; at += 46 + stale.readUInt16LE(at + 28)) stale.writeUInt32LE(stale.readUInt32LE(at + 42) + old.length, at + 42)
+  const left = 'data that is no part of the document'
   for (const [name, bytes, want] of [
-    ['clean.pptx', clean, []], ['comment.pptx', comment, [tail]], ['left.docx', Buffer.concat([clean, Buffer.from('left over')]), [tail]],
-    ['padded.xlsx', Buffer.concat([clean, Buffer.alloc(8)]), []]
+    ['clean.pptx', clean, []], ['comment.pptx', comment, [left]], ['left.docx', Buffer.concat([clean, Buffer.from('left over')]), [left]],
+    ['stale.pptx', stale, [left]], ['padded.xlsx', Buffer.concat([clean, Buffer.alloc(8)]), []]
   ]) assert.deepEqual(kinds(await scan(name, bytes)), want, name)
+})
+
+test("proof scan: a unit's instance and a package's version are no address", async () => {
+  const text = 'started getty@tty1.service, dbus@1.socket and tool@2.0.0-next.rc'
+  assert.deepEqual(kinds(await scan('run.txt', Buffer.from(text))), [])
+  assert.deepEqual(kinds(await scan('run.txt', Buffer.from(`${text}, asked quentin@corp-mail.dev`))), ['email address'])
 })

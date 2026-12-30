@@ -2,6 +2,7 @@
 // (change settle-tester-proof, task 1.1).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 
 const load = () => import('../../lib/zip-read.mjs')
 
@@ -41,4 +42,24 @@ test('zip: an entry name with ../ is returned as written', async () => {
   const entries = readZip(writeZip([{ name: '../outside.txt', bytes: STORED, stored: true }]))
   assert.deepEqual(entries.map(e => e.name), ['../outside.txt'])
   assert.deepEqual(Buffer.from(entries[0].bytes()), STORED)
+})
+
+test('zip: what belongs to no entry is found, and a data descriptor is not', async t => {
+  const { zipLeftovers, writeZip } = await load()
+  const held = bytes => Buffer.concat(zipLeftovers(bytes)).filter(byte => byte !== 0)
+  assert.equal(held(Buffer.from(writeZip([{ name: 'a.txt', bytes: STORED, stored: true }, { name: 'b.txt', bytes: DEFLATED }]))).length, 0)
+
+  // Written to a stream, an entry's sizes follow its data. Python's writer does that, as Office's may.
+  const python = spawnSync('python3', ['-I', '-c', `
+import io, sys, zipfile
+class Stream(io.RawIOBase):
+    def writable(self): return True
+    def write(self, b): sys.stdout.buffer.write(b); return len(b)
+with zipfile.ZipFile(Stream(), 'w', zipfile.ZIP_DEFLATED) as z:
+    z.writestr('a.xml', '<a/>' * 50)
+    z.writestr('b.xml', '<b/>' * 50)
+`])
+  if (python.status !== 0) return t.skip('python3 is not here')
+  assert.ok(python.stdout.readUInt16LE(6) & 8, 'the archive has no data descriptor')
+  assert.equal(held(python.stdout).length, 0)
 })

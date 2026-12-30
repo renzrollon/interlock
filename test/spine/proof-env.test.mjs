@@ -54,9 +54,18 @@ test('proof env: a gate step is given no webhook address and no connection strin
 })
 
 test('proof env: Failure — a secret whose name has no separator', () => {
-  const held = ['SSHPASS', 'PRIVATEKEY', 'DEPLOY_PRIVATEKEY', 'SIGNINGKEY', 'MINIO_ACCESSKEY', 'privateKey', 'HOSTKEYS']
+  const held = ['AUTHORIZATION', 'HTTP_AUTHORIZATION', 'NPM_JWT', 'JENKINS_CREDS_PSW', 'SSHPASS', 'PRIVATEKEY', 'DEPLOY_PRIVATEKEY', 'SIGNINGKEY', 'MINIO_ACCESSKEY', 'privateKey', 'HOSTKEYS']
   const free = ['GIT_ASKPASS', 'SSH_ASKPASS', 'HOTKEY', 'MONKEY', 'SKIP_BYPASS', 'COMPASS', 'KEYBOARD', 'PASSENGER']
   const { env, withheld } = stepEnvironment(Object.fromEntries([...held, ...free].map(name => [name, 'x'])), { phase: 'gate' })
   assert.deepEqual(withheld, [...held].sort())
   assert.deepEqual(names(env), [...free].sort())
+})
+
+test("proof env: a value with a secret's shape is held back whatever its name", () => {
+  const token = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0'
+  const held = { REPO_URL: `https://${token}@github.test/o/r`, MIRROR: 'https://x7f3k9q2m4w8z1p5@git.test/o/r', HEADER: `Bearer ${KEY}`, NOTE: `use ${token}` }
+  const free = { ORIGIN: 'ssh://git@github.test/o/r', DB: 'postgres://app@db.test/app', SHA: 'a'.repeat(40), PAGE: 'https://github.test/o/r' }
+  const { env, withheld } = stepEnvironment({ ...held, ...free }, { phase: 'gate' })
+  assert.deepEqual(withheld, Object.keys(held).sort())
+  assert.deepEqual(names(env), Object.keys(free).sort())
 })

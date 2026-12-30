@@ -188,13 +188,13 @@ covered by task 5.8
 
 ### Requirement: What follows the end of a file SHALL be a hit
 
-A PNG with a byte other than zero after its `IEND` chunk, a JPEG with one after its end marker, and an Office document with one after its archive's end record, the archive's comment included, SHALL be a hit, because the file is sent whole and no viewer shows that part.
+A PNG with a byte other than zero after its `IEND` chunk, a JPEG with one after its end marker, and an Office document with one in no part its directory names, a comment included, SHALL be a hit, because the file is sent whole and no viewer shows that part.
 
 #### Scenario: Failure — a document with a comment or a leftover behind its end
 
-- **GIVEN** a clean deck, one with an archive comment, one with text appended to it, and one with zero bytes appended
+- **GIVEN** a clean deck, one with an archive comment, one with text appended, one with an old part its directory does not name, and one with zero bytes appended
 - **WHEN** each is scanned
-- **THEN** the second and the third have the hit `data after the end of the document`, and the other two have none
+- **THEN** the first and the last have no hit, and the others have `data that is no part of the document`
 
 covered by task 5.11
 
@@ -423,7 +423,7 @@ covered by task 2.5
 
 ### Requirement: The gate's state SHALL be read from its blocking steps, in four values
 
-`gateState` SHALL be `green` when every blocking step passed, `red` when one failed, `incomplete` when some passed, none failed and at least one has no record, and `not run` when none has a record. A gate step SHALL block as the verification planner marks it, and every linked-gate step SHALL block. A failed step that does not block SHALL leave the state as it is and SHALL be counted in the result sentence.
+`gateState` SHALL be `green` when every blocking step passed, `red` when one failed, `incomplete` when some passed, none failed and at least one has no record, and `not run` when none has a record. A gate step SHALL block as the verification planner marks it, and a linked-gate step SHALL block unless its kind is `lint`, `e2e` or `coverage`. A failed step that does not block SHALL leave the state as it is and SHALL be counted in the result sentence.
 
 #### Scenario: Edge case — a suite that passed and a linked gate nobody ran
 

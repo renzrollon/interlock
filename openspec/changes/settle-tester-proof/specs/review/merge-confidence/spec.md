@@ -142,6 +142,7 @@ covered by task 3.5
 - **GIVEN** a manifest for the assessed head with a recorded address and `bodyMatches: false`
 - **WHEN** the merge confidence is assessed
 - **THEN** `verify.proof`'s reason gives the address and says the posted body is not the rendered one
+- **AND** the Markdown block, which cuts a long line, gives both on lines of their own
 
 covered by task 3.5
 
