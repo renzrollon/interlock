@@ -121,21 +121,22 @@ Optional. Only `/interlock:settle --tester` reads it: it says how to make pictur
 
 A step is `{ command, cwd, timeout_ms, unsandboxed }`; `cwd` stays inside the tree. The five kinds are `web`, `document`, `terminal`, `server` and `image-build`. `requires` names a program on PATH or, with a `/`, a path under the working copy; a missing one makes the recipe unavailable. `corrections` names `one-slide-copies`, `colour-profile`, `text-insets` or `bullets`, and a recipe that declares one must keep an uncorrected `.raw.` render.
 
-Only a `prepare` entry, a recipe step and a linked `gate` entry may be marked `unsandboxed`. The gate's own commands are named by kind in `gate.unsandboxed`. When git tracks the profile, the mark counts only for a command that the profile on the pull request's target branch marks too, so a pull request cannot take its own command out of the sandbox.
+Only a `prepare` entry, a recipe step and a linked `gate` entry may be marked `unsandboxed`. The gate's own commands are named by kind in `gate.unsandboxed`. When git tracks the profile, the mark counts only for a command that the profile on the pull request's target branch marks too, so a pull request cannot take its own command out of the sandbox. A `linked` entry is held to the same rule, because a fetch runs with the sandbox off: its `clone` is used only when that profile names it for the same `repo`.
 
 Every step gets `INTERLOCK_PROOF_ROOT` (the working copy), `INTERLOCK_PROOF_TREE` (the merged tree), `INTERLOCK_PROOF_LINKED` (the linked trees that have no mount), `INTERLOCK_PROOF_OUT` (what a recipe wants published), `INTERLOCK_PROOF_WORK` (its intermediate files, never published) and `INTERLOCK_CAPTURE` (Interlock's own capture scripts).
 
-**A step's processes end with it.** Its process group is ended when the step ends, so a recipe that needs a server starts it, uses it and stops in one step. Two things can outlive a step, because they start a group of their own: Playwright's browsers and `webServer`, and the container of a killed `docker run`. Give each a time limit of its own, below the step's.
+**A step's processes end with it.** Its process group is ended when the step ends, so a recipe that needs a server starts it, uses it and stops in one step. Two things can outlive a step, because they start a group of their own: Playwright's browsers and `webServer`, and the container of a killed `docker run`. Give each a time limit of its own, below the step's. A step that is cancelled from outside leaves all of its processes running, because nothing passes the signal on: the tester then prints an `lsof` line for you to run.
 
 **What the scratch repository lacks**, with the `prepare` line for each:
 
 | Lacking | `prepare` line |
 |---------|----------------|
+| A file git ignores, such as installed dependencies | `cp -R "$INTERLOCK_PROOF_ROOT/node_modules" node_modules`, or the project's own install command |
 | A submodule's content | `cp -R "$INTERLOCK_PROOF_ROOT/<submodule>/." <submodule>` |
 | Tags | `git fetch "$INTERLOCK_PROOF_ROOT" 'refs/tags/*:refs/tags/*'` |
 | `origin/<target>` | `git update-ref refs/remotes/origin/<target> HEAD^1` |
 
-A shallow clone's history ends in a missing parent, and no line mends that.
+A shallow clone's history ends in a missing parent, and no line mends that. The tester does not know what a suite needs: with no `prepare` line for it, a gate that cannot find its dependencies reads `red`, although the pull request broke nothing.
 
 ### The coverage baseline
 

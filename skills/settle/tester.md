@@ -70,13 +70,15 @@ interlock settle proof-brief <change> --pr .claude/ship/proof/pr.json --changed 
 
 Leave `<change>` out when none resolved, `--plan` out as §3 says, and `--linked` out without `--with`. `<files>` is the changed-file list of §3 of the skill, read again after a review loop. Print every line it printed as printed: the banner says what needs the sandbox off before anything runs, and each `sandbox off:` line gives one such command whole. `UNSANDBOXED STEP REFUSED:` names a step the target branch's test profile does not mark: run its line sandboxed like any other, and the CLI answers `PROOF STEP NOT RUN:`. Never run its command yourself. A non-zero exit is a stop.
 
-Each `fetch:` line of its output is a finished command. Run it exactly as printed, with the sandbox off. Rewrite no part of it.
+Each `fetch:` line of its output is a finished command. Run it exactly as printed, with the sandbox off. Rewrite no part of it. The brief's `fetch` list holds the same lines in the same order, each with its `id`. Keep the `id` of every one that was refused, declined or exited non-zero, and run none of them another way: section 5 hands them to the CLI.
 
 ## 5. The merge result
 
 ```bash
 interlock settle merge-tree --brief .claude/ship/proof/brief.json --seal <seal> --out .claude/ship/proof/trees.json
 ```
+
+When a `fetch:` line did not run or failed, add `--unfetched <id,id>` before `--out`, with the ids section 4 kept. The clone may hold an older target, and only this flag keeps a merge onto it from reading as tested. Without such a line, leave the flag out.
 
 Print what it printed, each `LINKED PR NOT TESTED:` line among it. `MERGE RESULT HAS CONFLICTS:` or `MERGE RESULT NOT BUILT:` is a stop.
 

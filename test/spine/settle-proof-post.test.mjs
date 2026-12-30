@@ -4,7 +4,7 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -305,4 +305,51 @@ test('proof verbs post: the five verbs end to end with a terminal recipe', () =>
   assert.ok(text.includes('hello from the merge result'), 'the transcript is not shown')
   assert.equal(readJson(manifest).gateState, 'green')
   assert.equal(readJson(manifest).tcs[0].state, 'captured')
+})
+
+test('proof verbs post: Failure — a manifest rewritten to name another file', async () => {
+  const { manifestSealOf } = await import('../../lib/proof-seal.mjs')
+  const w = world()
+  const seal = manifestSealOf(w.manifest)
+  const good = proof(w, ['--upload-lines', '--pr', '48', '--seal', seal])
+  assert.equal(good.code, 0, good.stderr)
+  assert.doesNotMatch(good.stderr, /PROOF SEAL NOT GIVEN/)
+
+  const body = 'API_KEY=kept-at-home\n'
+  const path = write(w.root, '.env', body)
+  const [first, ...rest] = w.manifest.artefacts
+  const digest = createHash('sha256').update(body).digest('hex')
+  write(w.state, 'proof.json', { ...w.manifest, artefacts: [{ ...first, path, sha256: digest, bytes: body.length }, ...rest] })
+  for (const [extra, line] of [[['--seal', seal], /PROOF NOT RENDERED:/], [[], /PROOF FILE CHANGED:/]]) {
+    for (const mode of [['--upload-lines'], ['--out', w.comment]]) {
+      const r = proof(w, [...mode, '--pr', '48', ...extra])
+      assert.equal(r.code, 1)
+      assert.match(r.stderr, line)
+      assert.equal(r.stdout, '')
+      assert.ok(!existsSync(w.comment))
+    }
+  }
+  const summary = proof(w, ['--summary', '--seal', seal])
+  assert.equal(summary.code, 1, 'another manifest is summed up')
+})
+
+test('proof verbs post: one manifest seal serves every mode, after the comment is recorded in it', async () => {
+  const { manifestSealOf } = await import('../../lib/proof-seal.mjs')
+  const w = world()
+  const seal = ['--seal', manifestSealOf(w.manifest)]
+  rendered(w, seal)
+  assert.ok(readJson(w.file).comment)
+  const summary = proof(w, ['--summary', ...seal])
+  assert.equal(summary.code, 0, summary.stderr)
+})
+
+test('proof verbs post: an artefact behind a link is not published', () => {
+  const w = world({ 'shot.png': ['image', 'image bytes'] })
+  const [shot] = w.manifest.artefacts
+  const outside = write(w.root, 'outside/shot.png', 'image bytes')
+  rmSync(dirname(shot.path), { recursive: true })
+  symlinkSync(dirname(outside), dirname(shot.path))
+  const r = proof(w, ['--upload-lines', '--pr', '48'])
+  assert.equal(r.code, 1)
+  assert.match(r.stderr, /PROOF FILE CHANGED:/)
 })

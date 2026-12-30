@@ -461,3 +461,18 @@ test('proof rules: Edge case — a proof that was not posted', async () => {
   assert.ok(line.includes(HEAD.slice(0, 7)), line)
   assert.ok(!line.includes('http'), line)
 })
+
+test('proof rules: a tested linked pull request names the commit it was merged onto', async () => {
+  const linked = [{ url: 'https://gitlab.example.com/group/kit/-/merge_requests/48', repo: 'gitlab.example.com/group/kit', head: HEAD, target: 'develop', baseSha: 'd'.repeat(40), mergeTree: 'e'.repeat(40), state: 'tested', reason: null }]
+  const line = (await render(manifestOf({ linked }))).text.split('\n').find(l => l.startsWith('Linked '))
+  assert.ok(line.includes(`tested onto \`develop\` at \`${'d'.repeat(7)}`), line)
+})
+
+test('proof rules: the CUT line names only what was there to cut', async () => {
+  const { LIMITS } = await import('../../lib/limits.mjs')
+  const owed = Array.from({ length: 900 }, (_, i) => ({ before: 'merging', what: `Open page ${i} ${'x'.repeat(100)}`, source: 'session' }))
+  const r = await render(manifestOf({ owed, checks: [] }))
+  assert.ok(r.text.length <= LIMITS.maxProofCommentChars)
+  const last = r.text.trimEnd().split('\n').at(-1)
+  assert.match(last, /^CUT: owed rows, to keep/)
+})

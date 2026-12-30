@@ -173,6 +173,18 @@ A document inside an Office document SHALL be scanned as one, and a text inside 
 
 covered by task 2.4
 
+### Requirement: What follows the end of an image SHALL be a hit
+
+A PNG with a byte other than zero after its `IEND` chunk, and a JPEG with one after its end marker, SHALL be a hit, because the file is sent whole and no viewer shows that part.
+
+#### Scenario: Failure — data after the end of an image
+
+- **GIVEN** a clean PNG and a clean JPEG, each followed by a second image, and each followed by zero bytes
+- **WHEN** each is scanned
+- **THEN** the first two have the hit `data after the end of the image`, and the padded two have none
+
+covered by task 5.2
+
 ### Requirement: The scan SHALL find a name wherever a JPEG or a PDF can keep one
 
 A JPEG SHALL be a hit for any segment that holds metadata: Exif, XMP, IPTC, or a comment whose text is not an `allow` value. In a PDF the scan SHALL inflate the object streams and the metadata stream, and SHALL look for an author there as in the plain bytes. A PDF in which one of these cannot be inflated SHALL be left out of the upload with the reason `the scan cannot read its properties`.
@@ -459,7 +471,7 @@ covered by task 4.1
 
 ### Requirement: A comment over its bound SHALL lose its least useful parts first and say so
 
-Over the comment bound the render SHALL drop, in this order, the bodies of transcripts, the folded full-size views, the session's check rows, and the evidence of suggestions. It SHALL keep every heading, the gate table and every blocker's place. Only when that is not enough SHALL it shorten the blockers' prose, saying how many characters went, and then count the owed rows that do not fit. Its last line SHALL begin `CUT:` and say what was dropped.
+Over the comment bound the render SHALL drop, in this order, the bodies of transcripts, the folded full-size views, the session's check rows, and the evidence of suggestions. It SHALL keep every heading, the gate table and every blocker's place. Only when that is not enough SHALL it shorten the blockers' prose, saying how many characters went, and then count the owed rows that do not fit. Its last line SHALL begin `CUT:` and say what was dropped, and nothing that was not there to drop.
 
 #### Scenario: Happy path — a comment under the bound carries no cut line
 

@@ -1533,3 +1533,12 @@ test('checkpoint reading caps — the four are published, printed by interlock l
   assertPublishedLimit('checkpointReadRows', 'checkpoint reading rows \\(max, per list\\)')
   assertPublishedLimit('pushMessageChars', 'push message chars \\(max\\)')
 })
+
+test('every bound of the settle tester is printed with its value', () => {
+  const rows = formatLimits().split('\n').filter(l => l.includes('proof '))
+  const keys = Object.keys(LIMITS).filter(k => /^maxProof|^proofStep/.test(k))
+  assert.ok(keys.includes('maxProofStepOutputChars') && keys.length >= 7, keys.join(', '))
+  for (const key of keys) {
+    assert.ok(rows.some(l => l.replace(/(?<=\d)[,_](?=\d)/g, '').match(new RegExp(`(?<!\\d)${LIMITS[key]}(?!\\d)`))), `${key} is not printed`)
+  }
+})

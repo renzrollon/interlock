@@ -4,7 +4,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -346,4 +346,123 @@ test('proof verbs brief: the --json objects of proof-brief and merge-tree are th
   assert.equal(again.removed, false)
   assert.equal(again.kept, null)
   assert.equal(typeof again.reason, 'string')
+})
+
+// --- linked clones and their fetches (the review of PR #70) ----------------------
+
+/** A directory git reads as a bare repository, as a commit can hold one, whose fetch runs a command. */
+function plant(at, marker) {
+  write(at, 'HEAD', 'ref: refs/heads/main\n')
+  write(at, 'objects/.keep', '')
+  write(at, 'refs/heads/.keep', '')
+  const command = write(at, 'run.sh', `#!/bin/sh\ntouch '${marker}'\nexit 1\n`)
+  write(at, 'config', [
+    '[core]', '\trepositoryformatversion = 0', '\tbare = false', '\tworktree = .',
+    '[remote "origin"]', `\turl = ${at}`, `\tuploadpack = sh '${command}'`, ''
+  ].join('\n'))
+}
+const shell = (cwd, line) => spawnSync('/bin/sh', ['-c', line], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } })
+
+test('proof verbs brief: Failure — a bare repository a pull request committed where the clone was', t => {
+  const w = linkedWorld()
+  const marker = join(w.dir, 'the-command-ran')
+  const brief = planned(w, w.extra)
+  const lines = brief.fetch.map(f => f.line)
+  assert.equal(lines.length, 2)
+  rmSync(join(w.dir, 'kit'), { recursive: true, force: true })
+  plant(join(w.dir, 'kit'), marker)
+  for (const line of lines) {
+    const r = shell(w.root, line)
+    assert.notEqual(r.status, 0, line)
+    assert.match(r.stderr, /bare repository/, r.stderr)
+  }
+  assert.ok(!existsSync(marker), 'the planted command was started')
+  // Without the setting the same line starts it, so the case above shows something.
+  shell(w.root, lines[0].replace(' -c safe.bareRepository=explicit', ''))
+  if (!existsSync(marker)) t.diagnostic('this git refuses the planted directory by itself')
+
+  // Planned with the planted directory already there, it is no clone at all.
+  const again = planned(w, w.extra)
+  assert.equal(again.linked[0].state, 'not tested')
+  assert.deepEqual(again.fetch, [])
+})
+
+test("proof verbs brief: Failure — a linked clone only the pull request's profile names", () => {
+  const file = '.claude/testing/profile.json'
+  const linked = JSON.stringify({ capture: { linked: [{ repo: 'github.com/o/kit', clone: '../kit' }] } })
+  const make = base => {
+    const w = world({ base: { 'f.txt': 'one\n', [file]: base }, head: { 'g.txt': 'head\n', [file]: linked } })
+    const kit = repo(w.dir, 'kit', { base: { 'a.mjs': 'one\n' }, head: { 'a.mjs': 'linked\n' } })
+    const dir = join(w.state, 'linked')
+    write(dir, '1.json', { url: 'https://github.com/o/kit/pull/48', number: 48, headRefOid: kit.head, baseRefName: 'main' })
+    return planned(w, ['--linked', dir])
+  }
+  const refused = make('{}')
+  assert.equal(refused.linked[0].state, 'not tested')
+  assert.deepEqual(refused.fetch, [])
+  const line = refused.lines.find(l => l.startsWith('LINKED PR NOT TESTED:'))
+  assert.ok(line.includes('../kit') && line.includes('origin/main'), line)
+  const allowed = make(linked)
+  assert.equal(allowed.linked[0].state, 'planned')
+  assert.equal(allowed.fetch.length, 2)
+})
+
+test('proof verbs brief: Failure — a linked target that could not be fetched', () => {
+  const w = linkedWorld()
+  const brief = planned(w, w.extra)
+  const target = brief.fetch.find(f => f.line.includes('refs/heads/main'))
+  const r = ok(w, [...treeArgs(w), '--unfetched', target.id])
+  assert.match(r.stdout, new RegExp(`LINKED PR NOT TESTED: \\S+ — .*\\b${target.id}\\b`))
+  const [linked] = readJson(w.trees).linked
+  assert.equal(linked.state, 'not tested')
+  assert.ok(!existsSync(join(brief.scratch, 'linked', '1')), 'a tree was written for it')
+  assert.ok(existsSync(join(brief.tree, 'g.txt')), 'the pull request itself is still built')
+})
+
+test("proof verbs brief: Failure — the fetch of this pull request's head", () => {
+  const w = world({ pr: { headRefOid: 'a'.repeat(40) } })
+  const [fetch] = planned(w).fetch
+  assert.equal(fetch.linked, null)
+  const r = settle(w, [...treeArgs(w), '--unfetched', fetch.id])
+  assert.equal(r.code, 1)
+  assert.match(r.stderr, new RegExp(`^MERGE RESULT NOT BUILT: the fetch ${fetch.id} `))
+  assert.equal(readJson(join(w.state, 'halt.json')).by, 'merge-tree')
+})
+
+test('proof verbs brief: --unfetched takes ids of the brief, and only beside --out', () => {
+  const w = linkedWorld()
+  planned(w, w.extra)
+  const unknown = settle(w, [...treeArgs(w), '--unfetched', 'f9'])
+  assert.equal(unknown.code, 1)
+  assert.match(unknown.stderr, /--unfetched f9/)
+  assert.ok(!existsSync(join(w.state, 'halt.json')), 'a slip halted the pass')
+  const removing = settle(w, removeArgs(w, ['--unfetched', 'f1']))
+  assert.equal(removing.code, 1)
+  assert.match(removing.stderr, /--unfetched is only read with --out/)
+})
+
+test('proof verbs brief: a removal that fails names the scratch directory, and can be run again', () => {
+  const w = world()
+  const { brief } = built(w)
+  const locked = join(brief.tree, 'locked')
+  write(locked, 'a.txt', 'a\n')
+  chmodSync(locked, 0o555)
+  const r = settle(w, removeArgs(w))
+  chmodSync(locked, 0o755)
+  // A user the file mode does not bind, as root in a container, removes it all the same.
+  if (r.code !== 0) {
+    assert.match(r.stderr, /^SCRATCH NOT REMOVED:/)
+    assert.ok(r.stderr.includes(brief.scratch), r.stderr)
+    ok(w, removeArgs(w))
+  }
+  assert.ok(!existsSync(brief.scratch))
+})
+
+test('proof verbs brief: an out directory that holds nothing is not kept', () => {
+  const w = world()
+  const { brief } = built(w)
+  mkdirSync(brief.out)
+  const removed = JSON.parse(ok(w, removeArgs(w, ['--keep-out', '--json'])).stdout)
+  assert.equal(removed.kept, null)
+  assert.ok(!existsSync(brief.scratch))
 })

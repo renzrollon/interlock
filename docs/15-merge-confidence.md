@@ -362,7 +362,7 @@ The confidence block states bands and reasons; it does not show what ran. The va
 - **Platform checks** lists the pipeline input's checks for the same commit; a check the caller excluded (`--gate-check`) is named on an `Excluded by the caller:` line and counted nowhere.
 - **Spec adherence** shows the checked handoff row by row: the confirmed rows, with their citations, collapsed, and every unconfirmed one with its reason. The worker's `detail` is shown fenced, as the worker's words.
 - **What these checks would not catch** lists every gap the records hold, in a fixed order, or says `No gap is recorded in these records.`
-- **Visual check owed** appears when a changed path is `UI-TESTABLE` to the surface classifier (`interlock surface`): it lists those paths and the number of `UI-INDIRECT` ones, says no screen was looked at and no image is attached, and leaves the images to a person.
+- **Visual check owed** appears when a changed path is `UI-TESTABLE` to the surface classifier (`interlock surface`): it lists those paths and the number of `UI-INDIRECT` ones, says no screen was looked at and no image is attached, and leaves the images to a person. With `--proof` naming the tester's manifest for this commit, and its posted comment holding an image, it says how many images that comment holds and links it instead.
 
 The comment states no verdict, score, band or label, and every text the renderer did not write is an inline code span or sits in a fence. It fits the `maxValidationCommentChars` bound `interlock limits` publishes: past it, the least useful rows go first, each cut block says how many it lost, and the last line opens `CUT:`. The verdict is the one record it requires for the head: a verdict for another commit, or none, renders nothing and the skill prints `VALIDATION NOT POSTED:`. An optional record for another commit costs only its own section. A comment that is not posted marks the description's `- Proof:` line `not posted`, and the pass carries on. Each pass posts its own comment and edits none; the description names the latest for the commit.
 
@@ -405,7 +405,7 @@ The pass then assesses as a pass without `--review` does: a posted record is not
 
 `/interlock:settle --tester` tests what the merge would produce, captures proof with the project's own commands, and posts one comment whose every line the CLI rendered. It needs no `--review`, runs after the review loop and before the assessment, and does not run beside `--answer`. `--with <pr-url>`, repeatable, names a linked pull request. It never commits, pushes, switches a branch, merges or approves. A linked pull request gets no comment.
 
-**The merge result.** `interlock settle merge-tree` writes the tree a merge of the pull request's head into its target would make, into a scratch directory, with no worktree. It needs git 2.38 or later. The head is the one the platform holds, read from fetched objects, so your working tree is not read. A linked pull request is merged the same way in the local clone the profile names; one that cannot be tested is one `LINKED PR NOT TESTED:` line.
+**The merge result.** `interlock settle merge-tree` writes the tree a merge of the pull request's head into its target would make, into a scratch directory, with no worktree. It needs git 2.38 or later. The head is the one the platform holds, read from fetched objects, so your working tree is not read. A linked pull request is merged the same way in the local clone the profile names; one that cannot be tested is one `LINKED PR NOT TESTED:` line. A linked clone is fetched in with the sandbox off, so when git tracks the profile, only a clone the target branch's profile names is used. A linked pull request whose fetch was refused or failed is not tested, because its clone may hold an older target.
 
 **The banner.** Before anything is fetched or run, `proof-brief` prints `TESTER NEEDS:` lines: what needs the sandbox off, and the hosts and ports. A `sandbox off:` line then gives each such command whole. Degradations follow, one line each.
 
@@ -432,7 +432,7 @@ The pass then assesses as a pass without `--review` does: a posted record is not
 |---|---|
 | `MERGE RESULT HAS CONFLICTS:` | The head does not merge into the target |
 | `MERGE RESULT NOT BUILT:` | The merge tree could not be written |
-| `PROOF GROUND MISSING:` | A `prepare` step did not pass, or the scratch directory or tree record is gone |
+| `PROOF GROUND MISSING:` | A `prepare` step did not pass or was declined, the scratch directory or the tree record is gone, the brief or a record is not the one its seal was printed for, a step changed one of them, or the test profile changed since the brief |
 | `PROOF STEP SKIPPED:` | A linked gate step whose pull request was not tested; the tester goes on |
 | `PROOF STEP NOT RUN:` | A step that could not start, or one refused the sandbox off; the tester goes on |
 | `PROOF NOT CHECKED:` | The session's record or a step's record did not hold up |
@@ -443,7 +443,7 @@ The pass then assesses as a pass without `--review` does: a posted record is not
 
 **Bounds.** `interlock limits` publishes them: `maxProofCommentChars` for the comment, `maxProofImages` for embedded images, `maxProofFileBytes` for an uploaded file, `maxProofTranscriptChars` for one transcript, `maxProofLooks` for the images the session looks at, `maxProofStepOutputChars` for what is printed of a step's output, and `proofStepTimeoutMs` for a step the profile gives no allowance.
 
-**Limits worth knowing.** Run one tester per working copy: a second one removes the first one's scratch directory. The scratch repository has an empty directory for each submodule, no tag and no `origin/<target>`, and a shallow clone's history ends in a missing parent; [`shared/TEST-PROFILE.md`](../shared/TEST-PROFILE.md) gives the `prepare` line for each that has one. With `--review --tester` the test suite runs twice: the review loop verifies the head, and the tester gates the merge result.
+**Limits worth knowing.** Run one tester per working copy: a second one removes the first one's scratch directory. The scratch repository holds no file git ignores, installed dependencies among them, has an empty directory for each submodule, no tag and no `origin/<target>`, and a shallow clone's history ends in a missing parent; [`shared/TEST-PROFILE.md`](../shared/TEST-PROFILE.md) gives the `prepare` line for each that has one. With `--review --tester` the test suite runs twice: the review loop verifies the head, and the tester gates the merge result.
 
 ## Platform recipes
 

@@ -274,3 +274,43 @@ test('proof scan: the repository email counts even at a host that would not', as
   const r = await scan('unit.log', 'DEV@example.com\n', { userEmail: 'dev@example.com' })
   assert.equal(r.hits.length, 1)
 })
+
+test('proof scan: Failure — a workbook inside a deck', async () => {
+  const workbook = await office({ 'docProps/core.xml': core('Jane Real'), 'xl/workbook.xml': '<workbook/>' })
+  const named = await scan('d.pptx', await deck({ 'ppt/embeddings/Workbook1.xlsx': workbook }))
+  assert.equal(named.read, true)
+  assert.deepEqual(named.hits.map(label), ['document property creator'])
+  // As a metafile keeps text, with a zero byte between the letters, where no rule finds the name.
+  const emf = Buffer.concat([Buffer.from([1, 0, 0, 0, 0x6c, 0, 0, 0]), Buffer.from('Jane Real', 'utf16le')])
+  const drawn = await scan('d.pptx', await deck({ 'ppt/media/image1.emf': emf }))
+  assert.equal(drawn.read, false)
+  assert.match(drawn.reason, /holds a part the scan cannot read \(\.emf\)/)
+})
+
+test('proof scan: a text inside a deck has the rules of a file', async () => {
+  const r = await scan('d.pptx', await deck({ 'ppt/embeddings/notes.txt': `from bob@corp-mail.dev\nkey ${TOKEN}\n` }))
+  assert.deepEqual([...new Set(kinds(r))], ['email address', 'secret'])
+})
+
+test('proof scan: documents nested too deep are left out, and do not hang the scan', async () => {
+  let inner = await office({ 'docProps/core.xml': core('Jane Real') })
+  for (let i = 0; i < 12; i++) inner = await office({ 'word/embeddings/inner.docx': inner })
+  const r = await scan('d.docx', inner)
+  assert.equal(r.read, false)
+  assert.ok(r.reason, 'no reason was given')
+})
+
+test('proof scan: Edge case — an image named by its pixel density', async () => {
+  const r = await scan('build.log', 'dist/logo@2x.png 4 kB\ndist/logo@1.5x.3f2a1b.webp 2 kB\n')
+  assert.deepEqual(r.hits, [])
+  const person = await scan('build.log', 'dist/logo@2x.png\nbob@2x.corp-mail.dev\n')
+  assert.deepEqual(person.hits.map(h => [h.kind, h.line]), [['email address', 2]], 'a host that only begins like a density')
+})
+
+test('proof scan: Failure — data after the end of an image', async () => {
+  const zeros = Buffer.alloc(16)
+  for (const [name, clean] of [['a.png', png()], ['a.jpg', jpeg()]]) {
+    assert.deepEqual(kinds(await scan(name, Buffer.concat([clean, jpeg(exif)]))), ['data after the end of the image'], name)
+    assert.deepEqual((await scan(name, Buffer.concat([clean, zeros]))).hits, [], `${name} with padding`)
+  }
+})

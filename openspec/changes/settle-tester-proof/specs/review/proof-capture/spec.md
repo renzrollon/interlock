@@ -221,7 +221,7 @@ covered by task 3.2
 
 ### Requirement: The CLI SHALL print each fetch as a finished line
 
-`proof-brief` SHALL print one `fetch:` line per fetch, a complete `git -C <clone> fetch origin <refspec>` command with each word quoted for a POSIX shell, and SHALL keep the same lines in the brief. The skill SHALL run each as printed and compose none.
+`proof-brief` SHALL print one `fetch:` line per fetch, a complete `git -C <clone> -c safe.bareRepository=explicit fetch origin <refspec>` command with each word quoted for a POSIX shell, and SHALL keep the same lines in the brief. The skill SHALL run each as printed and compose none.
 
 #### Scenario: Failure — a branch name that a shell would run
 
@@ -230,6 +230,47 @@ covered by task 3.2
 - **THEN** the printed line, read by a POSIX shell, gives git that branch name as one word and starts no other command
 
 covered by task 2.3
+
+#### Scenario: Failure — a bare repository a pull request committed where the clone was
+
+- **GIVEN** a planned linked entry whose clone was replaced by a directory git reads as a bare repository, with a configuration that names a command for the fetch
+- **WHEN** a POSIX shell runs the printed fetch lines
+- **THEN** git refuses the directory and the command is not started
+
+covered by task 5.1
+
+### Requirement: A pull request SHALL not name the clone a fetch runs in
+
+When git tracks the test profile, a `capture.linked` entry SHALL be planned only when the profile on `origin/<target>` names the same clone for the same project. Any other SHALL read `not tested`, and the brief SHALL hold no fetch in its clone.
+
+#### Scenario: Failure — a linked clone only the pull request's profile names
+
+- **GIVEN** a tracked profile whose linked entry is not in the target branch's profile, and one whose entry is
+- **WHEN** each brief is planned
+- **THEN** the first prints `LINKED PR NOT TESTED:` naming the clone and the target branch, and holds no fetch line
+- **AND** the second is planned with its fetch lines
+
+covered by task 5.1
+
+### Requirement: A fetch that did not run SHALL leave no result that hides it
+
+`merge-tree --out` SHALL take `--unfetched <id,...>`, the ids of the brief's fetches that were refused or failed. A linked pull request one of them was for SHALL read `not tested` with that reason, and one for this pull request SHALL print `MERGE RESULT NOT BUILT:` and exit 1. The skill SHALL pass every such id.
+
+#### Scenario: Failure — a linked target that could not be fetched
+
+- **GIVEN** a planned linked pull request whose head and an older target are already in its clone
+- **WHEN** the verb runs with the id of its target's fetch under `--unfetched`
+- **THEN** it exits 0, prints `LINKED PR NOT TESTED:` naming that fetch, and writes no tree for it
+
+covered by task 5.1
+
+#### Scenario: Failure — the fetch of this pull request's head
+
+- **GIVEN** a brief whose first fetch is for this pull request
+- **WHEN** the verb runs with that id under `--unfetched`
+- **THEN** it exits 1 with `MERGE RESULT NOT BUILT:` naming the fetch, and leaves `halt.json`
+
+covered by task 5.1
 
 ### Requirement: A linked pull request SHALL be planned only when the profile names its clone
 

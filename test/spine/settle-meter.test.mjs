@@ -1705,11 +1705,11 @@ const UNKEYED_PREFIXES = [
   // Piped into `interlock pipeline` it is that line's input, not the wait for the checks (M12).
   'glab ci get',
   'cat <<',
-  'rm -f .claude/ship/settle/',
-  // Moved pin (change settle-tester-proof, the same requirement): the tester's platform calls.
-  'glab api',
-  'gh api'
+  'rm -f .claude/ship/settle/'
 ]
+// Moved pin (change settle-tester-proof, the same requirement): the tester's platform calls,
+// written down for its own file alone.
+const TESTER_PREFIXES = ['glab api', 'gh api']
 
 // The settle verbs the meter is deliberately not taught (design D12 of
 // say-what-must-hold-and-how-to-undo-it; spec: review/pull-request-description).
@@ -1751,7 +1751,8 @@ test('the skill-lines pin: every stage of every fenced line of the settle and re
         if (isUnkeyedSettleVerb(stage)) continue
         if (kind === null || kind === undefined || settleLineKind(stage) === null) stray.push(`${file}:${n}: interlock stage with no kind: ${stage}`)
       } else if (kind === null || kind === undefined) {
-        if (!UNKEYED_PREFIXES.some(p => stage.startsWith(p))) stray.push(`${file}:${n}: stage neither keyed nor written down: ${stage}`)
+        const prefixes = file.endsWith('settle/tester.md') ? [...UNKEYED_PREFIXES, ...TESTER_PREFIXES] : UNKEYED_PREFIXES
+        if (!prefixes.some(p => stage.startsWith(p))) stray.push(`${file}:${n}: stage neither keyed nor written down: ${stage}`)
       }
     }
   }

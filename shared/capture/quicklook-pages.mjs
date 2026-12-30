@@ -6,6 +6,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -19,7 +20,9 @@ const start = (program, args) => execFileSync(program, args, { stdio: 'pipe' })
 export function quicklookPages(document, outdir, { run = start } = {}) {
   const out = resolve(outdir)
   mkdirSync(out, { recursive: true })
-  const work = mkdtempSync(join(out, '.work-'))
+  // Never under `out`: a step ended at its allowance leaves this directory, and what is under a
+  // recipe's own output directory is published.
+  const work = mkdtempSync(join(process.env.INTERLOCK_PROOF_WORK || tmpdir(), 'quicklook-'))
   try {
     const extension = extname(document)
     const name = basename(document, extension)

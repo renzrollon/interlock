@@ -213,3 +213,31 @@ test('capture script: Edge case — the pages script runs the tools in order', a
     assert.equal(written.filter(p => basename(p) === name).length, 2, name)
   }
 })
+
+test('capture script: the pages script works outside the published directory, in the recipe\'s own when there is one', async t => {
+  const dir = temp(t)
+  const deck = await writeDeck(join(dir, 'deck.pptx'), 1)
+  const out = join(dir, 'out')
+  const work = join(dir, 'work')
+  mkdirSync(work)
+  const { quicklookPages } = await load('quicklook-pages')
+  const before = process.env.INTERLOCK_PROOF_WORK
+  t.after(() => (before === undefined ? delete process.env.INTERLOCK_PROOF_WORK : (process.env.INTERLOCK_PROOF_WORK = before)))
+  for (const set of [work, undefined]) {
+    if (set) process.env.INTERLOCK_PROOF_WORK = set
+    else delete process.env.INTERLOCK_PROOF_WORK
+    let used = null
+    let published = null
+    const run = (program, args) => {
+      used = args[args.indexOf('-o') + 1]
+      // What a step ended here would leave under `out`.
+      published = readdirSync(out, { recursive: true })
+      throw new Error('ended')
+    }
+    assert.throws(() => quicklookPages(deck, out, { run }), /ended/)
+    assert.ok(used && !used.startsWith(`${out}/`), `${used} is under the published directory`)
+    assert.equal(used.startsWith(`${work}/`), Boolean(set), used)
+    assert.deepEqual(published, [])
+  }
+  assert.deepEqual(readdirSync(work), [], 'the work directory is left')
+})

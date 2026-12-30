@@ -6250,7 +6250,7 @@ test('tester file: Edge case — the tester\'s file spells no bound', async () =
   const text = testerText()
   assert.ok(text.includes('interlock limits'), 'the file does not name interlock limits')
   const plain = text.replace(/(?<=\d)[,_](?=\d)/g, '')
-  for (const key of ['maxProofFileBytes', 'maxProofLooks', 'maxProofCommentChars', 'maxProofImages', 'maxProofTranscriptChars', 'proofStepTimeoutMs']) {
+  for (const key of ['maxProofFileBytes', 'maxProofLooks', 'maxProofCommentChars', 'maxProofImages', 'maxProofTranscriptChars', 'maxProofStepOutputChars', 'proofStepTimeoutMs']) {
     assert.equal(typeof LIMITS[key], 'number', key)
     assert.doesNotMatch(plain, new RegExp(`(?<!\\d)${LIMITS[key]}(?!\\d)`), `the file spells the value of ${key}`)
   }
@@ -6281,6 +6281,35 @@ test('tester file: Failure — a rendering that does not match', () => {
   const rule = testerText().split('\n').find(l => l.startsWith('On `PROOF RENDER MISMATCH:`'))
   assert.ok(rule, 'no rule for PROOF RENDER MISMATCH:')
   holdsAll(rule, ['PROOF NOT POSTED:', 'run no posting line'], 'the mismatch rule')
+})
+
+test('tester file: Failure — a proof that was made and not posted', () => {
+  const nine = testerSection('9.')
+  const rules = nine.split('\n').filter(l => l.includes('`PROOF NOT POSTED: '))
+  assert.equal(rules.length, 2, rules.join('\n'))
+  for (const rule of rules) assert.match(rule, /\b(?:go on|goes on) to section 10\b/, rule)
+  assert.match(testerSection('10.'), /\ninterlock settle proof [^\n]*--summary\n/)
+  inOrder(testerSection('Stops'), ['wrote `.claude/ship/proof/proof.json`', 'run the `--summary` line of section 10', '\ninterlock settle merge-tree '], 'the stops section')
+  assert.ok(testerLineAt(/^interlock settle proof .*--summary$/) < testerLines().findLastIndex(l => / --remove(?: --keep-out)?$/.test(l)), 'the summary comes after the removal')
+})
+
+test('tester file: the GitLab rendering is asked of the Markdown API, with the request file the CLI wrote', () => {
+  const lines = testerLines().filter(l => /\bmarkdown\b/.test(l) && /^(?:glab|gh) api\b/.test(l))
+  assert.equal(lines.length, 2, lines.join('\n'))
+  assert.match(lines[0], /^glab api --method POST markdown --input \.claude\/ship\/proof\/comment\.markdown\.json /)
+  assert.match(lines[1], /^gh api markdown /)
+})
+
+test('tester file: every verb that can check a seal is given one', () => {
+  const sealed = testerLines().filter(l => /^interlock settle (?:proof-run|proof-check|proof|merge-tree) /.test(l) && !l.includes('--remove'))
+  assert.ok(sealed.length >= 9, sealed.join('\n'))
+  for (const line of sealed) assert.match(line, /^interlock settle proof /.test(line) ? / --seal <manifest seal> / : / --seal <seal> /, line)
+  holdsAll(testerSection('4.'), [/last line of that verb's own output/, /begins `\| `/, /Never leave `--seal` out/], 'the seal rule')
+})
+
+test('tester file: Failure — a fetch that was refused or failed', () => {
+  holdsAll(testerSection('4.'), [/Keep the `id` of every one that was refused, declined or exited non-zero/, /run none of them another way/], 'the fetch rule')
+  holdsAll(testerSection('5.'), [/add `--unfetched <id,id>` before `--out`/, /older target/], 'the merge section')
 })
 
 test('tester file: Failure — a posted body that is not the rendered one', () => {

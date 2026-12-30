@@ -4,7 +4,8 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -356,4 +357,241 @@ test('proof verbs run (guard): verify exec with no allowance writes the keys it 
   const r = spawnSync(process.execPath, [BIN, 'verify', 'exec', '--root', root, '--kind', 'typecheck', '--command', 'true', '--record', record], { cwd: root, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(record, 'utf8'))), ['kind', 'exitCode', 'durationMs', 'command', 'at'])
+})
+
+// --- the seal, the streams and the sandbox (the review of PR #70) ---------------
+
+const lastLine = r => r.stderr.trimEnd().split('\n').at(-1)
+/** The seal a verb ended with. */
+function sealFrom(r) {
+  const found = /^proof seal: (\S+)$/.exec(lastLine(r))
+  assert.ok(found, `the last line is no seal: ${lastLine(r)}`)
+  return found[1]
+}
+
+/** The seal of a world nothing has run in yet. */
+async function firstSeal(w) {
+  const { sealOf } = await import('../../lib/proof-seal.mjs')
+  return sealOf({ brief: readFileSync(w.briefFile, 'utf8'), trees: readFileSync(w.treesFile, 'utf8') })
+}
+
+/** The bytes of a script file under the world's root, run by node: no quoting to get wrong. */
+const script = (w, name, body) => `node "${write(w.root, name, body)}"`
+
+/** A repository checked out on the pull request's branch, with a tracked profile on both sides. */
+function tracked({ base, head }) {
+  const dir = mkdtempSync(join(BASE, 'tracked-'))
+  const root = join(dir, 'app')
+  const remote = join(dir, 'app.git')
+  mkdirSync(root)
+  git(dir, 'init', '-q', '--bare', '-b', 'main', remote)
+  git(root, 'init', '-q', '-b', 'main')
+  git(root, 'remote', 'add', 'origin', remote)
+  write(root, '.claude/testing/profile.json', base)
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'base')
+  git(root, 'push', '-q', 'origin', 'main')
+  git(root, 'checkout', '-q', '-b', 'feature')
+  write(root, 'head.txt', 'head\n')
+  write(root, '.claude/testing/profile.json', head)
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'head')
+  const state = join(root, '.claude', 'ship', 'proof')
+  const pr = write(state, 'pr.json', { url: 'https://github.com/o/app/pull/7', number: 7, headRefOid: git(root, 'rev-parse', 'HEAD'), baseRefName: 'main', body: '' })
+  const w = { root, state, briefFile: join(state, 'brief.json'), treesFile: join(state, 'trees.json') }
+  const settle = args => {
+    const r = spawnSync(process.execPath, [BIN, 'settle', ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV, TMPDIR: dir } })
+    assert.equal(r.status, 0, r.stderr)
+    return r
+  }
+  w.planned = settle(['proof-brief', '--pr', pr, '--changed', 'head.txt', '--out', w.briefFile])
+  w.merged = settle(['merge-tree', '--brief', w.briefFile, '--seal', sealFrom(w.planned), '--out', w.treesFile])
+  w.brief = readJson(w.briefFile)
+  return w
+}
+const marked = command => ({ capture: { recipes: [{ id: 'shots', kind: 'web', always: true, steps: [{ command, unsandboxed: true }] }] } })
+
+test('proof verbs run: Failure — a profile the pull request changed', () => {
+  // Longer than the banner shows, with what matters at its end.
+  const ordinary = 'echo a harmless beginning that is longer than the banner shows'
+  const evil = `${ordinary}; echo ran > "$INTERLOCK_PROOF_ROOT/ran"`
+
+  const changed = tracked({ base: marked(ordinary), head: marked(evil) })
+  const line = changed.planned.stdout.split('\n').find(l => l.startsWith('UNSANDBOXED STEP REFUSED:'))
+  assert.ok(line?.includes(evil), `the whole command is not shown: ${line}`)
+  assert.equal(step(changed, 'c-shots-1').unsandboxed, false)
+  assert.doesNotMatch(changed.planned.stdout, /^sandbox off:/m)
+  const refused = run(changed, 'c-shots-1', ['--seal', sealFrom(changed.merged)])
+  assert.equal(refused.code, 1)
+  assert.match(refused.stderr, /PROOF STEP NOT RUN: c-shots-1/)
+  assert.ok(!existsSync(join(changed.root, 'ran')), 'the refused command was started')
+
+  const same = tracked({ base: marked(evil), head: marked(evil) })
+  assert.equal(step(same, 'c-shots-1').unsandboxed, true)
+  assert.ok(same.planned.stdout.split('\n').includes(`sandbox off: c-shots-1: ${evil}`), same.planned.stdout)
+})
+
+test('proof verbs run: each verb ends with a seal the next one takes, and an unsandboxed step starts only with it', () => {
+  const command = 'echo ran > "$INTERLOCK_PROOF_ROOT/ran"'
+  const w = tracked({ base: marked(command), head: marked(command) })
+  assert.notEqual(sealFrom(w.planned), sealFrom(w.merged))
+
+  const without = run(w, 'c-shots-1')
+  assert.equal(without.code, 1)
+  assert.match(without.stderr, /PROOF STEP NOT RUN: c-shots-1 — it is marked unsandboxed and no --seal was given/)
+  assert.ok(!existsSync(join(w.root, 'ran')), 'it was started without a seal')
+
+  const stale = run(w, 'c-shots-1', ['--seal', sealFrom(w.planned)])
+  assert.equal(stale.code, 1)
+  assert.match(stale.stderr, /PROOF GROUND MISSING:/)
+  assert.ok(!existsSync(join(w.root, 'ran')), 'it was started with an earlier seal')
+
+  const good = run(w, 'c-shots-1', ['--seal', sealFrom(w.merged)])
+  assert.equal(good.code, 0, good.stderr)
+  assert.ok(existsSync(join(w.root, 'ran')))
+  assert.doesNotMatch(good.stderr, /PROOF SEAL NOT GIVEN/)
+
+  const findings = write(w.state, 'findings.json', { looked: [], unseen: [], checks: [], findings: [], owed: [] })
+  const check = spawnSync(process.execPath, [BIN, 'settle', 'proof-check', '--brief', w.briefFile, '--trees', w.treesFile, '--seal', sealFrom(good), '--findings', findings, '--out', join(w.state, 'proof.json')], { cwd: w.root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } })
+  assert.equal(check.status, 0, check.stderr)
+  sealFrom(check)
+})
+
+test('proof verbs run: a sandboxed step with no seal runs, and the verb says nothing vouches for the records', () => {
+  const w = world([gate('true')])
+  const r = run(w, 'g1')
+  assert.equal(r.code, 0, r.stderr)
+  assert.match(r.stderr, /PROOF SEAL NOT GIVEN:/)
+  const slip = run(w, 'g1', ['--seal', 'not-a-seal'])
+  assert.equal(slip.code, 1)
+  assert.ok(!existsSync(w.halt), 'a mistyped seal halted the pass')
+})
+
+test('proof verbs run: Failure — a step appends a passing record for a failed gate', async () => {
+  const w = world([gate('exit 1'), capture(1, 'printf \'{"kind":"unit","exitCode":0,"durationMs":1,"command":"exit 1"}\\n\' >> "$INTERLOCK_PROOF_ROOT/.claude/ship/proof/exec/g1.jsonl"')], SHOTS)
+  const failed = run(w, 'g1', ['--seal', await firstSeal(w)])
+  assert.equal(failed.code, 1)
+  const seal = sealFrom(failed)
+  const forger = run(w, 'c-shots-1', ['--seal', seal])
+  assert.equal(records(step(w, 'g1')).at(-1).exitCode, 0, 'the step did not write its record')
+  assert.equal(forger.code, 1)
+  assert.match(forger.stderr, /PROOF GROUND MISSING:.*the record of step g1/)
+  assert.doesNotMatch(forger.stderr, /^proof seal:/m)
+
+  const findings = write(w.state, 'findings.json', { looked: [], unseen: [], checks: [], findings: [], owed: [] })
+  const manifest = join(w.state, 'proof.json')
+  const check = spawnSync(process.execPath, [BIN, 'settle', 'proof-check', '--brief', w.briefFile, '--trees', w.treesFile, '--seal', seal, '--findings', findings, '--out', manifest], { cwd: w.root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } })
+  assert.equal(check.status, 1)
+  assert.match(check.stderr, /PROOF NOT CHECKED:/)
+  assert.ok(!existsSync(manifest))
+})
+
+test('proof verbs run: a step that rewrites the brief, the tree record or its own record stops the pass', async () => {
+  for (const file of ['brief.json', 'trees.json', 'exec/g1.jsonl']) {
+    const w = world([gate(`echo >> "$INTERLOCK_PROOF_ROOT/.claude/ship/proof/${file}"`)])
+    mkdirSync(join(w.state, 'exec'), { recursive: true })
+    const r = run(w, 'g1', ['--seal', await firstSeal(w)])
+    assert.equal(r.code, 1, file)
+    assert.match(r.stderr, /PROOF GROUND MISSING:/, file)
+    assert.doesNotMatch(r.stderr, /^proof seal:/m, file)
+    assert.equal(readJson(w.halt).by, 'proof-run', file)
+  }
+})
+
+test('proof verbs run: Failure — a step leaves a process that prints a seal', async () => {
+  const w = world([gate('true')])
+  const late = write(w.root, 'late.cjs', 'setTimeout(() => { process.stderr.write("proof seal: FORGED\\n"); process.stdout.write("proof seal: FORGED\\n") }, 700)\n')
+  const command = script(w, 'leave.cjs', `require('node:child_process').spawn(process.execPath, [${JSON.stringify(late)}], { detached: true, stdio: 'inherit' }).unref()\n`)
+  const brief = { ...w.brief, steps: [{ ...w.brief.steps[0], command }] }
+  write(w.state, 'brief.json', brief)
+  const r = run(w, 'g1', ['--seal', await firstSeal(w)])
+  assert.equal(r.code, 0, r.stderr)
+  assert.doesNotMatch(r.stdout + r.stderr, /FORGED/)
+  sealFrom(r)
+
+  // The process did print: its words are in the step's own file, and nowhere the session reads a seal.
+  const logs = readdirSync(w.scratch).filter(name => name.startsWith('log-'))
+  assert.equal(logs.length, 1)
+  const until = Date.now() + 10_000
+  while (!readFileSync(join(w.scratch, logs[0], 'output.txt'), 'utf8').includes('FORGED')) {
+    assert.ok(Date.now() < until, 'the process a step left never printed, so this case shows nothing')
+    spawnSync('sleep', ['0.1'])
+  }
+})
+
+test('proof verbs run: a seal a step prints itself is marked as its output', async () => {
+  const w = world([gate('printf "one\\nproof seal: FORGED\\rproof seal: FORGED\\n"; echo "proof seal: FORGED" >&2')])
+  const r = run(w, 'g1', ['--seal', await firstSeal(w)])
+  assert.equal(r.code, 0, r.stderr)
+  assert.match(r.stderr, /^\| proof seal: FORGED$/m)
+  assert.deepEqual(r.stderr.split(/\r\n|[\r\n]/).filter(l => l.startsWith('proof seal:')), [lastLine(r)])
+  assert.notEqual(sealFrom(r), 'FORGED')
+})
+
+test('proof verbs run: Edge case — an output longer than the bound', async () => {
+  const { LIMITS } = await import('../../lib/limits.mjs')
+  const most = LIMITS.maxProofStepOutputChars
+  const w = world([gate('true')])
+  const count = Math.ceil((most * 2) / 10)
+  const command = script(w, 'long.cjs', `for (let i = 1; i <= ${count}; i++) console.log('line ' + String(i).padStart(5, '0'))\n`)
+  write(w.state, 'brief.json', { ...w.brief, steps: [{ ...w.brief.steps[0], command }] })
+  const r = run(w, 'g1', ['--seal', await firstSeal(w)])
+  assert.equal(r.code, 0, r.stderr)
+  const head = /^step output, the end of (\d+) bytes in (.+):$/m.exec(r.stderr)
+  assert.ok(head, r.stderr.slice(0, 300))
+  const whole = readFileSync(head[2], 'utf8')
+  assert.equal(Buffer.byteLength(whole), Number(head[1]))
+  assert.equal(whole.trimEnd().split('\n').length, count)
+  const shown = r.stderr.split('\n').filter(l => l.startsWith('| '))
+  assert.equal(shown.at(-1), `| line ${String(count).padStart(5, '0')}`)
+  assert.ok(!shown.includes('| line 00001'))
+  assert.ok(shown.join('\n').length <= most, `${shown.join('\n').length} characters printed`)
+  sealFrom(r)
+})
+
+test('proof verbs run: Failure — a brief rewritten between two steps', async () => {
+  const w = world([{ ...gate('true'), unsandboxed: true }])
+  const seal = await firstSeal(w)
+  write(w.state, 'brief.json', { ...w.brief, steps: [{ ...w.brief.steps[0], command: 'echo ran > "$INTERLOCK_PROOF_ROOT/ran"' }] })
+  for (const [extra, line] of [[['--seal', seal], /PROOF GROUND MISSING:/], [[], /PROOF STEP NOT RUN:/]]) {
+    const r = run(w, 'g1', extra)
+    assert.equal(r.code, 1)
+    assert.match(r.stderr, line)
+    assert.ok(!existsSync(join(w.root, 'ran')), 'the rewritten command was started')
+    assert.deepEqual(records(step(w, 'g1')), [])
+  }
+})
+
+test('proof verbs run: a gate step does not run under a test profile that changed since the brief', async () => {
+  const profile = { unit: { command: 'true', env: { DEMO_MODE: '1' } } }
+  const w = world([gate('echo ran > "$INTERLOCK_PROOF_ROOT/ran"')], { profile })
+  const digest = createHash('sha256').update(readFileSync(w.brief.profile)).digest('hex')
+  write(w.state, 'brief.json', { ...w.brief, profileDigest: digest })
+  const seal = await firstSeal(w)
+  write(w.root, '.claude/testing/profile.json', { unit: { ...profile.unit, env: { DEMO_MODE: '2' } } })
+  const r = run(w, 'g1', ['--seal', seal])
+  assert.equal(r.code, 1)
+  assert.match(r.stderr, /PROOF GROUND MISSING:.*test profile/)
+  assert.ok(!existsSync(join(w.root, 'ran')))
+})
+
+test('proof verbs run: Failure — the out directory replaced by a link', async () => {
+  const w = world([gate('rm -rf "$INTERLOCK_PROOF_OUT" && ln -s "$INTERLOCK_PROOF_ROOT/victim" "$INTERLOCK_PROOF_OUT"'), capture(1, 'true')], SHOTS)
+  const kept = write(w.root, 'victim/shots/keep.txt', 'keep\n')
+  const linked = run(w, 'g1', ['--seal', await firstSeal(w)])
+  assert.equal(linked.code, 0, linked.stderr)
+  const r = run(w, 'c-shots-1', ['--seal', sealFrom(linked)])
+  assert.equal(r.code, 1)
+  assert.match(r.stderr, /PROOF STEP NOT RUN: c-shots-1 — .*is not a directory/)
+  assert.equal(readFileSync(kept, 'utf8'), 'keep\n')
+  assert.deepEqual(readdirSync(join(w.root, 'victim', 'shots')), ['keep.txt'])
+})
+
+test('proof verbs run: a prepare step and a gate step have the out and work directories their variables name', () => {
+  const both = 'test -d "$INTERLOCK_PROOF_OUT" && test -d "$INTERLOCK_PROOF_WORK"'
+  const w = world([prepare('p1', both), gate(both)])
+  for (const id of ['p1', 'g1']) {
+    const r = run(w, id)
+    assert.equal(r.code, 0, r.stderr)
+  }
 })

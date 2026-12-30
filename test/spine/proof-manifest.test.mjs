@@ -278,3 +278,19 @@ test('proof manifest: a halt record whose line held the home directory is cleane
   assert.ok(!/markable|glpat|\u001b/.test(r.line), r.line)
   assert.ok(r.line.includes('[secret]'), r.line)
 })
+
+test('proof manifest: an owed or checks row that is no object, or lacks a text, is refused by place', async () => {
+  const { checkFindings } = await manifestModule()
+  const record = { ...look(), owed: ['check the PDF by hand', { before: 'merging', what: ' ' }], checks: [{ name: 'x' }, { check: 'c', result: 'r' }] }
+  const problems = checkFindings({ record, artefacts: [] })
+  assert.equal(problems.length, 3, problems.join('\n'))
+  for (const place of ['owed[0]', 'owed[1]', 'checks[0]']) assert.ok(problems.some(p => p.startsWith(`${place}:`)), place)
+})
+
+test('proof manifest: a tested linked pull request keeps its target and the commit it was merged onto', async () => {
+  const row = { n: 1, url: 'https://gitlab.example.com/group/kit/-/merge_requests/48', repo: 'gitlab.example.com/group/kit', head: 'e'.repeat(40), target: 'develop', dir: `${SCRATCH}/linked/1` }
+  const tree = { n: 1, state: 'tested', reason: null, baseSha: 'd'.repeat(40), mergeTree: 'f'.repeat(40) }
+  const m = await build({ brief: briefOf({ linked: [row] }), trees: treesOf({ linked: [tree] }) })
+  assert.equal(m.linked[0].target, 'develop')
+  assert.equal(m.linked[0].baseSha, tree.baseSha)
+})

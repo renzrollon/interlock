@@ -291,8 +291,9 @@ test('capture plan: Failure — a branch name that a shell would run', async t =
   assert.equal(existsSync(join(dir, 'ran-id')), false, 'no other command is started')
   const calls = readFileSync(log, 'utf8').split('----\n').filter(Boolean).map(c => c.replace(/\n$/, '').split('\n'))
   assert.equal(calls.length, lines.length)
-  for (const argv of calls) assert.deepEqual(argv.slice(0, 4), ['-C', '../kit', 'fetch', 'origin'])
-  assert.ok(calls.some(argv => argv.slice(4).some(word => word.includes(branch))), 'the branch is one word')
+  // Moved pin (settle-tester-proof, "The CLI SHALL print each fetch as a finished line"): the bare-repository setting.
+  for (const argv of calls) assert.deepEqual(argv.slice(0, 6), ['-C', '../kit', '-c', 'safe.bareRepository=explicit', 'fetch', 'origin'])
+  assert.ok(calls.some(argv => argv.slice(6).some(word => word.includes(branch))), 'the branch is one word')
 })
 
 test('capture plan: Happy path — a linked document with an entry', async () => {
@@ -369,4 +370,43 @@ test('capture plan: Edge case — a step with no allowance of its own', async ()
   assert.equal(gate(own).lint, 300000)
   const none = await plan({ profile: { version: 1, unit: { command: 'npm test' }, lint: { command: 'npm run lint' } } })
   assert.deepEqual(gate(none), { unit: 123456, lint: 123456 })
+})
+
+test('capture plan: Failure — two linked pull requests at one mount', async () => {
+  const second = { ...KIT, web_url: 'https://gitlab.example.com/group/kit/-/merge_requests/49', iid: 49, sha: 'c'.repeat(40) }
+  const brief = await plan({ profile: profileWith({ linked: [{ ...KIT_ENTRY, mount: 'vendor/kit' }] }), linked: [KIT, second] })
+  assert.deepEqual(brief.linked.map(l => l.state), ['planned', 'not tested'])
+  assert.deepEqual(stepsOf(brief, 'linked-gate').map(s => s.id), ['l1-1'])
+  const lines = brief.lines.filter(l => l.startsWith('LINKED PR NOT TESTED:'))
+  assert.equal(lines.length, 1)
+  assert.ok(lines[0].includes(second.web_url) && lines[0].includes(KIT.web_url), lines[0])
+  assert.ok(brief.fetch.every(f => f.linked === 1), 'the second is fetched for')
+})
+
+test('capture plan: a mount inside another one, in another letter case, is refused as well', async () => {
+  const lib = { ...KIT, web_url: 'https://gitlab.example.com/group/lib/-/merge_requests/3', iid: 3, sha: 'd'.repeat(40) }
+  const linked = [{ ...KIT_ENTRY, mount: 'vendor/kit' }, { repo: 'gitlab.example.com/group/lib', clone: '../lib', mount: 'Vendor/Kit/lib' }]
+  const brief = await plan({ profile: profileWith({ linked }), linked: [KIT, lib], clones: { '../kit': true, '../lib': true } })
+  assert.deepEqual(brief.linked.map(l => l.state), ['planned', 'not tested'])
+  const beside = [linked[0], { ...linked[1], mount: 'vendor/kit-lib' }]
+  const both = await plan({ profile: profileWith({ linked: beside }), linked: [KIT, lib], clones: { '../kit': true, '../lib': true } })
+  assert.deepEqual(both.linked.map(l => l.state), ['planned', 'planned'], 'a name that only begins alike')
+})
+
+test("capture plan: Failure — a linked clone only the pull request's profile names", async () => {
+  const profile = profileWith({ linked: [KIT_ENTRY] })
+  const other = profileWith({ linked: [{ ...KIT_ENTRY, clone: '../other' }] })
+  const another = profileWith({ linked: [{ ...KIT_ENTRY, repo: 'gitlab.example.com/group/app' }] })
+  const malformed = { ...profile, capture: { ...profile.capture, recipes: 'all' } }
+  for (const [what, baseProfile] of [['no profile', null], ['another clone', other], ['another project', another], ['a malformed section', malformed]]) {
+    const brief = await plan({ profile, baseProfile, linked: [KIT] })
+    assert.equal(brief.linked[0].state, 'not tested', what)
+    assert.deepEqual(brief.fetch, [], what)
+    assert.deepEqual(stepsOf(brief, 'linked-gate'), [], what)
+    const line = brief.lines.find(l => l.startsWith('LINKED PR NOT TESTED:'))
+    assert.ok(line.includes('../kit') && line.includes('origin/uat'), line)
+  }
+  const same = await plan({ profile, baseProfile: profileWith({ linked: [{ ...KIT_ENTRY, repo: 'https://GitLab.example.com/group/kit.git' }] }), linked: [KIT] })
+  assert.equal(same.linked[0].state, 'planned')
+  assert.deepEqual(same.fetch.map(f => f.linked), [1, 1])
 })
