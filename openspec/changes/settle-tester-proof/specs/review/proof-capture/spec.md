@@ -206,6 +206,19 @@ covered by task 2.3
 
 covered by task 2.3
 
+### Requirement: A pull request SHALL not take its own command out of the sandbox
+
+When git tracks the test profile, a step it marks `unsandboxed` SHALL be planned so only when the profile on `origin/<target>` marks the same command in the same phase and directory. Any other SHALL print `UNSANDBOXED STEP REFUSED:` and SHALL not be started. Each command planned with the sandbox off SHALL be printed whole.
+
+#### Scenario: Failure — a profile the pull request changed
+
+- **GIVEN** a tracked profile whose `unsandboxed` recipe step is not in the target branch's profile, and one whose step is
+- **WHEN** each brief is planned and its step is run
+- **THEN** the first prints `UNSANDBOXED STEP REFUSED:` with the whole command, and `proof-run` prints `PROOF STEP NOT RUN:` and starts nothing
+- **AND** the second is marked `unsandboxed`, and a `sandbox off:` line holds its whole command
+
+covered by task 3.2
+
 ### Requirement: The CLI SHALL print each fetch as a finished line
 
 `proof-brief` SHALL print one `fetch:` line per fetch, a complete `git -C <clone> fetch origin <refspec>` command with each word quoted for a POSIX shell, and SHALL keep the same lines in the brief. The skill SHALL run each as printed and compose none.
@@ -370,6 +383,26 @@ covered by task 3.2
 
 covered by task 3.2
 
+### Requirement: A step SHALL hold none of the CLI's own streams
+
+`proof-run` SHALL give the step a file for its output and no standard input. When the step ends it SHALL print the end of that file, up to the published bound, each line behind `| `, and the file's path, before its own last lines.
+
+#### Scenario: Failure — a step leaves a process that prints a seal
+
+- **GIVEN** a step that starts a process in a group of its own, which prints a `proof seal:` line after the verb has ended
+- **WHEN** the verb runs it
+- **THEN** the last line of the verb's output is the seal the CLI printed
+
+covered by task 3.2
+
+#### Scenario: Edge case — an output longer than the bound
+
+- **GIVEN** a step that prints more than the published bound
+- **WHEN** the verb runs it
+- **THEN** the end of the output is printed, the file it names holds all of it, and the seal is the last line
+
+covered by task 3.2
+
 ### Requirement: A verb SHALL refuse a brief and records its seal was not printed for
 
 `merge-tree --out`, `proof-run` and `proof-check` SHALL take the last seal as `--seal` and refuse files it was not printed for. Without `--seal`, `proof-run` SHALL say `PROOF SEAL NOT GIVEN:` and start no step marked `unsandboxed`. A gate step SHALL not run when the test profile changed since the brief.
@@ -403,6 +436,18 @@ When the first step of a recipe starts, `proof-run` SHALL clear that recipe's `o
 - **GIVEN** a recipe whose first run left `old.png` and failed
 - **WHEN** its first step runs again and leaves `new.png`
 - **THEN** its `out` directory holds `new.png` alone
+
+covered by task 3.2
+
+### Requirement: No verb SHALL empty a directory through a link
+
+`proof-run` and `merge-tree --out` SHALL make or empty a directory of the scratch area only when every directory above it, up to the scratch directory, is a real one.
+
+#### Scenario: Failure — the out directory replaced by a link
+
+- **GIVEN** a step that replaced the scratch directory's `out` with a link to a directory that holds one named as the next recipe
+- **WHEN** the verb runs the next recipe's first step
+- **THEN** it prints `PROOF STEP NOT RUN:` and exits 1, and the directory behind the link holds what it held
 
 covered by task 3.2
 

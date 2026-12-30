@@ -285,6 +285,14 @@ An email address SHALL be a hit only when its host holds a dot and ends in a lab
 
 covered by task 2.4
 
+#### Scenario: Edge case — an image named by its pixel density
+
+- **GIVEN** a build transcript holding `dist/logo@2x.png` and `dist/logo@1.5x.3f2a1b.webp`
+- **WHEN** it is scanned
+- **THEN** it has no hit
+
+covered by task 2.4
+
 #### Scenario: Failure — a name as whole words, in another letter case
 
 - **GIVEN** the git user name `Mark Able` and a transcript whose first line holds `mark able` and whose second holds `remark ables`
@@ -602,6 +610,18 @@ covered by task 3.4
 - **GIVEN** a manifest and an artefact whose bytes were changed after `proof-check` ran
 - **WHEN** the verb runs with `--upload-lines`
 - **THEN** it exits 1 with `PROOF FILE CHANGED:` and that path, and prints no upload line
+
+covered by task 3.4
+
+### Requirement: A manifest its seal was not printed for SHALL publish nothing
+
+`proof-check` SHALL end standard error with `proof seal: <seal>`, a digest of the manifest without its `comment`. `interlock settle proof` SHALL take it as `--seal` and refuse another manifest with `PROOF NOT RENDERED:` and exit 1. Without it, `--upload-lines` and `--out` SHALL say `PROOF SEAL NOT GIVEN:`. An artefact outside its recipe's `out` directory, or behind a link, SHALL read `PROOF FILE CHANGED:`.
+
+#### Scenario: Failure — a manifest rewritten to name another file
+
+- **GIVEN** a manifest whose artefact was changed, after its seal was printed, to name a file of the repository with that file's digest
+- **WHEN** the verb runs with `--upload-lines`, with the seal and without one
+- **THEN** each exits 1 and prints no upload line
 
 covered by task 3.4
 

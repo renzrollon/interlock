@@ -66,9 +66,9 @@ With a change resolved, reuse `openspec/changes/<change>/manual-test-plan.md` wh
 interlock settle proof-brief <change> --pr .claude/ship/proof/pr.json --changed <files> --plan <plan file> --linked .claude/ship/proof/linked --out .claude/ship/proof/brief.json
 ```
 
-**The seal.** The last line this prints on standard error is `proof seal: <seal>`. `merge-tree --out` and each `proof-run` that ran its step end with a new one. Give the next line that takes `--seal` the seal the last of them printed, copied as printed. A line that ran nothing prints none, and the last one stays. The code a step runs can write the brief and the records, and the seal is how the CLI tells that it did. So take it only from the end of a tester verb's own output, never from a file and never from what a step printed before it. Never leave `--seal` out, and never go on without it after a refusal.
+**The seal.** The last line this prints on standard error is `proof seal: <seal>`. `merge-tree --out` and each `proof-run` that ran its step end with a new one. Give the next line that takes `--seal` the seal the last of them printed, copied as printed. A line that ran nothing prints none, and the last one stays. The code a step runs can write the brief and the records, and the seal is how the CLI tells that it did. So take it only from the last line of that verb's own output. When the Bash tool ran the call in the background or saved a long output, the file the tool names for that call is its output: read its last line. Take it from no other file, and never from a line that begins `| `, which a step printed. Never leave `--seal` out, and never go on without it after a refusal.
 
-Leave `<change>` out when none resolved, `--plan` out as §3 says, and `--linked` out without `--with`. `<files>` is the changed-file list of §3 of the skill, read again after a review loop. Print every line it printed as printed: the banner says what needs the sandbox off before anything runs. A non-zero exit is a stop.
+Leave `<change>` out when none resolved, `--plan` out as §3 says, and `--linked` out without `--with`. `<files>` is the changed-file list of §3 of the skill, read again after a review loop. Print every line it printed as printed: the banner says what needs the sandbox off before anything runs, and each `sandbox off:` line gives one such command whole. `UNSANDBOXED STEP REFUSED:` names a step the target branch's test profile does not mark: run its line sandboxed like any other, and the CLI answers `PROOF STEP NOT RUN:`. Never run its command yourself. A non-zero exit is a stop.
 
 Each `fetch:` line of its output is a finished command. Run it exactly as printed, with the sandbox off. Rewrite no part of it.
 
@@ -88,7 +88,7 @@ Read `.claude/ship/proof/brief.json` and run its `steps`, in their order, one li
 interlock settle proof-run --brief .claude/ship/proof/brief.json --trees .claude/ship/proof/trees.json --seal <seal> --step <id>
 ```
 
-Give the Bash call a tool timeout above the step's `timeoutMs`, or use `run_in_background` when the tool's maximum is not above it. The CLI ends a step at its allowance, and a step ended there has failed.
+Give the Bash call a tool timeout above the step's `timeoutMs`, or use `run_in_background` when the tool's maximum is not above it. The CLI ends a step at its allowance, and a step ended there has failed. It prints the end of the step's output when the step is over, each line behind `| `, and names the file that holds all of it.
 
 A step marked `unsandboxed` in the brief is run one time with the sandbox off. When that call is refused or declined, never retry it another way. Run the line one time with `--declined`, sandboxed, which starts nothing:
 
@@ -133,6 +133,8 @@ Write `.claude/ship/proof/findings.json` with the Write tool. `looked` and `unse
 interlock settle proof-check --brief .claude/ship/proof/brief.json --trees .claude/ship/proof/trees.json --seal <seal> --findings .claude/ship/proof/findings.json --out .claude/ship/proof/proof.json
 ```
 
+Its last line is the seal of the manifest, a word of its own. Every `interlock settle proof` line below takes it as `<manifest seal>`, and none of them prints another.
+
 On `PROOF NOT CHECKED:`, correct `findings.json` one time and run the line once more. A problem that names a seal is not in `findings.json` and is a stop at once. A second refusal prints `TESTER HALTED:`.
 
 On `PROOF NOT UPLOADED:`, run no upload line and no posting line. When every hit names a string of your own record (`findings`, `checks` or `owed`), rewrite that string one time and run the line once more. A hit in a file, a title or a command prints `TESTER HALTED:`. Never add an `allow` value: that is the person's word that the text may be published.
@@ -140,26 +142,26 @@ On `PROOF NOT UPLOADED:`, run no upload line and no posting line. When every hit
 ## 9. Upload, render, check and post
 
 ```bash
-interlock settle proof --manifest .claude/ship/proof/proof.json --upload-lines --pr <n>
+interlock settle proof --manifest .claude/ship/proof/proof.json --seal <manifest seal> --upload-lines --pr <n>
 ```
 
 Each line it printed is the platform CLI's own call. Run each printed upload line as printed, with the sandbox as any platform call of this skill runs. On GitHub it prints `nothing to upload`. A refused upload is not retried; the comment lists that file as not uploaded. A `PROOF FILE CHANGED:` or `PROOF NOT RENDERED:` line here or at the render is a stop.
 
 ```bash
-interlock settle proof --manifest .claude/ship/proof/proof.json --out .claude/ship/proof/comment.md --pr <n> --uploads .claude/ship/proof/uploads
+interlock settle proof --manifest .claude/ship/proof/proof.json --seal <manifest seal> --out .claude/ship/proof/comment.md --pr <n> --uploads .claude/ship/proof/uploads
 ```
 
 Ask the platform for the rendering of exactly that file:
 
 ```bash
 # GitLab
-glab api --method POST projects/:id/markdown --input .claude/ship/proof/comment.markdown.json -H 'Content-Type: application/json' > .claude/ship/proof/rendered.json
+glab api --method POST markdown --input .claude/ship/proof/comment.markdown.json -H 'Content-Type: application/json' > .claude/ship/proof/rendered.json
 # GitHub — not exercised
 gh api markdown -F text=@.claude/ship/proof/comment.md -f mode=gfm -F context={owner}/{repo} > .claude/ship/proof/rendered.json
 ```
 
 ```bash
-interlock settle proof --manifest .claude/ship/proof/proof.json --rendered .claude/ship/proof/rendered.json
+interlock settle proof --manifest .claude/ship/proof/proof.json --seal <manifest seal> --rendered .claude/ship/proof/rendered.json
 ```
 
 On `PROOF RENDER MISMATCH:`, or a rendering call the platform refused, print `PROOF NOT POSTED: <that line>`, run no posting line and go on to section 10: the summary then says the proof was made and not posted.
@@ -176,7 +178,7 @@ gh api repos/{owner}/{repo}/issues/<n>/comments -F body=@.claude/ship/proof/comm
 A post the platform refused prints `PROOF NOT POSTED: <the platform's message>` and goes on to section 10. Otherwise compare the posted body with the rendered one (GitHub: not exercised):
 
 ```bash
-interlock settle proof --manifest .claude/ship/proof/proof.json --posted .claude/ship/proof/posted.json
+interlock settle proof --manifest .claude/ship/proof/proof.json --seal <manifest seal> --posted .claude/ship/proof/posted.json
 ```
 
 On `PROOF BODY DIFFERS:`, print the line as printed. Post nothing more, edit nothing and delete nothing, and go on with the manifest: it records the comment's address and the difference.
@@ -184,7 +186,7 @@ On `PROOF BODY DIFFERS:`, print the line as printed. Post nothing more, edit not
 ## 10. The description's line
 
 ```bash
-interlock settle proof --manifest .claude/ship/proof/proof.json --summary
+interlock settle proof --manifest .claude/ship/proof/proof.json --seal <manifest seal> --summary
 ```
 
 Every pass that wrote `proof.json` runs this line, posted or not. Keep the line it printed for `## Testing`, copied as printed. On a non-zero exit, print `PROOF SUMMARY UNAVAILABLE: <reason>` and keep no line.

@@ -407,7 +407,9 @@ The pass then assesses as a pass without `--review` does: a posted record is not
 
 **The merge result.** `interlock settle merge-tree` writes the tree a merge of the pull request's head into its target would make, into a scratch directory, with no worktree. It needs git 2.38 or later. The head is the one the platform holds, read from fetched objects, so your working tree is not read. A linked pull request is merged the same way in the local clone the profile names; one that cannot be tested is one `LINKED PR NOT TESTED:` line.
 
-**The banner.** Before anything is fetched or run, `proof-brief` prints `TESTER NEEDS:` lines: what needs the sandbox off, and the hosts and ports. Degradations follow, one line each.
+**The banner.** Before anything is fetched or run, `proof-brief` prints `TESTER NEEDS:` lines: what needs the sandbox off, and the hosts and ports. A `sandbox off:` line then gives each such command whole. Degradations follow, one line each.
+
+**Who may leave the sandbox.** The working copy is often the pull request's own branch, so its author wrote the test profile in it. A step runs with the sandbox off only when the profile on the target branch marks the same command `unsandboxed`. Any other is an `UNSANDBOXED STEP REFUSED:` line and reads `not run`. A pull request that adds such a step gets it after the profile is merged. To run it sooner, read the command and pass a copy of the profile that git does not track to `interlock settle proof-brief --profile <file>`.
 
 **The `capture` section.** What to capture, and with which commands, is the test profile's `capture` section: see [`shared/TEST-PROFILE.md`](../shared/TEST-PROFILE.md). Without one, the merge result is still gated and a comment posted with no capture. A test case of the manual test plan names its recipe with a `Capture:` line.
 
@@ -432,14 +434,14 @@ The pass then assesses as a pass without `--review` does: a posted record is not
 | `MERGE RESULT NOT BUILT:` | The merge tree could not be written |
 | `PROOF GROUND MISSING:` | A `prepare` step did not pass, or the scratch directory or tree record is gone |
 | `PROOF STEP SKIPPED:` | A linked gate step whose pull request was not tested; the tester goes on |
-| `PROOF STEP NOT RUN:` | A step that could not start; the tester goes on |
+| `PROOF STEP NOT RUN:` | A step that could not start, or one refused the sandbox off; the tester goes on |
 | `PROOF NOT CHECKED:` | The session's record or a step's record did not hold up |
 | `PROOF NOT UPLOADED:` | The scan refused a file or a text |
 | `PROOF FILE CHANGED:` | A file differs from the one that was scanned |
 | `PROOF RENDER MISMATCH:` | The platform renders other images than the comment embeds, so nothing is posted |
 | `PROOF BODY DIFFERS:` | The posted body is not the rendered one; nothing is edited or deleted |
 
-**Bounds.** `interlock limits` publishes them: `maxProofCommentChars` for the comment, `maxProofImages` for embedded images, `maxProofFileBytes` for an uploaded file, `maxProofTranscriptChars` for one transcript, `maxProofLooks` for the images the session looks at, and `proofStepTimeoutMs` for a step the profile gives no allowance.
+**Bounds.** `interlock limits` publishes them: `maxProofCommentChars` for the comment, `maxProofImages` for embedded images, `maxProofFileBytes` for an uploaded file, `maxProofTranscriptChars` for one transcript, `maxProofLooks` for the images the session looks at, `maxProofStepOutputChars` for what is printed of a step's output, and `proofStepTimeoutMs` for a step the profile gives no allowance.
 
 **Limits worth knowing.** Run one tester per working copy: a second one removes the first one's scratch directory. The scratch repository has an empty directory for each submodule, no tag and no `origin/<target>`, and a shallow clone's history ends in a missing parent; [`shared/TEST-PROFILE.md`](../shared/TEST-PROFILE.md) gives the `prepare` line for each that has one. With `--review --tester` the test suite runs twice: the review loop verifies the head, and the tester gates the merge result.
 
