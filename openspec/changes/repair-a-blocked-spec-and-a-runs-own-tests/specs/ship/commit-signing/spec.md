@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Says before the work starts whether this machine can make the signed commit that a ship run ends with, so that a run which cannot sign stops in its first seconds and not at its last step.
+Says before the work starts whether this machine can make the signed commit that a ship run ends with, so that a run which cannot sign stops in its first seconds and not at its last step. The probe is in `lib/commit-signing.mjs`.
 
 ## ADDED Requirements
 

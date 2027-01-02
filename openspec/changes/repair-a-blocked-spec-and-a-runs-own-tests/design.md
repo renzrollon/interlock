@@ -21,7 +21,7 @@ See `proposal.md` for the why. The facts that shape the approach, each with its 
 
 - A blocked gate is answered from the change's name alone, and each answer is a ledger row before anything else changes.
 - The three causes of a blocker that the writing session can check are checked before the gate.
-- A wrong expectation in a test file the run created no longer ends the run, and the repair is refused when it changes any other file that git tracks, that was untracked at the start, or that the run wrote.
+- A wrong expectation in a test file the run created no longer ends the run, and the repair is refused when it changes any other file that git sees.
 - A run that cannot sign says so before it plans.
 
 **Non-Goals:**
@@ -87,7 +87,7 @@ blockers: 2 · answered 1 · unanswered 1
 - `why` and `proposed fix` are each cut at `LIMITS.checkpointReadChars`, with the count of what was cut. The JSON fields are whole.
 - An entry with `copies` above 1 ends its first line with `· in the file <n> times`.
 
-`lib/checkpoint-cli.mjs` calls the module when `flags.blockers` is set. With `flags.read` as well it refuses through `io.die`, naming both flags, before it reads anything (D25). `lib/cli-flags.mjs:142` becomes `checkpoint: ['read', 'blockers']`. `cli/interlock` gains `'blockers'` in `BOOLEAN_FLAGS` (line 1419) and `[--read|--blockers]` in the usage line (line 501).
+`lib/checkpoint-cli.mjs` calls the module when `flags.blockers` is set. With `flags.read` as well it refuses through `io.die`, naming both flags, before it reads anything (D25). `lib/cli-flags.mjs:142` becomes `checkpoint: ['read', 'blockers']`. `cli/interlock` reads `--blockers` as a flag without a value for `checkpoint` alone, and gains `[--read|--blockers]` in the usage line. It is not in `BOOLEAN_FLAGS`, which holds for every verb: `interlock autonomy record <skill> --blockers <n>` takes a count, and would record 1 for any count.
 
 *Alternative rejected:* the skill calling `interlock checkpoint --json` and then `interlock gate --findings <file> --json`. `gate` exits 1 on blockers, its fenced line would be read by the spec meter as a gate (`lib/spec-meter.mjs:41-53`), and nothing would say which blockers a row has answered.
 
@@ -185,19 +185,19 @@ A new module beside `lib/run-second-look.mjs`, built the same way: it takes the 
 | `TEST_REPAIR_CONTEXT` | `'test-repair'`, the judge context. |
 | `TEST_REPAIR_BANNER_PREFIXES` | `TESTS REPAIRED:`, `TEST REPAIR REFUSED:`, `TEST REPAIR CHANGED NOTHING:`, `TEST REPAIR NOT TRIED:`. |
 | `planTestRepair(input)` | Pure. Given the verdict, the start record, the list untracked now, the paths the lanes reported, the test roots, whether the root is the repository's top, and whether a second look was refused: `null` (no round, nothing said), `{ refused }` (no round, a `NOT TRIED` reason), or `{ files, before }`. |
-| `judgeTestRepair(input)` | Pure. Given the round's files, the changed paths with their status, the tracked paths, the start record, the paths the lanes reported, the test roots, the before and after text of each file, and the agent's result: `{ refused: string[] }`, `{ nothing: reason }`, or `{ repaired: [{ path, added, removed, removedLines, more, why }] }`. |
+| `judgeTestRepair(input)` | Pure. Given the round's files, the changed paths with their status, the before and after text of each file, and the agent's result: `{ refused: string[] }`, `{ nothing: reason }`, or `{ repaired: [{ path, added, removed, removedLines, more, why }] }`. |
 | `testRepairStep(h, ctx, manifest, given)` | The step of a round, or `{ step: null, banners }`. |
 | `testRepairJudge(h, ctx, manifest, given)` | Judges the round: the halt, or the final check again. |
 | `holdToRepair(manifest, verdict)` | Pure. The verdict of the check after a repair, halted when the suite shrank, whatever its colour. Given no verdict, a halting one. With no repair, the verdict it was given. |
 
-The paths the lanes reported are `state.reportedPaths`, each task's `filesChanged` (`lib/waves.mjs:2587`), made relative to the root as `changedSince` makes them (`lib/run-second-look.mjs:427-429`). `runJudge` hands `state` to both entry points.
+The paths the lanes reported are `state.reportedPaths`, each task's `filesChanged` (`lib/waves.mjs:2587`), made relative to the root as `changedSince` makes them (`lib/run-second-look.mjs:427-429`). `runJudge` hands `state` to both entry points, and only the planning reads the reports.
 
 **When a round is given.** `testRepairStep` is called in `runJudge` right after the second look's lines (`lib/run.mjs:3934-3941`), so it runs only for a halting final verdict for which no second look step was emitted. A second look that was taken is judged by `secondLookJudge`, which goes to `afterFinal` itself, so a check the second look answered never reaches the round (D24). `planTestRepair` answers in this order:
 
 1. `manifest.testRepair` exists, `verdict.unit.status` is not `red`, or the second look left a `SECOND LOOK NOT TAKEN:` line for this check: `null`. Every failure of such a check is a timeout, and the round's rules correct an expectation, not a time allowance (D24).
 2. The root is not the repository's top (`git rev-parse --show-prefix` prints a path): refused (D22). The start record is relative to the top (`lib/run-evidence.mjs:113-117`) and the guard compares paths relative to the root (`hooks/guard-tests.mjs:101`); the two agree only at the top.
 3. `manifest.untracked.paths` is not a list, or `untrackedSeen` answers null: refused, with the record's own reason.
-4. The files: paths in the list untracked now, not in the start record, that a lane of this run reported writing, and that `isTestPath` of `lib/test-paths.mjs:75-84` accepts under the profile's test roots (D32). None: `null`, and nothing is said (D28). A red check in a run that created no test file is the halt it always was, and a line on every such halt would be noise.
+4. The files: paths in the list untracked now, not in the start record, that a lane of this run reported writing, and that `isTestPath` of `lib/test-paths.mjs:75-84` accepts under the profile's test roots (D32). None, and no new untracked test file is there at all: `null`, and nothing is said (D28). None, and there is one that no lane reported: refused, naming up to `LIMITS.haltFailingTests` of them (D28), because the report is an optional field and the run may have written the file. A red check in a run that created no test file is the halt it always was, and a line on every such halt would be noise.
 5. More files than `LIMITS.maxTestRepairFiles`: refused, with both figures (D33).
 6. `verdict.unit.counts.total` or `counts.skipped` is not an integer: refused, naming the count that is missing (D31).
 7. Otherwise `{ files, before: { total, skipped } }`, two integers.
@@ -216,9 +216,11 @@ testRepair: { files: string[], snapshot: string, before: { total: number, skippe
 
 **The judgement.** `testRepairJudge` sets `manifest.testRepair.open` to false first, on every path. It reads the recorded final verdict back as `secondLookJudge` does (`lib/run-second-look.mjs:532-537`) and halts when it cannot. Then:
 
-- The tree now, through `snapshotTree`; the changed paths through `git diff --name-status --no-renames -z <before> <now>`; the tracked paths through `git ls-tree -r --name-only -z HEAD`. Either tree missing, or git failing: refused, "what the round changed could not be told".
-- `judgeTestRepair` refuses on a file of the round that was removed, and on a changed, added or removed path that is not one of the files and that is any of four things: tracked, a test path, in the start record, or reported by a lane (D32). Any other untracked path is ignored: a test runner's cache is one. A path git ignores is in neither tree, because `snapshotTree` adds with `git add -A` (`cli/interlock:2142-2172`), so it is not compared.
-- Refused: one `TEST REPAIR REFUSED:` line naming the paths, up to `LIMITS.haltFailingTests` with the count of the rest, and the id of the tree recorded before the round (`manifest.testRepair.snapshot`), so that `git diff <id>` shows everything the round changed (D33). Then `afterFinal` with the recorded verdict, which halts with the red check's reason. Nothing is restored. This adds no halt position: it is where the red check already halts.
+- The tree now, through `snapshotTree`; the changed paths through `git diff --name-status --no-renames -z <before> <now>`. Either tree missing, or git failing: refused, "what the round changed could not be told".
+- `judgeTestRepair` refuses on a file of the round that was removed, and on any changed, added or removed path that is not one of the files (D32). A path git ignores is in neither tree, because `snapshotTree` adds with `git add -A` (`cli/interlock:2142-2172`), and `.claude/ship` is left out of both, so neither is compared.
+
+  *Alternative rejected:* a list of refusing kinds (tracked, a test path, in the start record, reported by a lane). Each gate found one more kind it missed. The start record leaves out the change's own directory (`lib/run-evidence.mjs:113-117`), so a round could rewrite an uncommitted delta spec to match its test, and a file that a fix attempt wrote is in no lane's report. The cost of the one rule is in Risks.
+- Refused: one `TEST REPAIR REFUSED:` line naming the paths, up to `LIMITS.haltFailingTests` with the count of the rest, and `git diff <before> <now>` over the two recorded trees, which shows everything the round changed (D33). `git diff <before>` alone would not: it compares through the person's index and prints each untracked file as deleted. When the trees cannot be compared, the line names the one before the round. Then `afterFinal` with the recorded verdict, which halts with the red check's reason. Nothing is restored. This adds no halt position: it is where the red check already halts.
 - No file changed: `TEST REPAIR CHANGED NOTHING:` with the first `why` of the result's `left`, or `no reason was given` when it holds none, then the same halt.
 - Files changed: for each, the before text from `git show <before>:<path>` and the text on disk go through `diffLines` (`lib/line-diff.mjs:84-123`). One `TESTS REPAIRED:` line per file: the path, `+<added> −<removed>`, the removed lines up to `LIMITS.testRepairLinesListed`, each cut at `LIMITS.removedTestLineChars`, the count of the rest, the `why` the agent gave for that path cut at `LIMITS.commitReasonChars`, and the work file that holds the whole of it. That file is `.claude/ship/test-repair.json`, written with the run's `writeWork` (`lib/run.mjs:2537-2542`): `{ before, now, files: [{ path, why, removed: string[], added: string[] }] }`, the two recorded trees and every removed and added line, uncut. A relay copies every banner (`workflows/ship.js:409-412`), so the lines are bounded and the whole is beside them (D33). `manifest.testRepair.changed` takes the paths, and the run returns `finalVerifyStep(ctx, manifest, { banners })` (`lib/run.mjs:1458-1466`).
 
@@ -253,6 +255,7 @@ Exports:
 |---|---|
 | `SIGNING_BANNER_PREFIXES` | `CANNOT SIGN:`, `SIGNING NOT PROBED:`. |
 | `probeSigning(root, { env, timeoutMs, run })` | `{ answer, detail }`, `answer` one of `not required`, `can sign`, `cannot sign`, `not established`. Never throws. `run` is the process runner, for tests. |
+| `signingSetting(root, { env, timeoutMs, run })` | Steps 0 and 1 alone. `probeSigning` calls it first, and the doctor calls it alone at session start. |
 | `signingStart(ctx, manifest)` | `{ halt: string|null, banners: string[] }` for `run start`. |
 
 The probe (D16, D30). Each git call runs in `root` with `stdin` ignored and the time bound `LIMITS.signingProbeTimeoutMs`. At every step, a call that does not answer in time or cannot be started (no `git` on the path) answers `not established`, with that as the reason. Every reason the probe returns is one line cut at `LIMITS.commitReasonChars`.
@@ -309,7 +312,7 @@ manifest.banners.push(...sign.banners)
 
 | File | Free | This change adds | Where |
 |---|---|---|---|
-| `cli/interlock` | 153 | at most 100 | `'blockers'` in `BOOLEAN_FLAGS`; `[--read\|--blockers]`; `test-repair` in the judge context list and its message (`cli/interlock:4539-4540`); `commit signing;` in the doctor's help |
+| `cli/interlock` | 153 | at most 100 | `--blockers` without a value for `checkpoint`; `[--read\|--blockers]`; `test-repair` in the judge context list and its message (`cli/interlock:4539-4540`); `commit signing;` in the doctor's help |
 | `lib/run.mjs` | 1,403 | at most 1,000 | two imports; one dispatch line beside line 3757; the call after the second look; `holdToRepair` at the two ends of the final judgement; the three lines of the start halt; `finalVerifyStep` in the helpers object |
 
 The tasks that edit them run `test/spine/package.test.mjs`. If an edit does not fit, the doctor's help paragraph moves into a constant in `lib/doctor.mjs`, as `BATCH_USAGE` is used at `cli/interlock:512`. The pin is not raised.
@@ -338,11 +341,12 @@ Read and left as they are:
 
 ## Risks / Trade-offs
 
-- **A repair that empties an assertion in the run's own new test** → The tree check protects every file that git tracks or that was untracked at the start; the size hold catches a removed or skipped test; an assertion weakened in place is caught by neither. The close prints the removed lines. The briefing forbids it. This is accepted for files the run itself wrote, and for no other file.
+- **A repair that empties an assertion in the run's own new test** → The tree check protects every other file that git sees; the size hold catches a removed or skipped test; an assertion weakened in place is caught by neither. The close prints the removed lines. The briefing forbids it. This is accepted for files the run itself wrote, and for no other file.
+- **A suite that writes a report git does not ignore** → The round's agent runs the tests, the report changes, and every round is refused, naming a file the agent never edited. Accepted: the run halts as it would have with no round, and the other way round a real edit could hide as a report. The guide's entry says to put such a file in `.gitignore`.
 - **The guard's list lives in a file an agent can write** → The guard is a convenience for the honest path. The refusal is decided by the tree comparison.
 - **A false stop at `run start`** → The probe runs in the CLI's process and the commit in an agent's shell. Under a vendor CLI host the two can be sandboxed differently (`lib/host/codex.mjs:135`), so the probe can pass where the commit later fails, which is today's behaviour. One probe that fails where the commit would pass is known: a temporary directory git cannot write into, such as a full disk, exits 1 at step 4 and reads `cannot sign` with git's message naming that directory. The halt names `--no-commit` as the way on.
 - **A signer that needs a touch or a passphrase** → The probe waits up to the bound and then says `SIGNING NOT PROBED:`; the run goes on. Each `run start` and each `doctor` run by hand asks once and costs up to 5 seconds on such a machine. A session's start asks nothing (D34).
-- **A developer whose global configuration signs** → The repositories the tests start runs in turn signing off in their own configuration (task 2.2), so the suite reads `not required` whatever the global configuration says.
+- **A developer whose global configuration signs** → The repositories the tests start runs in turn signing off in their own configuration (task 2.2), so the suite reads `not required` whatever the global configuration says. The signing cases are the other half: git's configuration variables in the environment outrank a repository's own, so those cases run without them.
 - **A forged decision** → Rows are written by the session; nothing proves that a person typed the answer. The repair is refused where nobody can answer, a headless run is told to write no such row, and the brief counts only rows with `human decision` (D35).
 - **No eval case for the repair** → The repair, the read-back and the reject rule are followed by a model, and the tests pin their tokens only. A case is written from an observed failure (`skills/evals/SKILL.md:19-44`), and none exists before the first live run, which the follow-up owes (D36).
 - **A round cut off before its judgement** (a lost agent, a relay that failed, the step cap) → The run halts on that cause and commits nothing. The round's edits are in the working tree, no `TESTS REPAIRED:` line is printed for them, and the next `run start` writes a new manifest. No line is added at the close (D38).

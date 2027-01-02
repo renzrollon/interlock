@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a person answer a blocked artifact gate by change name. The blockers are read from the saved findings, each answer is recorded with its reason before anything is edited, and the fix is checked by one scoped re-gate.
+Lets a person answer a blocked artifact gate by change name. The blockers are read from the saved findings, each answer is recorded with its reason before anything is edited, and the fix is checked by one scoped re-gate. The listing is in `lib/gate-blockers.mjs`.
 
 ## ADDED Requirements
 

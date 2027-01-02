@@ -9557,14 +9557,14 @@ const PKG_VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
  * Like `run`, but accepts any exit code and keeps stderr. A refusal here is a
  * halt step, and which exit code carries it is not what these cases pin.
  */
-function runAny(root, argv, { results } = {}) {
+function runAny(root, argv, { results, env } = {}) {
   const full = [...argv]
   if (results !== undefined) {
     file(root, '.claude/ship/results.json', results)
     full.push('--results', '.claude/ship/results.json')
   }
   full.push('--json')
-  const r = spawnSync(process.execPath, [BIN, ...full], { cwd: root, encoding: 'utf8' })
+  const r = spawnSync(process.execPath, [BIN, ...full], { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } })
   assert.equal(r.error, undefined, `spawn failed: ${r.error && r.error.message}`)
   let step = null
   try {
@@ -14974,6 +14974,44 @@ test('Refused, failure — an existing test rewritten through the shell refuses 
   }
 })
 
+test('Refused, failure — a file that no lane reported, rewritten in the round, refuses the repair', () => {
+  const { root, final } = atFinal()
+  try {
+    // What a fix attempt leaves: untracked, not there at the start, and in no lane's report.
+    file(root, 'lib/from-a-fix.mjs', 'export const a = 1\n')
+    const round = judgeCheck(root, final, RED_REPAIRABLE)
+    const halted = answerRound(root, round, {
+      edit: r => {
+        file(r, NEW_TEST, FIXED_TEST)
+        file(r, 'lib/from-a-fix.mjs', 'export const a = 2\n')
+      }
+    })
+    assert.equal(halted.action, 'halt', 'no final check runs')
+    const [line] = repairLines(halted)
+    assert.match(line, /^TEST REPAIR REFUSED: .*lib\/from-a-fix\.mjs/)
+    const [, before, now] = line.match(/`git diff (\w+) (\w+)`/)
+    const shown = git(root, ['diff', '--name-only', before, now]).trim().split('\n')
+    assert.deepEqual(shown, ['lib/from-a-fix.mjs', NEW_TEST], 'the printed command shows what changed and nothing else')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('Not tried, failure — a new test file that no lane reported is named', () => {
+  const { root, final } = atFinal({ wrote: [] })
+  try {
+    file(root, NEW_TEST, "import 'node:test'\n")
+    const halted = judgeCheck(root, final, RED_REPAIRABLE)
+    assert.equal(halted.action, 'halt')
+    assert.match(halted.reason, /unit suite is red/)
+    const lines = repairLines(halted)
+    assert.equal(lines.length, 1, JSON.stringify(halted.banners))
+    assert.match(lines[0], /^TEST REPAIR NOT TRIED: no lane of this run reported writing test\/new\.test\.mjs/)
+  } finally {
+    cleanup(root)
+  }
+})
+
 test('Nothing, happy path — tests the agent judged right are left and the halt stands', () => {
   const { root, final } = atFinal()
   try {
@@ -15098,8 +15136,9 @@ test('Guide, happy path — a person who searches for a line finds it', () => {
   for (const name of ['TESTS REPAIRED', 'TEST REPAIR REFUSED', 'TEST REPAIR CHANGED NOTHING', 'TEST REPAIR NOT TRIED']) {
     assert.match(docs, guideEntry(name))
   }
-  const look = docs.split(/^### /m).find(entry => entry.startsWith('`SECOND LOOK PASSED`'))
-  assert.match(look, /check after a repair round gets no second look/)
+  const entry = name => docs.split(/^### /m).find(text => text.startsWith(`\`${name}\``))
+  assert.match(entry('SECOND LOOK PASSED'), /check after a repair round gets no second look/)
+  assert.match(entry('TEST REPAIR REFUSED'), /\.gitignore/)
 })
 
 // --- the signing check at run start (spec: ship/commit-signing) ---------------
@@ -15126,9 +15165,18 @@ function signingRepo(signer) {
   return { root, change, signerStarted: () => existsSync(started) }
 }
 
+/**
+ * Only the scratch repository's own git configuration decides these cases. Git reads
+ * its configuration variables over every file, and a session may set them to turn
+ * signing off. Without the count, git reads no `GIT_CONFIG_KEY_n`.
+ */
+const OWN_GIT_CONFIG = {
+  GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: undefined, GIT_CONFIG_PARAMETERS: undefined
+}
+
 /** `run start` with `flags` against `r`, and the signing lines of the step it returns. */
 function startSigning(r, flags = []) {
-  const { step } = runAny(r.root, ['run', 'start', '--change', r.change, ...flags])
+  const { step } = runAny(r.root, ['run', 'start', '--change', r.change, ...flags], { env: OWN_GIT_CONFIG })
   const said = [step.reason || '', ...(step.banners || [])].filter(b => /^(?:CANNOT SIGN|SIGNING NOT PROBED):/.test(b))
   return { step, said }
 }

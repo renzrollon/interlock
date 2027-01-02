@@ -2,7 +2,7 @@
 
 ## Purpose
 
-One bounded round in which a ship run may correct test files it created itself, after a red final check. Every other file that version control tracks or lists as untracked is held as it was, and what the round changed is shown at the close.
+One bounded round in which a ship run may correct test files it created itself, after a red final check. Every other file that version control tracks or lists as untracked is held as it was, and what the round changed is shown at the close. The round is in `lib/run-test-repair.mjs` and its briefing in `lib/prompts/test-repair.mjs`.
 
 ## ADDED Requirements
 
@@ -113,7 +113,7 @@ covered by task 1.2
 
 ### Requirement: A round that cannot be planned on evidence SHALL not be given, and the run SHALL say why
 
-When a red final check would get a round that cannot be planned on evidence, the run SHALL give none and SHALL raise one `TEST REPAIR NOT TRIED:` line with the cause. The causes, in the order they are looked for: a root that is not the repository's top; a start record that is not a list, or untracked files that cannot be listed; and, where the run created a test file: more of them than the published bound, a red check with no total or no skipped count, or a tree that cannot be recorded.
+When a red final check would get a round that cannot be planned on evidence, the run SHALL give none and SHALL raise one `TEST REPAIR NOT TRIED:` line with the cause. The causes, in order: the root is not the repository's top; the start record, or what is untracked now, is not a list; and, where a new test file is there, no lane of the run reported writing one; they are more than the published bound; the red check has no total or no skipped count; the tree cannot be recorded.
 
 #### Scenario: Not tried, failure — a start record that is not a list gives no round
 
@@ -122,6 +122,14 @@ When a red final check would get a round that cannot be planned on evidence, the
 - **THEN** the step carries `TEST REPAIR NOT TRIED:` with that reason, and the run halts with the check's reason
 
 covered by task 1.2
+
+#### Scenario: Not tried, failure — a new test file that no lane reported is named
+
+- **GIVEN** a run with `test/new.test.mjs` untracked now and not at the start, which no lane of the run reported writing, and no other new test file
+- **WHEN** a red final check is judged
+- **THEN** the step carries `TEST REPAIR NOT TRIED:` saying that no lane reported writing `test/new.test.mjs`, and the run halts with the check's reason
+
+covered by task 4.1
 
 #### Scenario: Not tried, failure — a red check with no test count gives no round
 
@@ -165,7 +173,7 @@ covered by task 1.2
 
 ### Requirement: The round SHALL be refused when it changed anything but its files
 
-When the round's step is judged, the run SHALL compare the working tree with the one it recorded before the round. A path that is not one of the round's files, and that changed, appeared or went away, SHALL refuse the repair when version control tracks it, when it is a test file, when it was untracked at the run's start, or when a lane of this run reported writing it. A file of the round that went away, and a tree that cannot be compared, SHALL refuse it too.
+When the round's step is judged, the run SHALL compare the working tree with the one it recorded before the round. A path that is not one of the round's files, and that changed, appeared or went away, SHALL refuse the repair, whether version control tracks it or lists it as untracked, and whoever wrote it. A path that version control ignores, and the run's own work files, are not compared. A file of the round that went away, and a tree that cannot be compared, SHALL refuse the repair too.
 
 #### Scenario: Refused, failure — an existing test rewritten through the shell refuses the repair
 
@@ -200,13 +208,29 @@ covered by task 1.2
 
 covered by task 1.2
 
-#### Scenario: Refused, edge case — an untracked file that is not a test refuses nothing
+#### Scenario: Refused, failure — a new file of any kind refuses it
 
-- **GIVEN** a round during which a test runner wrote an untracked cache file outside the test roots, and `test/new.test.mjs` changed
+- **GIVEN** a round during which the test runner wrote `coverage/report.json`, a new file that version control does not ignore, and `test/new.test.mjs` changed
 - **WHEN** the round is judged
-- **THEN** the repair is not refused
+- **THEN** the step carries `TEST REPAIR REFUSED:` naming `coverage/report.json`
 
-covered by task 1.2
+covered by task 4.1
+
+#### Scenario: Refused, failure — the change's own delta spec rewritten in the round refuses it
+
+- **GIVEN** a change whose directory is not committed yet, and a round during which a THEN in its delta spec was rewritten to match the test
+- **WHEN** the round is judged
+- **THEN** the step carries `TEST REPAIR REFUSED:` naming that spec
+
+covered by task 4.1
+
+#### Scenario: Refused, failure — a file that no lane reported, rewritten in the round, refuses the repair
+
+- **GIVEN** an untracked `lib/from-a-fix.mjs` that a fix attempt wrote during the run and no lane reported, and a round during which it changed
+- **WHEN** the round is judged
+- **THEN** the step carries `TEST REPAIR REFUSED:` naming that file, and no final check runs
+
+covered by task 4.1
 
 #### Scenario: Refused, failure — a tree that cannot be compared refuses it
 
@@ -216,23 +240,23 @@ covered by task 1.2
 
 covered by task 1.2
 
-#### Scenario: Refused, failure — a person's uncommitted file, and a source file the run wrote, each refuse it
+#### Scenario: Refused, failure — an untracked file that was there before the round refuses it, whoever wrote it
 
-- **GIVEN** one round during which `lib/wip.mjs` changed, a file the start record holds; and one during which `lib/new.mjs` changed, an untracked file a lane of the run reported writing
+- **GIVEN** one round during which `lib/wip.mjs` changed, a file the person had not committed; and one during which `lib/new.mjs` went away, an untracked file the run wrote
 - **WHEN** each round is judged
 - **THEN** each step carries `TEST REPAIR REFUSED:` naming its file
 
-covered by task 1.2
+covered by task 4.1
 
-### Requirement: A refusal SHALL name what changed and the tree recorded before the round
+### Requirement: A refusal SHALL name what changed and how to see all of it
 
-A refused repair SHALL raise `TEST REPAIR REFUSED:`, restore nothing, and halt with the red check's reason. The line SHALL name the refusing paths up to the published bound on named tests, with the count of the rest, and the id of the tree the run recorded before the round, so that a person can see and undo everything the round changed.
+A refused repair SHALL raise `TEST REPAIR REFUSED:`, restore nothing, and halt with the red check's reason. The line SHALL name the refusing paths up to the published bound on named tests, with the count of the rest, and give a command that compares the trees recorded before and after the round. That command shows everything the round changed, untracked files included. Where the trees cannot be compared, the line SHALL name the one recorded before the round.
 
-#### Scenario: Refusal, happy path — the line names the path and the recorded tree
+#### Scenario: Refusal, happy path — the line names the path and the two recorded trees
 
 - **GIVEN** a round that changed `lib/waves.mjs`, a tracked file
 - **WHEN** the round is judged
-- **THEN** `TEST REPAIR REFUSED:` names `lib/waves.mjs` and the id of the tree recorded before the round
+- **THEN** `TEST REPAIR REFUSED:` names `lib/waves.mjs` and a `git diff` of the tree recorded before the round and the one recorded after it
 
 covered by task 1.2
 
@@ -240,7 +264,7 @@ covered by task 1.2
 
 - **GIVEN** a round that changed two tracked files more than the published bound
 - **WHEN** the round is judged
-- **THEN** the line names that many paths and says that 2 more changed
+- **THEN** the line names that many paths and says that there are 2 more
 
 covered by task 1.2
 
@@ -390,7 +414,7 @@ covered by task 1.2
 
 ### Requirement: Each line the round raises SHALL be explained in the guide on stops
 
-`docs/04-when-it-stops.md` SHALL hold a heading for each of `TESTS REPAIRED`, `TEST REPAIR REFUSED`, `TEST REPAIR CHANGED NOTHING` and `TEST REPAIR NOT TRIED`, saying what the line means and what the person does next. A test SHALL fail when a line the round can raise has no heading. The guide's entry for `SECOND LOOK NOT TAKEN` SHALL give a repair round as one of its causes.
+`docs/04-when-it-stops.md` SHALL hold a heading for each of `TESTS REPAIRED`, `TEST REPAIR REFUSED`, `TEST REPAIR CHANGED NOTHING` and `TEST REPAIR NOT TRIED`, saying what the line means and what the person does next. A test SHALL fail when a line the round can raise has no heading. The guide's entry for `SECOND LOOK NOT TAKEN` SHALL give a repair round as one of its causes. The entry for `TEST REPAIR REFUSED` SHALL say that a report the suite itself writes belongs in `.gitignore`.
 
 #### Scenario: Guide, happy path — a person who searches for a line finds it
 
@@ -398,5 +422,6 @@ covered by task 1.2
 - **WHEN** it is searched for each of the four lines
 - **THEN** each is a heading with an entry below it
 - **AND** the entry for `SECOND LOOK NOT TAKEN` says that a check after a repair round gets no second look
+- **AND** the entry for `TEST REPAIR REFUSED` names `.gitignore`
 
 covered by task 2.2

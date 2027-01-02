@@ -29,8 +29,7 @@ const plan = (over = {}) =>
   })
 const judge = (changed, over = {}) =>
   judgeTestRepair({
-    root: '/repo', change: 'demo', files: [NEW], tracked: ['lib/waves.mjs', OLD], start: { paths: [] }, reported: [NEW],
-    testRoots: ROOTS, texts: { [NEW]: { before: 'a\nb\n', after: 'a\nc\n' } }, result: { repaired: [], left: [] },
+    root: '/repo', files: [NEW], texts: { [NEW]: { before: 'a\nb\n', after: 'a\nc\n' } }, result: { repaired: [], left: [] },
     changed: changed.map(c => (typeof c === 'string' ? { status: 'M', path: c } : c)), ...over
   })
 
@@ -86,6 +85,16 @@ test('Created, failure — a test file that no lane of the run reported is not t
   assert.deepEqual(plan({ untracked: [NEW, 'test/theirs.test.mjs'] }).files, [NEW])
 })
 
+test('Not tried, failure — a new test file that no lane reported is named', () => {
+  assert.match(plan({ reported: [] }).refused, /no lane of this run reported writing test\/new\.test\.mjs/)
+  const many = Array.from({ length: LIMITS.haltFailingTests + 2 }, (_, i) => `test/f${i}.test.mjs`)
+  const { refused } = plan({ untracked: many, reported: [] })
+  assert.ok(refused.includes(many[LIMITS.haltFailingTests - 1]) && !refused.includes(many[LIMITS.haltFailingTests]), refused)
+  assert.match(refused, / and 2 more/)
+  // One that was there at the start is the person's, and nothing is said of it.
+  assert.equal(plan({ start: { paths: [NEW] }, reported: [] }), null)
+})
+
 // --- when a round cannot be planned on evidence -----------------------------------
 
 test('Not tried, failure — a start record that is not a list gives no round', () => {
@@ -134,17 +143,19 @@ test('Refused, failure — a file of the round that went away refuses it', () =>
   assert.match(refused[0], /test\/new\.test\.mjs .*removed/)
 })
 
-test('Refused, edge case — an untracked file that is not a test refuses nothing', () => {
-  const judged = judge([NEW, { status: 'A', path: '.cache/runner.json' }, { status: 'A', path: 'openspec/changes/demo/note.txt' }])
-  assert.deepEqual(judged.repaired.map(r => r.path), [NEW])
+test('Refused, failure — a new file of any kind refuses it', () => {
+  for (const path of ['lib/helper.mjs', 'coverage/report.json', 'openspec/changes/demo/note.txt']) {
+    assert.deepEqual(judge([NEW, { status: 'A', path }]), { refused: [path] })
+  }
 })
 
-test('Refused, failure — a person\'s uncommitted file, and a source file the run wrote, each refuse it', () => {
-  assert.deepEqual(judge(['lib/wip.mjs'], { start: { paths: ['lib/wip.mjs'] } }), { refused: ['lib/wip.mjs'] })
-  assert.deepEqual(judge(['lib/new.mjs'], { reported: [NEW, 'lib/new.mjs'] }), { refused: ['lib/new.mjs'] })
+test('Refused, failure — an untracked file that was there before the round refuses it, whoever wrote it', () => {
+  // A person's file, and one a fix attempt wrote that no lane reported, are the same to the rule.
+  assert.deepEqual(judge([NEW, 'lib/wip.mjs']), { refused: ['lib/wip.mjs'] })
+  assert.deepEqual(judge([{ status: 'D', path: 'lib/new.mjs' }]), { refused: ['lib/new.mjs (removed)'] })
 })
 
-test('an uncommitted artifact of the change, which the start record leaves out, cannot be rewritten by the round', () => {
+test('Refused, failure — the change\'s own delta spec rewritten in the round refuses it', () => {
   const spec = 'openspec/changes/demo/specs/a/spec.md'
   assert.deepEqual(judge([NEW, spec]), { refused: [spec] })
 })
@@ -223,8 +234,6 @@ function stage(t, { changed = '', tree = ['before-tree', 'after-tree'], prefix =
         if (args[0] === 'rev-parse') return args[1] === '--show-prefix' ? `${prefix}\n` : `${root}\n`
         if (args[0] === 'status') return untracked.map(p => `?? ${p}\0`).join('')
         if (args[0] === 'diff') return changed
-        if (args[0] === 'ls-tree') return 'lib/waves.mjs\0'
-        if (args[0] === 'ls-files') return 'lib/staged.mjs\0'
         if (args[0] === 'show') return before
         throw new Error(`unexpected git ${args.join(' ')}`)
       }
@@ -324,11 +333,11 @@ test('Shown, edge case — more removed lines than the bound says how many more'
   assert.match(line, / and 4 more — /)
 })
 
-test('Refusal, happy path — the line names the path and the recorded tree', t => {
+test('Refusal, happy path — the line names the path and the two recorded trees', t => {
   const { step, manifest } = judged(t, { changed: 'M\0lib/waves.mjs\0' })
   assert.equal(step.action, 'halt')
   assert.equal(step.reason, red().reason)
-  assert.match(step.banners[0], /^TEST REPAIR REFUSED: .*lib\/waves\.mjs.*before-tree/)
+  assert.match(step.banners[0], /^TEST REPAIR REFUSED: .*lib\/waves\.mjs.*`git diff before-tree after-tree`/)
   assert.equal(manifest.testRepair.open, false)
   assert.deepEqual(manifest.testRepair.changed, [])
 })
@@ -338,18 +347,13 @@ test('Refusal, edge case — more paths than the bound are counted', t => {
   const { step } = judged(t, { changed: paths.map(p => `A\0${p}\0`).join('') })
   assert.ok(step.banners[0].includes(paths[LIMITS.haltFailingTests - 1]))
   assert.ok(!step.banners[0].includes(paths[LIMITS.haltFailingTests]))
-  assert.match(step.banners[0], /and 2 more changed/)
-})
-
-test('a file staged and never committed is tracked, so changing it refuses the round', t => {
-  const { step } = judged(t, { changed: 'M\0lib/staged.mjs\0' })
-  assert.match(step.banners[0], /^TEST REPAIR REFUSED: .*lib\/staged\.mjs/)
+  assert.match(step.banners[0], / and 2 more;/)
 })
 
 test('Refused, failure — a tree that cannot be compared refuses it', t => {
   const { step, manifest } = judged(t, { tree: [] })
   assert.equal(step.action, 'halt')
-  assert.match(step.banners[0], /^TEST REPAIR REFUSED: what the round changed could not be told/)
+  assert.match(step.banners[0], /^TEST REPAIR REFUSED: what the round changed could not be told.*before-tree/)
   assert.equal(manifest.testRepair.open, false)
 })
 

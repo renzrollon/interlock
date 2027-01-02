@@ -1110,9 +1110,11 @@ The final unit run was red and this run had created test files, so before haltin
 
 ### `TEST REPAIR REFUSED`
 
-The repair round changed something it may not: a file git tracks, another test file, a file that was untracked before the run, or one a lane of the run wrote. It is also raised when a file of the round was removed, or when what the round changed could not be told. The run halts with the red check's reason. Nothing is restored. The line names the paths and the id of the tree recorded before the round.
+The repair round may change its own test files and nothing else that git sees. It changed, created or removed another file, tracked or untracked, or it removed one of its own. The line is also raised when what the round changed could not be told. The run halts with the red check's reason. Nothing is restored.
 
-**What to do.** Run `git diff <id>` to see what the round changed in files git tracks. A file git does not track is listed there as deleted whether or not it changed, and a file the round created is not listed: read what an untracked file held before the round with `git show <id>:<path>`, and find new files with `git status`. Undo what should not stand, then fix the failing tests yourself.
+**What to do.** The line names the paths and a `git diff <before> <after>` command over two recorded trees, which shows all the round changed, untracked files included. When only the tree before the round is named, read a file as it was with `git show <id>:<path>`. Undo what should not stand, then fix the failing tests yourself.
+
+If the named file is a report or a cache that your test suite writes, such as `coverage/` or a JUnit file, add it to `.gitignore`. The round's agent runs the tests, so a report that git sees refuses every round. A file git ignores is not compared.
 
 ### `TEST REPAIR CHANGED NOTHING`
 
@@ -1122,7 +1124,7 @@ The round's agent changed none of its files and gave the reason in the line, mos
 
 ### `TEST REPAIR NOT TRIED`
 
-The run was red and could not plan a repair round on evidence, so it halts as a red check does. The line gives the cause: the run started below the repository's top; what was untracked at the start, or is untracked now, could not be listed; the run created more test files than the `test repair files` row of `interlock limits`; the red check gave no total or no skipped count to hold a repair to; or git could not record the tree. A red run that created no test file raises nothing.
+The run was red and could not plan a repair round on evidence, so it halts as a red check does. The line gives the cause: the run started below the repository's top; what was untracked at the start, or is untracked now, could not be listed; a new test file is there and no lane of the run reported writing it; the run created more test files than the `test repair files` row of `interlock limits`; the red check gave no total or no skipped count to hold a repair to; or git could not record the tree. A red run that created no test file raises nothing.
 
 **What to do.** Fix the failing tests yourself, or run `/interlock:fix-tests`.
 
