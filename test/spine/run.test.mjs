@@ -104,6 +104,7 @@ function repo(name = 'add-thing', over = {}) {
   execFileSync('git', ['init', '-q', '.'], { cwd: root })
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: root })
   execFileSync('git', ['config', 'user.name', 'test'], { cwd: root })
+  execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: root })
   execFileSync('git', ['add', '-A'], { cwd: root })
   execFileSync('git', ['commit', '-qm', 'init'], { cwd: root })
   return { root, change: name }
@@ -3292,8 +3293,8 @@ const THREE_GROUPS = {
 
 const srcOf = id => `src/mod${id.replace('.', '')}.ts`
 
-/** A repo whose profile names a unit command, so verification actually plans. */
-function verifiableRepo(classified = THREE_GROUPS) {
+/** A repo whose profile names a unit command, so verification actually plans. `before` runs ahead of `run start`. */
+function verifiableRepo(classified = THREE_GROUPS, before = () => {}) {
   const ids = classified.tasks.map(t => t.id)
   const { root, change } = repo('add-thing', {
     tasks: `# Tasks\n\n${ids.map(id => `- [ ] ${id} Edit ${srcOf(id)}`).join('\n')}\n`
@@ -3302,23 +3303,29 @@ function verifiableRepo(classified = THREE_GROUPS) {
     version: 1,
     unit: { command: 'node --test', cwd: '.', single_file: 'node --test <path>' }
   })
+  before(root)
   const started = run(root, ['run', 'start', '--change', change, '--mode', 'waves']).step
   file(root, '.claude/ship/classified.json', classified)
   return { root, change, batch: run(root, [...started.then.argv]).step }
 }
 
-/** Report every lane in `batch` as ok, having really touched a source file, except the `failed` ids. */
-function completeBatch(root, batch, failed = []) {
+/**
+ * Report every lane in `batch` as ok, having really touched a source file, except the `failed` ids.
+ * The first task also writes and reports each path of `wrote`.
+ */
+function completeBatch(root, batch, failed = [], wrote = []) {
   assert.equal(batch.action, 'run-batch', 'completeBatch was handed something that dispatches no lanes')
   for (const task of batch.lanes.flat()) {
     file(root, srcOf(task.id), `export const v = '${task.id}'\n`)
   }
+  for (const path of wrote) file(root, path, "import 'node:test'\n// expects a\n")
+  const first = batch.lanes.flat()[0].id
   return run(root, [...batch.then.argv], {
     results: batch.spawns.map((_, i) => ({
       tasks: batch.lanes[i].map(t => failed.includes(t.id) ? { id: t.id, outcome: 'failed', error: 'could not build' } : ({
         id: t.id,
         outcome: 'ok',
-        filesChanged: [srcOf(t.id)],
+        filesChanged: t.id === first ? [srcOf(t.id), ...wrote] : [srcOf(t.id)],
         handoff: {
           schema: 'interlock.wave-handoff/1',
           taskId: t.id,
@@ -4920,10 +4927,10 @@ function measureUnit(root, command, exitCode, record) {
  * The check after its first wave was green, which is what a second look holds the final count to;
  * `single` leaves that wave out, and `measured` is the command the final run's line records.
  */
-function timedOutFinal(over = {}, { single = false, measured = 'node --test', before = () => {} } = {}) {
+function timedOutFinal(over = {}, { single = false, measured = 'node --test', before = () => {}, wrote = [] } = {}) {
   const r = verifiableRepo({ tasks: THREE_GROUPS.tasks.filter(t => t.group <= (single ? 1 : 2)) })
   file(r.root, 'test/slow.test.mjs', "import 'node:test'\n")
-  let final = completeBatch(r.root, r.batch)
+  let final = completeBatch(r.root, r.batch, [], wrote)
   if (!single) {
     assert.equal(final.context, 'inter-wave')
     const green = [{ results: [{ kind: 'unit', exitCode: 0, total: 9, passed: 9, failed: 0, skipped: 0 }] }]
@@ -6686,6 +6693,7 @@ function linkedWorktree(name = 'add-thing') {
   gitIn(main, ['init', '-q', '-b', 'main'])
   gitIn(main, ['config', 'user.email', 'test@example.com'])
   gitIn(main, ['config', 'user.name', 'test'])
+  gitIn(main, ['config', 'commit.gpgsign', 'false'])
   gitIn(main, ['add', '-A'])
   gitIn(main, ['commit', '-qm', 'init'])
   const worktree = join(main, '.claude', 'worktrees', 'w1')
@@ -14841,4 +14849,349 @@ test('run manifest — every step and the close note what is untracked, so a fil
   } finally {
     cleanup(root)
   }
+})
+
+// --- the repair round after a red final check (spec: ship/test-repair) --------
+
+const NEW_TEST = 'test/new.test.mjs'
+const OLD_TEST = 'test/old.test.mjs'
+const FIXED_TEST = "import 'node:test'\n// expects b\n"
+const RED_REPAIRABLE = { exitCode: 1, passed: 38, failed: 2, failures: ['new > one', 'new > two'] }
+
+/** One unit result of 40 tests, green unless `over` says otherwise. An undefined field is not reported. */
+const unitResult = over => ({ results: [{ results: [{ kind: 'unit', exitCode: 0, total: 40, passed: 40, failed: 0, skipped: 0, ...over }] }] })
+const judgeCheck = (root, step, over) => run(root, [...step.then.argv], unitResult(over)).step
+const repairLines = step => (step.banners || []).filter(b => /^TESTS? REPAIR/.test(b))
+
+/** A run at its final check: `test/old.test.mjs` is tracked, and a lane wrote and reported each path of `wrote`. */
+function atFinal({ wrote = [NEW_TEST] } = {}) {
+  const tracked = root => {
+    file(root, OLD_TEST, "import 'node:test'\n")
+    execFileSync('git', ['add', OLD_TEST], { cwd: root })
+  }
+  const { root, batch } = verifiableRepo({ tasks: THREE_GROUPS.tasks.filter(t => t.group === 1) }, tracked)
+  const final = completeBatch(root, batch, [], wrote)
+  assert.equal(final.context, 'final')
+  return { root, final }
+}
+
+/** Do what the round's agent did, and judge the round. */
+function answerRound(root, round, { edit = r => file(r, NEW_TEST, FIXED_TEST), repaired = [{ path: NEW_TEST, why: 'the fixture lacked a path' }], left = [] } = {}) {
+  assert.equal(round.context, 'test-repair', JSON.stringify(round.banners))
+  edit(root)
+  return run(root, [...round.then.argv], { results: [{ repaired, left }] }).step
+}
+
+/** Drive a run through a repair of its new test to the final check that follows. */
+function afterRepair() {
+  const { root, final } = atFinal()
+  const again = answerRound(root, judgeCheck(root, final, RED_REPAIRABLE))
+  assert.equal(again.action, 'verify-final', JSON.stringify(again.banners))
+  assert.equal(again.context, 'final')
+  return { root, again }
+}
+
+/** Judge the check after a repair with `over`, and hand the step to `check`. */
+function checkedAfterRepair(over, check) {
+  const { root, again } = afterRepair()
+  try {
+    check(judgeCheck(root, again, over), root)
+  } finally {
+    cleanup(root)
+  }
+}
+
+test('Round, happy path — a red final check in a run that created a test file gets the round', () => {
+  const { root, final } = atFinal()
+  try {
+    const round = judgeCheck(root, final, RED_REPAIRABLE)
+    assert.equal(round.action, 'verify-final')
+    assert.equal(round.context, 'test-repair')
+    assert.equal(round.spawns.length, 1)
+    assert.deepEqual(round.then.argv, ['run', 'judge', '--context', 'test-repair'])
+    assert.ok(readFileSync(join(root, round.spawns[0].promptPath), 'utf8').includes(NEW_TEST))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('Round, failure — a run that created no test file halts as before', () => {
+  const { root, final } = atFinal({ wrote: [] })
+  try {
+    const halted = judgeCheck(root, final, RED_REPAIRABLE)
+    assert.equal(halted.action, 'halt')
+    assert.match(halted.reason, /unit suite is red/)
+    assert.deepEqual(repairLines(halted), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('Round, edge case — the round is not given twice', () => {
+  checkedAfterRepair(RED_REPAIRABLE, halted => {
+    assert.equal(halted.action, 'halt', JSON.stringify(halted.banners))
+    assert.match(halted.reason, /unit suite is red/)
+    assert.deepEqual(repairLines(halted), [])
+  })
+})
+
+test('Round, edge case — a check the second look answered gets no round', () => {
+  const { root, step } = timedOutFinal({}, { wrote: [NEW_TEST] })
+  try {
+    assert.equal(step.context, 'second-look', JSON.stringify(step.banners))
+    measureUnit(root, 'node --test test/slow.test.mjs', 1, SECOND_LOOK_RECORD)
+    const halted = run(root, [...step.then.argv], { results: [{ files: [] }] }).step
+    assert.equal(halted.action, 'halt')
+    assert.deepEqual(repairLines(halted), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('Round, edge case — a check whose second look was refused gets no round', () => {
+  const { root, step } = timedOutFinal({ errors: 1 }, { wrote: [NEW_TEST] })
+  try {
+    assert.equal(step.action, 'halt', JSON.stringify(step.banners))
+    assert.match(step.reason, /unit suite is red/)
+    assert.ok(step.banners.some(b => b.startsWith('SECOND LOOK NOT TAKEN:')), JSON.stringify(step.banners))
+    assert.deepEqual(repairLines(step), [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('Refused, failure — an existing test rewritten through the shell refuses the repair', () => {
+  const { root, final } = atFinal()
+  try {
+    const round = judgeCheck(root, final, RED_REPAIRABLE)
+    const halted = answerRound(root, round, { edit: r => file(r, OLD_TEST, 'rewritten by a shell command\n') })
+    assert.equal(halted.action, 'halt', 'no final check runs')
+    assert.match(halted.reason, /unit suite is red/)
+    assert.ok(repairLines(halted).some(b => b.startsWith('TEST REPAIR REFUSED:') && b.includes(OLD_TEST)), JSON.stringify(halted.banners))
+    assert.equal(readFileSync(join(root, OLD_TEST), 'utf8'), 'rewritten by a shell command\n')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('Nothing, happy path — tests the agent judged right are left and the halt stands', () => {
+  const { root, final } = atFinal()
+  try {
+    const round = judgeCheck(root, final, RED_REPAIRABLE)
+    const halted = answerRound(root, round, {
+      edit: () => {},
+      repaired: [],
+      left: [{ test: 'new > one', why: 'the test pins its scenario and the code is wrong' }]
+    })
+    assert.equal(halted.action, 'halt')
+    assert.match(halted.reason, /unit suite is red/)
+    assert.deepEqual(repairLines(halted), ['TEST REPAIR CHANGED NOTHING: the test pins its scenario and the code is wrong'])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('Shown, edge case — a repair that ends in a halt is still in the summary', () => {
+  checkedAfterRepair(RED_REPAIRABLE, (halted, root) => {
+    const closed = runAny(root, [...halted.then.argv]).step
+    assert.match(closed.summary, /TESTS REPAIRED: test\/new\.test\.mjs /)
+  })
+})
+
+test('Again, happy path — a green check after the repair goes on to the commit', () => {
+  checkedAfterRepair({}, commit => assert.equal(commit.action, 'commit', JSON.stringify(commit.banners)))
+})
+
+test('Again, failure — a check that is red again halts with its own reason', () => {
+  checkedAfterRepair({ exitCode: 1, passed: 39, failed: 1, failures: ['new > one'] }, halted => {
+    assert.equal(halted.action, 'halt')
+    assert.match(halted.reason, /unit suite is red/)
+    assert.doesNotMatch(halted.reason, /repair/)
+  })
+})
+
+test('Again, failure — a repaired suite with fewer tests halts though it is green', () => {
+  checkedAfterRepair({ total: 38, passed: 38 }, halted => {
+    assert.equal(halted.action, 'halt', JSON.stringify(halted.banners))
+    assert.match(halted.reason, /38 tests.*40 tests.*may not remove/)
+  })
+})
+
+test('Again, failure — a repaired suite that skips more halts though it is green', () => {
+  checkedAfterRepair({ passed: 38, skipped: 2 }, halted => {
+    assert.equal(halted.action, 'halt', JSON.stringify(halted.banners))
+    assert.match(halted.reason, /with 2 skipped.*with 0 skipped/)
+  })
+})
+
+test('Again, edge case — a check after the repair that reports no count halts', () => {
+  checkedAfterRepair({ total: undefined, passed: undefined, failed: undefined, skipped: undefined }, halted => {
+    assert.equal(halted.action, 'halt', JSON.stringify(halted.banners))
+    assert.match(halted.reason, /could not be held to its size/)
+  })
+})
+
+test('Again, failure — a check after the repair with no skipped count halts', () => {
+  checkedAfterRepair({ skipped: undefined }, halted => {
+    assert.equal(halted.action, 'halt', JSON.stringify(halted.banners))
+    assert.match(halted.reason, /could not be held to its size.*skipped/)
+  })
+})
+
+test('Again, edge case — a check after the repair that is skipped halts', () => {
+  const { root, again } = afterRepair()
+  try {
+    const head = headOf(root)
+    rmSync(join(root, '.claude/ship/vplan-final.json'))
+    const halted = judgeCheck(root, again, {})
+    assert.equal(halted.action, 'halt', JSON.stringify(halted.banners))
+    assert.match(halted.reason, /could not be held to its size/)
+    assert.equal(headOf(root), head)
+  } finally {
+    cleanup(root)
+  }
+})
+
+/** Every failure of the check is a timeout, one of them in the repaired file. */
+const TIMED_OUT = {
+  exitCode: 1, passed: 39, failed: 1, failedFiles: 1, errors: 0, failures: ['saves'],
+  timedOut: [`${NEW_TEST} > saves: Test timed out in 5000ms.`]
+}
+
+test('No look, failure — a check after the repair that is red on timeouts alone halts', () => {
+  checkedAfterRepair(TIMED_OUT, halted => {
+    assert.equal(halted.action, 'halt', 'no second look is emitted, and no commit')
+    assert.match(halted.reason, /unit suite is red/)
+    const said = halted.banners.filter(b => b.startsWith('SECOND LOOK NOT TAKEN:'))
+    assert.equal(said.length, 1, JSON.stringify(halted.banners))
+    assert.match(said[0], /a repair changed test files.*test\/new\.test\.mjs/)
+  })
+})
+
+test('No look, failure — timeouts alone do not pass a suite that the repair made smaller', () => {
+  checkedAfterRepair({ ...TIMED_OUT, total: 38, passed: 37 }, halted => {
+    assert.equal(halted.action, 'halt', 'no timed-out file is run alone')
+    assert.match(halted.reason, /unit suite is red.*38 tests.*40 tests/)
+  })
+})
+
+test('Edge case — a red unit suite answered by a repair round commits nothing until a check passes', () => {
+  const { root, final } = atFinal()
+  try {
+    const head = headOf(root)
+    const round = judgeCheck(root, final, RED_REPAIRABLE)
+    assert.equal(round.context, 'test-repair')
+    const again = answerRound(root, round)
+    assert.equal(again.action, 'verify-final', 'the gate is evaluated again before any commit step')
+    assert.equal(headOf(root), head)
+    assert.equal(judgeCheck(root, again, {}).action, 'commit')
+  } finally {
+    cleanup(root)
+  }
+})
+
+const stopsGuide = () => readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+const guideEntry = name => new RegExp(`^### \`${name}\`\n\n\\S`, 'm')
+
+test('Guide, happy path — a person who searches for a line finds it', () => {
+  const docs = stopsGuide()
+  for (const name of ['TESTS REPAIRED', 'TEST REPAIR REFUSED', 'TEST REPAIR CHANGED NOTHING', 'TEST REPAIR NOT TRIED']) {
+    assert.match(docs, guideEntry(name))
+  }
+  const look = docs.split(/^### /m).find(entry => entry.startsWith('`SECOND LOOK PASSED`'))
+  assert.match(look, /check after a repair round gets no second look/)
+})
+
+// --- the signing check at run start (spec: ship/commit-signing) ---------------
+
+const SIGNS = `cat >/dev/null
+printf '\\n[GNUPG:] SIG_CREATED D 1 8 00 1 ABCD\\n' >&2
+printf -- '-----BEGIN PGP SIGNATURE-----\\nstub\\n-----END PGP SIGNATURE-----\\n'`
+const REFUSES = `cat >/dev/null
+echo 'stub signer: the key is locked' >&2
+exit 2`
+// Longer than the probe waits.
+const SLEEPS = `sleep ${LIMITS.signingProbeTimeoutMs / 1000 + 2}`
+
+/** A ready change whose repository signs commits through a stub, set after its first commit. */
+function signingRepo(signer) {
+  const { root, change } = repo()
+  const started = join(root, '.git', 'signer-started')
+  const program = join(root, '.git', 'signer.sh')
+  writeFileSync(program, `#!/bin/sh\n: > '${started}'\n${signer}\n`)
+  chmodSync(program, 0o755)
+  for (const [key, value] of [['commit.gpgsign', 'true'], ['gpg.format', 'openpgp'], ['gpg.program', program]]) {
+    execFileSync('git', ['config', key, value], { cwd: root })
+  }
+  return { root, change, signerStarted: () => existsSync(started) }
+}
+
+/** `run start` with `flags` against `r`, and the signing lines of the step it returns. */
+function startSigning(r, flags = []) {
+  const { step } = runAny(r.root, ['run', 'start', '--change', r.change, ...flags])
+  const said = [step.reason || '', ...(step.banners || [])].filter(b => /^(?:CANNOT SIGN|SIGNING NOT PROBED):/.test(b))
+  return { step, said }
+}
+
+test('Start, failure — a run that cannot sign stops before the planner', () => {
+  const r = signingRepo(REFUSES)
+  try {
+    const { step } = startSigning(r)
+    assert.equal(step.action, 'halt', JSON.stringify(step))
+    assert.match(step.reason, /^CANNOT SIGN: .*the key is locked.*--no-commit/)
+    assert.deepEqual(step.spawns, [])
+    assert.doesNotMatch(readFileSync(join(r.root, 'openspec/changes', r.change, 'tasks.md'), 'utf8'), /\[x\]/)
+  } finally {
+    cleanup(r.root)
+  }
+})
+
+test('Start, edge case — a probe that could not be made is said and the run goes on', () => {
+  const r = signingRepo(SLEEPS)
+  try {
+    const { step, said } = startSigning(r)
+    assert.equal(step.action, 'classify')
+    assert.equal(step.spawns[0].label, 'plan-waves')
+    assert.equal(said.length, 1, JSON.stringify(step.banners))
+    assert.match(said[0], /^SIGNING NOT PROBED: the signer did not answer/)
+  } finally {
+    cleanup(r.root)
+  }
+})
+
+test('Start, happy path — a run that can sign, and one that need not, raise nothing', () => {
+  const signs = signingRepo(SIGNS)
+  const unsigned = repo()
+  try {
+    for (const r of [signs, unsigned]) {
+      const { step, said } = startSigning(r)
+      assert.equal(step.action, 'classify')
+      assert.deepEqual(said, [])
+    }
+    assert.equal(signs.signerStarted(), true, 'the signing repository was probed')
+  } finally {
+    cleanup(signs.root)
+    cleanup(unsigned.root)
+  }
+})
+
+/** A run that makes no commit starts on a machine that cannot sign, and asks for no signature. */
+function startsUnprobed(flag) {
+  const r = signingRepo(REFUSES)
+  try {
+    const { step, said } = startSigning(r, [flag])
+    assert.equal(step.action, 'classify', JSON.stringify(step))
+    assert.deepEqual(said, [])
+    assert.equal(r.signerStarted(), false)
+  } finally {
+    cleanup(r.root)
+  }
+}
+
+test('No commit, happy path — `--no-commit` starts on a machine that cannot sign', () => startsUnprobed('--no-commit'))
+
+test('No commit, edge case — `--apply-only` is not probed', () => startsUnprobed('--apply-only'))
+
+test('Guide, happy path — both lines are headings with an entry', () => {
+  for (const name of ['CANNOT SIGN', 'SIGNING NOT PROBED']) assert.match(stopsGuide(), guideEntry(name))
 })

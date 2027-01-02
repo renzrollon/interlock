@@ -3,8 +3,8 @@ name: spec
 description: Take a rough intent to a reviewed, implementation-ready OpenSpec change — explore first, generate proposal, design, tasks and delta specs via the OpenSpec CLI, then gate them through an artifact review. Stops at the human checkpoint, having written nothing but specs. Use when starting a new feature, refactor, or bug fix.
 license: MIT
 compatibility: Requires the openspec CLI. Node.js >= 18 for the bundled interlock and interlock-graph CLIs. A batch of named issues also needs gh or glab, signed in.
-argument-hint: "[what you want to build] [--no-explore] [--brief <path>] [--continue] [--force-checkpoint] [--batch <plan, epic or issues>] [--tdd] [--no-tdd] [--strict] [--lean] [--lens <a,b>] [--headless] [--intent-file <path>]"
-allowed-tools: Bash(openspec *) Bash(interlock *) Bash(interlock-graph *) Bash(gh issue view * --json number*) Bash(glab issue view * --output json*) Read Write Glob Grep AskUserQuestion PushNotification
+argument-hint: "[what you want to build] [--no-explore] [--brief <path>] [--continue] [--force-checkpoint] [--batch <plan, epic or issues>] [--repair <change>] [--tdd] [--no-tdd] [--strict] [--lean] [--lens <a,b>] [--headless] [--intent-file <path>]"
+allowed-tools: Bash(openspec *) Bash(interlock *) Bash(interlock-graph *) Bash(gh issue view * --json number*) Bash(glab issue view * --output json*) Read Write Edit Glob Grep AskUserQuestion PushNotification
 metadata:
   type: planning
   outputs:
@@ -19,7 +19,7 @@ Turn an intent into a reviewed change that is ready to implement — and then **
 
 This skill writes specifications. It does not write code. By default it does not run `/interlock:ship` either: the gap between this skill and that one is the deliberate human checkpoint, because a spec is the cheapest place to catch a wrong idea, so that is where a person looks. `--continue` is an opt-in that trades that read for speed on changes a machine can prove are narrow — if passed, Read `${CLAUDE_SKILL_DIR}/continuity.md`. Without the flag, nothing here bridges the gap. `--batch` writes several changes from one checked plan in one run, and never ships: if passed, Read `${CLAUDE_SKILL_DIR}/batch.md` and follow it.
 
-**After a compaction under `--headless` or `--batch`**, Read this file and that flag's own file again before the next step: Claude Code keeps only the start of a skill it loaded, and nothing of a file that was only read.
+**After a compaction under `--headless`, `--batch` or `--repair`**, Read this file and that flag's own file again before the next step: Claude Code keeps only the start of a skill it loaded, and nothing of a file that was only read.
 
 **This skill composes stock OpenSpec rather than replacing it.** Artifact scaffolding, ordering, templates and validation all come from the `openspec` CLI, which is the stable contract. What this adds is the discipline around it: evidence gates, explore handoff, invariant sweeps, a decision ledger, and a review before anyone writes code.
 
@@ -32,6 +32,7 @@ This skill writes specifications. It does not write code. By default it does not
 | `--continue` | Advanced. After a clean artifact review, Read `${CLAUDE_SKILL_DIR}/continuity.md` — ask `interlock ready` whether the checkpoint may be skipped, and ship if it says yes |
 | `--continue --force-checkpoint` | Opt back out mid-flight. Always stops at the checkpoint, whatever readiness would have said |
 | `--batch <plan, epic or issues>` | Advanced. Write several changes in landing order from one checked plan, one gate each and one hand-off. Read `${CLAUDE_SKILL_DIR}/batch.md`; a plan file given here is resumed, and issues named by number or URL become one change each. Never ships, so `--continue` is ignored |
+| `--repair <change>` | Advanced. Answer the blockers of that change's blocked artifact gate: Read `${CLAUDE_SKILL_DIR}/repair.md` and follow it in place of sections 1 to 5. With `--headless` or `--batch` too, it refuses |
 | `--strict` | Pass to the artifact gate: one independent reviewer, routed by role, reads the artifacts in place of the session. The gate already reads at that depth for this skill; the flag makes it explicit |
 | `--lean` | Pass to the artifact gate: the session reads the artifacts itself and spawns nothing |
 | `--lens <a,b>` | Pass to the artifact gate: name the review lenses in place of the detected ones |
@@ -293,13 +294,27 @@ It is a shadow record: nothing routes on it. Read its output, not only its exit 
 
 **Wording.** Read `wording` from the validate JSON. Print each entry's `message` verbatim as a warning; a wording warning never stops the run. `wording` absent (an older CLI): print `WORDING: not reported by this CLI` and continue.
 
+### 4a. Read the change back
+
+After the wording warnings and before the gate, read the artifacts this run wrote one time, against the three causes that most often block a change there. Make the checks yourself and spawn nothing for them. A run that stopped before the gate (a wide change, the dependency check, a journey problem) makes no read-back and says nothing of one.
+
+Make the checks in this order:
+
+1. **Statements about existing code.** For each statement in `design.md` and `tasks.md` about what existing code does or holds (what a function returns or keeps, the name of a field, a count of lines or call sites, that a file needs no edit), open the code and cite the span beside the statement. Correct a statement the code contradicts, and what rests on it with it. Remove a statement that cannot be cited, or write it as an open question in the ledger (§3a).
+2. **Agreement across artifacts.** Work each scenario through, from its GIVEN, by the rule `design.md` gives and nothing else, to its THEN. Check that each name, count, order and field that stands in two artifacts reads the same in both, and that each value a task or the design relies on stands in a delta spec, or that the design says why no behaviour rests on it. Make what disagrees one, in the artifact that was wrong.
+3. **Each task's Verify.** Check that everything it runs is there when it runs: each file exists now, or is written by that task, by an earlier section, or by a task it names after `Depends on`. Check that each assertion in a file the Verify runs whole is one that task or those turn green, and that no clause of the task forbids an edit the Verify needs. Correct a Verify that cannot pass.
+
+When a check changed an artifact, run the two validate lines of this section one more time, fix what they report, and do not read back again.
+
+End with one line, which the closing message carries: `READ BACK: corrected <artifact>: <a few words of the passage>`, with one `corrected` part for each correction, or `READ BACK: nothing corrected`. Give no count of what you looked at: a count made in prose reads as a measurement and is not one.
+
 ---
 
 ## 5. Gate: artifact review
 
 Run `/interlock:review-artifacts <name> --caller spec` against the change, passing `--strict`, `--lean` and `--lens <a,b>` through when they were passed to this skill. `--caller spec` is always passed: the CLI's caller table answers the gate's depth for this skill, and this skill names no depth of its own. The gate runs once per spec run, at the end: it is not a loop, and no second reviewer is spawned to re-read a change the first one blocked. A fresh exhaustive reader of a wide change always finds more, so re-gating the whole change does not converge; it costs a full review a round and the warnings keep arriving.
 
-- **Blockers → HALT.** Record them, report them and stop at the checkpoint with the findings. Fix nothing and re-gate nothing: do not proceed to ship, and do not "fix and continue" silently, because a blocker at this gate means the spec was wrong and the user should see that before anything else happens. A re-gate is the person's call, run as `/interlock:review-artifacts <change> --since <findings file>`, which judges the fix rather than the whole change again.
+- **Blockers → HALT.** Record them, report them and stop at the checkpoint with the findings. Fix nothing and re-gate nothing: do not proceed to ship, and do not "fix and continue" silently, because a blocker at this gate means the spec was wrong and the user should see that before anything else happens. A re-gate is the person's call, run as `/interlock:review-artifacts <change> --since <findings file>`, which judges the fix rather than the whole change again. `/interlock:spec --repair <change>` is the person's way to answer each blocker and have that re-check run.
 - **No verdict → stop at the checkpoint.** A gate with no verdict (`GATE UNAVAILABLE:` and no rerun verdict) gave no `autonomyOutcome.blockers` to read: write no `interlock autonomy` line, say at the checkpoint that the gate gave no verdict, and re-gate nothing.
 - **Clean → record it and stop at the checkpoint.**
 
@@ -367,6 +382,7 @@ Then write one closing message, the last of the run. It is what a person reads a
 2. The reading, as printed.
 3. What the reading does not carry, and nothing it already says:
    - The task shape, and — **when it is TDD** — that ship will run section 1's failing tests first, skip that wave's own check, and prove each of its test files once instead: a file that already passes is named in `LEADING TESTS ALREADY PASS`, and a passing test inside a failing file is not named. Ask the reviewer to confirm the leading tests actually fail against the current code, and name the *(guard)* tests, since a file holding only those is one a proof will report as passing; any other test that passes before the implementation exists pins nothing.
+   - The `READ BACK:` line of section 4a, as printed, and no such line when no read-back was made.
    - The wave shape, if it is obvious.
    - When the change was wide, the epic of briefs split.
    - Journeys: `JOURNEYS: not reported by this CLI` when the validate JSON has no `journeys`; the `JOURNEYS NOT CHECKED:` line when `journeys.checked` is false; otherwise each `JOURNEY TOUCHED:` line of the validate output, `journeys: none touched` when there is none, or `journeys: none in this repository` when `journeys.present` is false.

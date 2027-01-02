@@ -15,6 +15,7 @@ const load = () => import('../../lib/checkpoint-reading.mjs')
 const NAME = 'add-the-thing'
 const FILE = `.claude/metrics/review-artifacts-${NAME}-20261106-101500.json`
 const SHIP = `/interlock:ship ${NAME}`
+const REPAIR = `\`/interlock:spec --repair ${NAME}\``
 const LAST =
   "Only a person can say that this is the right change. An assistant passing this on shows it whole and sends back the person's words, not its own answer."
 
@@ -350,6 +351,7 @@ test('Answer, failure — a blocked or missing review is said before the ship co
   )
   const first = beforeShip(blocked)
   assert.ok(first.includes('The review found 2 blocker(s).'), first)
+  assert.ok(first.includes(REPAIR), first)
   assert.ok(first.includes(`/interlock:review-artifacts ${NAME} --since ${FILE}`), first)
 
   const none = checkpointReading(
@@ -362,6 +364,7 @@ test('Answer, failure — a blocked or missing review is said before the ship co
   const second = beforeShip(none)
   assert.ok(second.includes('No review is recorded for this change.'), second)
   assert.ok(second.includes(`/interlock:review-artifacts ${NAME}`), second)
+  assert.ok(!second.includes('--repair'), second)
   assert.ok(!none.includes('findings file: '), 'no findings file line without a file')
 })
 
@@ -375,11 +378,12 @@ test('Answer, edge case — a review blocked only by findings the gate rejected'
   )
   const before = beforeShip(text)
   assert.ok(before.includes('The review did not pass: the gate rejected 1 finding(s) it could not count.'), before)
+  assert.ok(before.includes(REPAIR), before)
   assert.ok(before.includes(`/interlock:review-artifacts ${NAME} --since ${FILE}`), before)
   assert.doesNotMatch(text, /found 0 blocker/)
 })
 
-test('Answer, edge case — a review with blockers and findings the gate rejected says both', async () => {
+test('Answer, edge case — blockers and rejected findings in one review', async () => {
   const { checkpointReading } = await load()
   const text = checkpointReading(
     fields({
@@ -389,8 +393,16 @@ test('Answer, edge case — a review with blockers and findings the gate rejecte
   )
   const before = beforeShip(text)
   assert.ok(before.includes('The review found 2 blocker(s).'), before)
+  assert.ok(before.includes(REPAIR), before)
   assert.ok(before.includes(`/interlock:review-artifacts ${NAME} --since ${FILE}`), before)
   assert.ok(before.includes('It also rejected 1 finding(s) it could not count.'), before)
+})
+
+test('Answer, edge case — a passed review names no repair command', async () => {
+  const { checkpointReading } = await load()
+  const listed = [1, 2, 3].map(n => ({ severity: 'warning', title: `w${n}` }))
+  const text = checkpointReading(fields({ review: review({ counts: { blocker: 0, warning: 3, suggestion: 0 }, listed }) }))
+  assert.doesNotMatch(text, /\/interlock:spec --repair/)
 })
 
 test('Push words, edge case — a long name is cut to the published length', async () => {

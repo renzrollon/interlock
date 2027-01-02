@@ -456,6 +456,7 @@ export function makeRepo(over = {}) {
   execFileSync('git', ['init', '-q', '.'], { cwd: root })
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: root })
   execFileSync('git', ['config', 'user.name', 'test'], { cwd: root })
+  execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: root })
   execFileSync('git', ['add', '-A'], { cwd: root })
   execFileSync('git', ['commit', '-qm', 'init'], { cwd: root })
   // A tasks.md nothing can write: the work happens, the checkbox cannot be
@@ -571,6 +572,8 @@ export function defaultResponses() {
     // which actually clears something cans its own.
     'remediate-': { ok: true },
     handoff: { ok: true, manualTestPlan: false, skipReason: 'backend only' },
+    // The repair round after a red final check: it changes nothing, so the halt stands.
+    'test-repair': { repaired: [], left: [] },
     commit: { ok: true, sha: 'deadbee' },
     replan: { revised: false }
   }

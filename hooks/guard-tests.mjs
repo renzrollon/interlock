@@ -23,6 +23,14 @@
 // be read leaves the `.test.`/`.spec.` filename rule alone: the run had a
 // profile, so test files exist, and the filename shape needs no roots. A
 // manifest that records no path changes nothing.
+//
+// One allowance: while the manifest records an open test repair round
+// (`testRepair.open`), the `fix-tests` stage allows the round's own files
+// (`testRepair.files`) and names them when it denies another test file. The list
+// is read from the manifest, never found by running version control. A manifest
+// that cannot be read, records no round or holds a closed one allows nothing.
+// The guard is not the proof of what a round changed: the CLI's tree comparison
+// is.
 
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -43,6 +51,23 @@ import {
 const GUARD = 'guard-tests'
 const BLOCKED_STAGES = new Set(['remediation', 'fix-tests'])
 
+/** The run's manifest, or null when there is none that can be read as JSON. */
+function readManifest(root) {
+  try {
+    const value = JSON.parse(readFileSync(join(root, SHIP_DIR, 'run.json'), 'utf8'))
+    return value && typeof value === 'object' ? value : null
+  } catch {
+    return null
+  }
+}
+
+/** The files of the manifest's open test repair round; empty when there is none. */
+function openRepairFiles(root) {
+  const round = readManifest(root)?.testRepair
+  if (round?.open !== true || !Array.isArray(round.files)) return []
+  return round.files.every(f => typeof f === 'string') ? round.files : []
+}
+
 /**
  * The test profile the run recorded at start, read through the manifest's
  * `testProfilePath`. `recorded: false` when there is no manifest or it records
@@ -53,13 +78,7 @@ const BLOCKED_STAGES = new Set(['remediation', 'fix-tests'])
  * @returns {{ recorded: boolean, profile: object|null, reason?: string }}
  */
 function recordedTestProfile(root) {
-  let manifest
-  try {
-    manifest = JSON.parse(readFileSync(join(root, SHIP_DIR, 'run.json'), 'utf8'))
-  } catch {
-    return { recorded: false, profile: null }
-  }
-  const path = manifest && typeof manifest === 'object' ? manifest.testProfilePath : null
+  const path = readManifest(root)?.testProfilePath
   if (typeof path !== 'string' || !path) return { recorded: false, profile: null }
   try {
     const value = JSON.parse(readFileSync(resolve(root, path), 'utf8'))
@@ -99,10 +118,15 @@ try {
   if (!isTestPath(target, roots, root)) allow() // not a test file → allow (source repair is expected)
 
   const rel = relPosix(root, target) || target
+  const round = stage === 'fix-tests' ? openRepairFiles(root) : []
+  if (round.includes(rel)) allow(`${GUARD}: allowed ${rel}, a file of the open test repair round`)
+  const only = round.length
+    ? ` The open test repair round may change only these test files: ${round.map(f => f.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ')).join(', ')}.`
+    : ''
   deny(
     `${GUARD}: editing the test file ${rel} is blocked during the ${stage} stage — ` +
       `a run making a failing check pass must fix the code under test, not weaken the check. ` +
-      `If the test itself is wrong, stop the run and correct it outside remediation.`,
+      `If the test itself is wrong, stop the run and correct it outside remediation.${only}`,
     { guard: GUARD, path: rel, stage }
   )
 } catch (err) {

@@ -325,6 +325,7 @@ export const INVENTORY = [
   { bin: I, argv: ['note', 'derive', '--findings', '{in}/blocker.json', '--change', CHANGE, '--json'], codes: [0] },
   { bin: I, argv: ['checkpoint', CHANGE, '--json'], codes: [0], keys: ['change', 'artifacts', 'ledger', 'validate', 'gate', 'findings'], check: r => (stepOf(r).artifacts.length === 4 ? '' : 'not four artifacts') },
   { bin: I, argv: ['checkpoint', CHANGE, '--read', '--json'], codes: [0], keys: ['reading', 'push'] },
+  { bin: I, argv: ['checkpoint', CHANGE, '--blockers', '--json'], codes: [0], keys: ['gateReading', 'blockers', 'undecided', 'carried', 'changed', 'lines'] },
   { bin: I, argv: ['notify', 'checkpoint', CHANGE], codes: [0], check: r => (/^checkpoint: .* nothing is sent$/m.test(r.stdout) ? '' : 'no local checkpoint line') },
   // What a change builds on. The fixture declares nothing, so the check and the order read; the
   // two writers are run on what they refuse (an entry for the change itself, a base never recorded),
@@ -707,6 +708,7 @@ function prepare(scratch, repo) {
   git('init', '-q', '.')
   git('config', 'user.email', 't@e.x')
   git('config', 'user.name', 't')
+  git('config', 'commit.gpgsign', 'false')
   git('add', '-A')
   git('commit', '-qm', 'init')
   put('src/a.mjs', 'export const x = 1\nexport const y = 2\n')

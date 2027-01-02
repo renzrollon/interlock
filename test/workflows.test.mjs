@@ -776,6 +776,7 @@ function acpShipRepo({ tasks = [{ id: '1.1', tier: 2, model: 'sonnet', path: 'RE
   execFileSync('git', ['init', '-q', '.'], { cwd: root })
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: root })
   execFileSync('git', ['config', 'user.name', 'test'], { cwd: root })
+  execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: root })
   execFileSync('git', ['add', '-A'], { cwd: root })
   execFileSync('git', ['commit', '-qm', 'init'], { cwd: root })
   return { root, change }
@@ -937,6 +938,7 @@ function runnerRepo({
   execFileSync('git', ['init', '-q', '.'], { cwd: root })
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: root })
   execFileSync('git', ['config', 'user.name', 'test'], { cwd: root })
+  execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: root })
   execFileSync('git', ['add', '-A'], { cwd: root })
   execFileSync('git', ['commit', '-qm', 'init'], { cwd: root })
   return { root, change }
@@ -1975,6 +1977,34 @@ test('RED_PROOF_BANNER_PREFIXES: every banner prefix of the red proof has a docs
   assert.deepEqual(missing, [], `a banner prefix with no \`### \` heading in docs/04-when-it-stops.md: ${missing.join(', ')}`)
   // The check itself: a doc without a heading for one is caught.
   const first = RED_PROOF_BANNER_PREFIXES[0].replace(/:$/, '')
+  const without = docs.replace(new RegExp(`^### .*\`?${first}\`?.*$`, 'm'), '### something else')
+  assert.ok(!new RegExp(`^### .*\`?${first}\`?`, 'm').test(without))
+})
+
+test('TEST_REPAIR_BANNER_PREFIXES: every banner prefix of the repair round has a docs/04 heading', async () => {
+  // Imported inside the test so a missing module fails this test by name, not the whole file at link time.
+  const { TEST_REPAIR_BANNER_PREFIXES } = await import('../lib/run-test-repair.mjs')
+  const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  assert.equal(TEST_REPAIR_BANNER_PREFIXES.length, 4)
+  assert.ok(TEST_REPAIR_BANNER_PREFIXES.every(p => /^[A-Z][A-Z ]+:$/.test(p)), 'each prefix is capitals ending in a colon')
+  const missing = TEST_REPAIR_BANNER_PREFIXES.map(p => p.replace(/:$/, '')).filter(name => !new RegExp(`^### .*\`?${name}\`?`, 'm').test(docs))
+  assert.deepEqual(missing, [], `a banner prefix with no \`### \` heading in docs/04-when-it-stops.md: ${missing.join(', ')}`)
+  // The check itself: a doc without a heading for one is caught.
+  const first = TEST_REPAIR_BANNER_PREFIXES[0].replace(/:$/, '')
+  const without = docs.replace(new RegExp(`^### .*\`?${first}\`?.*$`, 'm'), '### something else')
+  assert.ok(!new RegExp(`^### .*\`?${first}\`?`, 'm').test(without))
+})
+
+test('SIGNING_BANNER_PREFIXES: every banner prefix of the signing check has a docs/04 heading', async () => {
+  // Imported inside the test so a missing module fails this test by name, not the whole file at link time.
+  const { SIGNING_BANNER_PREFIXES } = await import('../lib/commit-signing.mjs')
+  const docs = readFileSync(join(ROOT, 'docs', '04-when-it-stops.md'), 'utf8')
+  assert.equal(SIGNING_BANNER_PREFIXES.length, 2)
+  assert.ok(SIGNING_BANNER_PREFIXES.every(p => /^[A-Z][A-Z ]+:$/.test(p)), 'each prefix is capitals ending in a colon')
+  const missing = SIGNING_BANNER_PREFIXES.map(p => p.replace(/:$/, '')).filter(name => !new RegExp(`^### .*\`?${name}\`?`, 'm').test(docs))
+  assert.deepEqual(missing, [], `a banner prefix with no \`### \` heading in docs/04-when-it-stops.md: ${missing.join(', ')}`)
+  // The check itself: a doc without a heading for one is caught.
+  const first = SIGNING_BANNER_PREFIXES[0].replace(/:$/, '')
   const without = docs.replace(new RegExp(`^### .*\`?${first}\`?.*$`, 'm'), '### something else')
   assert.ok(!new RegExp(`^### .*\`?${first}\`?`, 'm').test(without))
 })

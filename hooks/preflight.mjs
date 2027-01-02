@@ -146,8 +146,11 @@ async function handOffSessionEnv() {
 function run() {
   let raw
   try {
+    // The mark keeps the doctor from asking for a signature at every session start
+    // (ship/commit-signing). A variable, not a flag: an older CLI ignores it.
     raw = execInterlock(interlockBin(), ['doctor', '--json'], {
       cwd: process.cwd(),
+      env: { ...process.env, INTERLOCK_SESSION_START: '1' },
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 20000

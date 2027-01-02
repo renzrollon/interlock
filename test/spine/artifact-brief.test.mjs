@@ -32,6 +32,8 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { recordBase } from '../../lib/depends.mjs'
+import { findingId } from '../../lib/findings.mjs'
+import { readLedger } from '../../lib/ledger.mjs'
 import { LIMITS } from '../../lib/limits.mjs'
 import { COLUMNS } from '../../lib/notes.mjs'
 import { assembleDomainContext } from '../../lib/prompts/domain-context.mjs'
@@ -1078,4 +1080,82 @@ test('a base whose specs/ links out of the root is on BASES: and is not handed t
   assert.doesNotMatch(r.stdout, /openspec\/changes\/alpha\/specs/)
   assert.doesNotMatch(r.stdout, SCOPE_SENTENCE)
   assert.ok(!r.stdout.includes('OUTSIDE-MARKER') && !r.stdout.includes(outside))
+})
+
+// =============================================================================
+// The owner's rejects (spec `spec/gate-repair`, design 4)
+// =============================================================================
+
+const FLAG_BLOCKER = {
+  dimension: 'artifacts',
+  severity: 'blocker',
+  file: `openspec/changes/${CHANGE}/tasks.md`,
+  line: 3,
+  title: 'The flag cannot repeat',
+  description: 'The parser keeps the last one.'
+}
+
+/**
+ * A repository whose `--since` file holds `findings` (a string is written as it
+ * is) and whose ledger holds `rows` of `[id, resolution, evidence]`, each one the
+ * ledger audit accepts.
+ */
+function rejectRepo(sub, { findings = [FLAG_BLOCKER], rows = [] } = {}) {
+  const decisions =
+    `# Decisions — ${CHANGE}\n\n| id | question | class | resolution | evidence |\n|----|----|----|----|----|\n` +
+    rows.map(([id, resolution, evidence]) => `| ${id} | q | agent_resolved | ${resolution} | ${evidence} |\n`).join('')
+  const design = `# Design\n\n## Context\n\n${rows.map(r => r[0]).join(' and ')} are recorded here.\n`
+  const repo = makeRepo(sub, {
+    files: { [`openspec/changes/${CHANGE}/decisions.md`]: decisions, [`openspec/changes/${CHANGE}/design.md`]: design }
+  })
+  const since = join(repo.root, '.claude', 'metrics', SINCE_NAME)
+  const text = typeof findings === 'string' ? findings : JSON.stringify({ dimension: 'artifacts', findings })
+  put(repo.root, `.claude/metrics/${SINCE_NAME}`, text)
+  assert.deepEqual(readLedger(repo.root, CHANGE).rows.filter(r => !r.valid), [], 'every row of the fixture is valid')
+  return { ...repo, since }
+}
+
+const evidenceFor = (finding, file = SINCE_NAME) => `human decision 2027-01-02; ${findingId(finding)} in ${file}`
+const rejectedIn = out => linesOf(openingOf(out), 'OWNER REJECTED:')
+
+test('Reject, happy path — a rejected blocker is named with its row', () => {
+  const repo = rejectRepo('reject-row', { rows: [['D12', 'reject: that path is admin-only', evidenceFor(FLAG_BLOCKER)]] })
+  const out = sinceBrief(repo)
+  const line = `OWNER REJECTED: ${findingId(FLAG_BLOCKER)} · The flag cannot repeat · row D12`
+  assert.deepEqual(rejectedIn(out), [line])
+  const block = openingOf(out).split('\n')
+  assert.ok(block[block.indexOf(line) - 1].startsWith('RE-GATE:'), 'right after the RE-GATE: line')
+})
+
+test('Reject, failure — a row for an older file, and one without `human decision`, name nothing', () => {
+  const other = { ...FLAG_BLOCKER, title: 'No Verify line' }
+  const repo = rejectRepo('reject-unmatched', {
+    findings: [FLAG_BLOCKER, other],
+    rows: [
+      ['D12', 'reject: no', evidenceFor(FLAG_BLOCKER, 'review-artifacts-demo-change-20261101-120000.json')],
+      ['D13', 'reject: no', `default: ${findingId(other)} in ${SINCE_NAME}`]
+    ]
+  })
+  assert.deepEqual(rejectedIn(sinceBrief(repo)), [])
+})
+
+test('Reject, edge case — an accept, and a brief without `--since`, print no such line', () => {
+  const other = { ...FLAG_BLOCKER, title: 'No Verify line' }
+  const accepted = rejectRepo('reject-accept', { rows: [['D12', 'accept: repeat it', evidenceFor(FLAG_BLOCKER)]] })
+  assert.deepEqual(rejectedIn(sinceBrief(accepted)), [])
+  const whole = rejectRepo('reject-whole', { findings: [other], rows: [['D13', 'reject: no', evidenceFor(other)]] })
+  assert.deepEqual(linesOf(printed(whole), 'OWNER REJECTED:'), [])
+})
+
+test('Reject, edge case — a reject carried by an earlier re-gate is carried again', () => {
+  const title = 'Rejected by the owner: The flag cannot repeat'
+  const repo = rejectRepo('reject-carried', { findings: [{ ...FLAG_BLOCKER, severity: 'warning', title }] })
+  assert.deepEqual(rejectedIn(sinceBrief(repo)), [`OWNER REJECTED: carried · ${title}`])
+})
+
+test('Reject, failure — a findings file that cannot be read is said', () => {
+  const repo = rejectRepo('reject-unread', { findings: '{ not json' })
+  const lines = rejectedIn(sinceBrief(repo))
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /^OWNER REJECTED: not read \(.*JSON.*\)$/)
 })

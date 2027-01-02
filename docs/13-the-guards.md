@@ -142,6 +142,8 @@ The hook is not changed for any of these. The run now watches for them itself, f
 
 The run's own state files are not protected. An agent that rewrites the run manifest or the snapshot at `.claude/ship/test-gate.json` can hide a change from this watch. The watch itself does not wait on them: it reads the profile, the snapshot and each test file without blocking on a FIFO and up to a published read cap (`interlock limits`), and a file it will not read is named. It reads a test file only when the file's directory resolves inside the repository, and a snapshot path outside the repository is counted and not read, so a rewritten snapshot cannot make the watch read a file elsewhere. The run's other reads of the profile and of the manifest are not bounded this way. An edit made and undone inside one stage is also not seen, because the digests are equal. See [When it stops](04-when-it-stops.md#test-profile-changed) for each banner.
 
+**The test repair round.** While a run's manifest records an open test repair round, `guard-tests` allows an `Edit` or `Write` in `fix-tests` to a test file the manifest lists for that round. Every other test file is denied as before, and the denial names the round's files. `remediation` never reads the list, and a closed round, or a manifest with no round or that cannot be read, changes nothing. The guard is not the proof of what a round changed: a shell write passes it, and the manifest is a file an agent can write. The proof is the tree comparison the CLI makes between the tree recorded before the round and the tree after it.
+
 ## The fail-open rule
 
 When a guard cannot determine the stage — marker absent, unreadable, malformed, stale, or the process gone — the edit guards **allow** the tool call.

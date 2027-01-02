@@ -107,7 +107,27 @@ interlock validate <change-name>    # all three artifacts present, non-empty, re
 
 Or edit `design.md` or `tasks.md` yourself. They are plain markdown and `ship` reads whatever is on disk. Adding a missing consumer task or pinning a version by hand is faster than a full re-spec. Re-run `interlock validate <change-name>` afterwards. Nothing reviews a hand edit: `ship` does not compare the text with what the artifact review read. After an edit that changes what is built, run `/interlock:review-artifacts <change-name> --since <findings file>`; the reading names the file.
 
-**Blockers were reported.** `spec` halts and shows them rather than fixing and continuing, because a blocker at this gate means the spec was wrong and you should see that. Fix the cause, not the report.
+**Blockers were reported.** `spec` halts and shows them rather than fixing and continuing, because a blocker at this gate means the spec was wrong and you should see that. Fix the cause, not the report. [Answering a blocked review](#answering-a-blocked-review) is how.
+
+## Answering a blocked review
+
+```bash
+/interlock:spec --repair <change-name>
+```
+
+Run it in the same session or a new one: it reads the blockers from the saved review, so you paste nothing. `interlock checkpoint <change-name> --blockers` prints the same list without asking anything.
+
+It shows each blocker with a proposed fix and asks you one time. For each, answer:
+
+- **accept**: the proposed fix is applied. No reason is needed, and `accept` alone covers every blocker.
+- **reject**: nothing is changed for that blocker. Say why.
+- **redirect**: your instruction is applied in place of the proposed fix. Say what and why.
+
+You can add a `Protect:` line for what must not change, and a `Prove:` line for the check that would convince you. A fix that would change what you protect is asked about again.
+
+Nothing is edited until every blocker has an answer. A blocker your reply leaves open is asked about one more time, and if it is still open the repair stops with no file changed. Each answer is then written to `decisions.md` as a row that names you, the date, the blocker and the review file, before any other file changes. The warnings and suggestions of that review are left for you to ask for.
+
+The fix is checked by one scoped re-review. A blocker you rejected is not raised as a blocker again there: it is carried as a warning titled `Rejected by the owner:` that names your row. A later review of the whole change reads the change anew and may raise it again. The repair starts no ship run, and it does not run under `--headless` or `--batch`, where nobody can answer.
 
 ## When it looks right
 

@@ -45,6 +45,8 @@ On blockers, read `interlock limits` and take the row `headless gate fix rounds`
 
 When `interlock limits` exits non-zero, or prints no such row, fix nothing. Print one line that begins `HEADLESS FIX ROUNDS UNAVAILABLE:` with the first line of its output, and end as on a blocker.
 
+Nobody decides a finding here: a headless run rejects no blocker and writes no row whose evidence holds `human decision`.
+
 **Before each re-gate**, check the fixed change as section 4 of SKILL.md does: both validate lines and the dependency check, then the scenario check above. Correct what they name, because a fix that drops a living scenario or breaks a delta is one the runner refuses to build. A change that has come out wide gets no re-gate: print its `CHANGE WIDE:` lines and end as that section says.
 
 **`RE-GATE REWORK:`** in a re-gate's opening lines says that a full gate is the owner's call. Nobody is there to make it, so run none: the scoped re-gate stands, and the line goes into the last line of the hand-off.
