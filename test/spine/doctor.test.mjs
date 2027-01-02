@@ -2953,3 +2953,162 @@ test('the plugin row fails naming cli/interlock when that file is absent from th
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// ---------------------------------------------------------------------------
+// The commit-signing row (spec: ship/commit-signing)
+// ---------------------------------------------------------------------------
+
+/** A project that passes every other row, in a git work tree, with its doctor options. */
+function signingProject(dir, extra = {}) {
+  gitInit(dir)
+  file(dir, 'openspec/config.yaml', 'project: test\n')
+  file(dir, '.claude/testing/profile.json', PROFILE)
+  file(dir, '.claude/settings.json', ALL_ALLOWED)
+  return baseOpts(dir, extra)
+}
+
+/** Make the repository sign its commits with a stub; `started` says whether the stub ever ran. */
+function signsWith(dir, body) {
+  const marker = join(dir, 'signer-started')
+  const program = file(dir, 'signer.sh', `#!/bin/sh\n: > '${marker}'\n${body}\n`)
+  chmodSync(program, 0o755)
+  for (const [key, value] of [
+    ['user.name', 'Test'],
+    ['user.email', 'test@example.invalid'],
+    ['gpg.format', 'openpgp'],
+    ['gpg.program', program],
+    ['commit.gpgsign', 'true']
+  ]) {
+    assert.equal(spawnSync('git', ['config', key, value], { cwd: dir }).status, 0, `git config ${key}`)
+  }
+  return { started: () => existsSync(marker) }
+}
+
+/** A probe that records that it was asked; a case that must not ask asserts on `asked`. */
+function countingProbe(result = { answer: 'can sign', detail: '' }) {
+  const asked = []
+  return { asked, probeSigning: (root, options) => { asked.push({ root, env: options.env }); return result } }
+}
+
+test('Row, happy path — a machine that can sign reads ok', () => {
+  const dir = tmp()
+  try {
+    const opts = signingProject(dir)
+    for (const [answer, said] of [['can sign', /a signed commit can be made/], ['not required', /not signed/]]) {
+      // A mark that is not `1` is no session start: the probe is made.
+      for (const mark of [undefined, '0']) {
+        const probe = countingProbe({ answer, detail: '' })
+        const env = mark === undefined ? opts.env : { ...opts.env, INTERLOCK_SESSION_START: mark }
+        const report = diagnose(dir, { ...opts, env, probeSigning: probe.probeSigning })
+        const row = byId(report, 'commit-signing')
+        assert.equal(row.status, 'ok', row.detail)
+        assert.match(row.detail, said)
+        // The probe reads the configuration of the root and the environment the doctor was given.
+        assert.deepEqual(probe.asked, [{ root: resolve(dir), env }])
+        const ids = report.checks.map(c => c.id)
+        assert.equal(ids.indexOf('commit-signing'), ids.indexOf('git') + 1)
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Row, failure — a machine that cannot sign fails the doctor', () => {
+  const dir = tmp()
+  try {
+    const opts = signingProject(dir)
+    signsWith(dir, "cat >/dev/null\necho 'stub signer: the key is locked' >&2\nexit 2")
+    const env = { ...opts.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+    const report = diagnose(dir, { ...opts, env })
+    const row = byId(report, 'commit-signing')
+    assert.equal(row.status, 'fail', row.detail)
+    assert.match(row.evidence.join('\n'), /the key is locked/)
+    assert.match(row.fix, /signing key or agent reachable.*turn commit signing off.*`interlock doctor` again/)
+    assert.equal(report.ok, false, '`interlock doctor` exits 1 on this')
+    assert.deepEqual(report.failures, ['commit-signing'])
+    assert.match(formatDoctor(report), /the key is locked/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Row, edge case — a probe that could not be made warns and gates nothing', () => {
+  const dir = tmp()
+  try {
+    const probe = countingProbe({ answer: 'not established', detail: 'the signer did not answer within 5000 ms' })
+    const report = diagnose(dir, signingProject(dir, { probeSigning: probe.probeSigning }))
+    const row = byId(report, 'commit-signing')
+    assert.equal(row.status, 'warn')
+    assert.match(row.detail, /the signer did not answer within 5000 ms/)
+    assert.equal(report.ok, true, formatDoctor(report))
+    assert.deepEqual(report.failures, [])
+    assert.ok(report.warnings.includes('commit-signing'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Row, edge case — no work tree skips the row', () => {
+  const dir = tmp()
+  try {
+    const probe = countingProbe()
+    const report = diagnose(dir, baseOpts(dir, { probeSigning: probe.probeSigning }))
+    assert.equal(byId(report, 'git').status, 'fail')
+    assert.equal(byId(report, 'commit-signing').status, 'skip')
+    assert.deepEqual(probe.asked, [])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+/** The doctor's options as the SessionStart hook makes them, over a git that reads no global setting. */
+function atSessionStart(opts) {
+  return { ...opts.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', INTERLOCK_SESSION_START: '1' }
+}
+
+test('Session, happy path — the hook\'s doctor starts no signing program', () => {
+  const dir = tmp()
+  try {
+    const probe = countingProbe()
+    const opts = signingProject(dir, { probeSigning: probe.probeSigning })
+    const signer = signsWith(dir, 'exit 2')
+    const report = diagnose(dir, { ...opts, env: atSessionStart(opts) })
+    const row = byId(report, 'commit-signing')
+    assert.equal(row.status, 'skip', row.detail)
+    assert.match(row.detail, /`interlock doctor` run by hand/)
+    assert.match(row.detail, /`interlock run start`/)
+    assert.deepEqual(probe.asked, [])
+    assert.equal(signer.started(), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Session, edge case — a repository that does not sign reads ok at session start', () => {
+  const dir = tmp()
+  try {
+    const probe = countingProbe()
+    const opts = signingProject(dir, { probeSigning: probe.probeSigning })
+    const row = byId(diagnose(dir, { ...opts, env: atSessionStart(opts) }), 'commit-signing')
+    assert.equal(row.status, 'ok', row.detail)
+    assert.deepEqual(probe.asked, [])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Session, edge case — a setting git cannot read warns at session start with git\'s message', () => {
+  const dir = tmp()
+  try {
+    const probe = countingProbe()
+    const opts = signingProject(dir, { probeSigning: probe.probeSigning })
+    assert.equal(spawnSync('git', ['config', 'commit.gpgsign', 'perhaps'], { cwd: dir }).status, 0)
+    const row = byId(diagnose(dir, { ...opts, env: atSessionStart(opts) }), 'commit-signing')
+    assert.equal(row.status, 'warn', row.detail)
+    assert.match(row.detail, /bad boolean/)
+    assert.deepEqual(probe.asked, [])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

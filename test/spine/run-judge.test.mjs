@@ -447,6 +447,12 @@ test('checkLabel: the final check is "final check" whatever the state', () => {
   )
 })
 
+test('checkLabel: a second look and a repair round are each named, not read as a check between waves', () => {
+  const state = { cursor: { waveIndex: 0 }, waves: [{ group: 3, kind: 'impl' }] }
+  assert.equal(checkLabel('second-look', state), 'second look')
+  assert.equal(checkLabel('test-repair', state), 'test repair')
+})
+
 test('checkLabel: an inter-wave check names its wave, the test wave by kind', () => {
   const state = (wave, verifyFailures = 0) => ({ cursor: { waveIndex: 0 }, waves: [wave], verifyFailures })
   assert.equal(checkLabel('inter-wave', state({ group: 2, kind: 'impl' })), 'check after wave 2')

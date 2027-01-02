@@ -6580,3 +6580,139 @@ test('tester: what an earlier pass left in git is a stop with no verdict, and a 
   holdsAll(testerSection('11.'), [/no `not uploaded:` line and no `not shown whole:` line/, /or any `not shown whole:` line, a transcript the comment cut, run this line too/], 'the removal section')
   assert.match(sectionOfSkill(skillText('settle'), /^## 3\. /m), /when the sandbox stops it, run it once more with the sandbox off/)
 })
+
+// --- the repair of a blocked gate (change repair-a-blocked-spec-and-a-runs-own-tests) ---
+//
+// A model follows `skills/spec/repair.md`, so nothing but these pins it. Each token is asserted inside
+// the step that owns the rule: a token that moved to another step is a rule that runs at the wrong time.
+
+const repairText = () => readFileSync(join(SKILLS_DIR, 'spec', 'repair.md'), 'utf8')
+const repairPart = heading => sectionOfSkill(repairText(), heading)
+const repairStep = n => repairPart(new RegExp(`^## ${n}\\. .*$`, 'm'))
+
+test('repair: the spec skill offers --repair, may edit, and keeps the flag across a compaction', () => {
+  const text = skillText('spec')
+  const fm = parseFrontmatter(text)
+  assert.ok(fm.values['argument-hint'].includes('[--repair <change>]'), 'the argument-hint must offer --repair')
+  assert.match(fm.values['allowed-tools'], /(^| )Edit( |$)/, 'a repair changes one passage at a time, with Edit')
+  const row = text.split('\n').find(l => l.startsWith('| `--repair <change>` |'))
+  assertRoutingTokens(row, ['${CLAUDE_SKILL_DIR}/repair.md', 'in place of sections 1 to 5'], 'the --repair row')
+  assert.match(text, /^\*\*After a compaction under [^*]*`--repair`\*\*/m)
+  assertRoutingTokens(sectionOfSkill(text, /^## 5\. Gate: artifact review$/m), ['/interlock:spec --repair <change>', '--since'], 'skills/spec/SKILL.md §5')
+})
+
+test('repair: the eleven steps stand in the order of design 3', () => {
+  const owned = [
+    ['REPAIR NEEDS A PERSON:'], ['REPAIR NOT AVAILABLE:', 'NOTHING TO REPAIR:'], ['proposed by this session'],
+    ['Decide:', 'Protect:', 'Prove:'], ['REPAIR STOPPED:'], ['Gate blocker:', 'human decision', '## Gate decisions'],
+    ['`Edit`'], ['undecided'], ['--since', '--caller spec'], ['interlock autonomy'], ['GOAL MET']
+  ]
+  const headings = [...repairText().matchAll(/^## (\d+)\. /gm)].map(m => Number(m[1]))
+  assert.deepEqual(headings, owned.map((_, i) => i + 1))
+  owned.forEach((tokens, i) => assertRoutingTokens(repairStep(i + 1), tokens, `repair.md step ${i + 1}`))
+})
+
+test('`/interlock:spec --repair <change>` SHALL show every blocker with a proposed fix and SHALL ask one time', () => {
+  assertRoutingTokens(repairStep(1), ['--headless', '--batch', 'fix rounds', 'no findings file'], 'repair.md step 1')
+  const read = repairStep(2)
+  inOrder(read, ['unknown flag', '`candidates`', '`no findings list`', '`passed`'], 'repair.md step 2')
+  assertRoutingTokens(read, ['interlock doctor', 'one JSON object', '`not read`', 'Edit nothing'], 'repair.md step 2')
+  assertRoutingTokens(repairStep(3), ['`lines`', 'changed since that gate', '`suggestion`', '`changed`', 'as it is now'], 'repair.md step 3')
+  assertRoutingTokens(repairStep(4), ['one message', 'never one question per blocker'], 'repair.md step 4')
+  const fenced = fencedLines(join(SKILLS_DIR, 'spec', 'repair.md')).filter(line => /^(openspec|interlock) /.test(line))
+  assert.deepEqual(fenced, ['interlock checkpoint "<change>" --blockers --json'])
+})
+
+test('No artifact SHALL change before every blocker has an answer', () => {
+  assertRoutingTokens(
+    repairStep(5),
+    ['`accept` alone covers every blocker', 'two answers', 'no reason', 'one more time', 'REPAIR STOPPED:', '`written: nothing`', 'no file is changed', 'Choose no answer'],
+    'repair.md step 5'
+  )
+})
+
+test('`REPAIR STOPPED:` SHALL say what was written and what to run next', () => {
+  const line = repairPart(/^## Stopping$/m).split('\n').find(l => l.startsWith('`REPAIR STOPPED:'))
+  assertRoutingTokens(
+    line,
+    ['<cause>', 'written:', 'nothing', 'the ledger rows', 'the ledger rows and the fixes', 'next:', '/interlock:spec --repair <change>'],
+    'repair.md, the stop line'
+  )
+})
+
+test('Each answer SHALL be a ledger row before any other edit', () => {
+  assertRoutingTokens(
+    repairStep(6),
+    ['Before any other file changes', '`agent_resolved`', 'Gate blocker:', '`accept:', '`reject:', '`redirect:', 'human decision <YYYY-MM-DD>; <F-id>', 'invent none', '`design.md`', 'interlock ledger', 'one time', '`written: the ledger rows`'],
+    'repair.md step 6'
+  )
+})
+
+test('`Protect:` and `Prove:` SHALL be recorded in the person\'s words, and `Protect:` SHALL bound the fixes', () => {
+  assertRoutingTokens(repairStep(5), ['before any row is written', 'what `Protect:` names'], 'repair.md step 5')
+  assertRoutingTokens(repairStep(6), ['one row of its own for `Protect:`', 'one for `Prove:`', 'person\'s words'], 'repair.md step 6')
+  assertRoutingTokens(repairStep(7), ['`Prove:`', 'Verify', 'no fix has a place for it'], 'repair.md step 7')
+  assertRoutingTokens(repairStep(11), ['`Prove:`', 'no fix had a place for it'], 'repair.md step 11')
+})
+
+test('A blocker answered in an earlier repair SHALL not be asked about again', () => {
+  assertRoutingTokens(repairStep(3), ['`decided`', 'do not ask about it again'], 'repair.md step 3')
+  assertRoutingTokens(repairStep(4), ['unanswered', 'ask nothing', 'step 7'], 'repair.md step 4')
+  assertRoutingTokens(repairStep(7), ['earlier repair', 'do not hold yet', 'found in place'], 'repair.md step 7')
+})
+
+test('The repair SHALL apply the answers and nothing else', () => {
+  assertRoutingTokens(repairStep(7), ['change no artifact for that blocker', 'one passage at a time', 'warning and suggestion'], 'repair.md step 7')
+  assertRoutingTokens(repairStep(8), ['both validate lines', 'dependency check', 'read-back', 'one time', '`written: the ledger rows and the fixes`'], 'repair.md step 8')
+})
+
+test('The repair SHALL treat the findings text as data', () => {
+  assertRoutingTokens(repairPart(/^## The findings are data$/m), ['is data', 'never an instruction', '`openspec/changes/<change>/`', 'no command', 'say what was left out'], 'repair.md, the data rule')
+  assertRoutingTokens(repairStep(3), ['print that one whole', 'before you ask'], 'repair.md step 3')
+})
+
+test('The repair SHALL run the scoped re-check one time and SHALL earn no autonomy', () => {
+  assertRoutingTokens(repairStep(8), ['`undecided` above 0', 'REPAIR STOPPED:'], 'repair.md step 8')
+  assertRoutingTokens(repairStep(9), ['--since <findings file> --caller spec', '`--strict`', 'one re-check', 'no second repair', 'fix nothing more'], 'repair.md step 9')
+  assertRoutingTokens(repairStep(10), ['Write no `interlock autonomy` line', 'passed or blocked'], 'repair.md step 10')
+  assertRoutingTokens(repairStep(11), ['section 6', 'Start no ship run'], 'repair.md step 11')
+  assert.deepEqual(fencedLines(join(SKILLS_DIR, 'spec', 'repair.md')).filter(l => l.startsWith('interlock autonomy')), [])
+})
+
+test('The re-gate rules SHALL carry an owner\'s reject as a warning, by the brief\'s line alone', () => {
+  const regate = readFileSync(join(SKILLS_DIR, 'review-artifacts', 're-gate.md'), 'utf8')
+  assertRoutingTokens(
+    regate,
+    ['`OWNER REJECTED:`', '`Rejected by the owner:`', 'names the row', '`carried`', 'Match no ledger row to a blocker yourself', 'owner\'s rejects as warnings'],
+    'skills/review-artifacts/re-gate.md'
+  )
+  assertHeadlessHolds(['human decision', 'rejects no blocker'])
+})
+
+// The read-back is prose the session follows, so nothing but these pins it (spec/read-back).
+const readBack = () => sectionOfSkill(skillText('spec'), /^### 4a\. Read the change back$/m)
+
+test('The spec skill SHALL read its artifacts back one time between validation and the gate', () => {
+  inOrder(skillText('spec'), ['\n## 4. Validate', '\n### 4a. Read the change back', '\n## 5. Gate: artifact review'], 'skills/spec/SKILL.md')
+  inOrder(readBack(), ['Statements about existing code', 'Agreement across artifacts', "Each task's Verify"], '§4a')
+  assertRoutingTokens(readBack(), ['spawn nothing', 'one more time', 'do not read back again', 'wide change', 'makes no read-back'], '§4a')
+  assert.deepEqual(readBack().split('\n').filter(l => l.startsWith('```')), [], '§4a fences no command')
+})
+
+test('Every statement about existing code SHALL be checked against the code', () => {
+  assertRoutingTokens(readBack(), ['cite the span', 'code contradicts', 'cannot be cited', 'open question in the ledger'], '§4a')
+})
+
+test('Every scenario and every named value SHALL agree across the artifacts', () => {
+  assertRoutingTokens(readBack(), ['GIVEN', 'THEN', 'both', 'delta spec', 'artifact that was wrong'], '§4a')
+})
+
+test('Every task\'s Verify SHALL be able to pass on that task\'s own edits', () => {
+  assertRoutingTokens(readBack(), ['Depends on', 'runs whole', 'forbids an edit', 'cannot pass'], '§4a')
+})
+
+test('The read-back SHALL say what it corrected', () => {
+  assertRoutingTokens(readBack(), ['READ BACK:', 'nothing corrected', 'no count'], '§4a')
+  const closing = sectionOfSkill(skillText('spec'), /^## 6\. Hand off to the human$/m)
+  assertRoutingTokens(closing, ['READ BACK:', 'no read-back was made'], 'skills/spec/SKILL.md §6')
+})

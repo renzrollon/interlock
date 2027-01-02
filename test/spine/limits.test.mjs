@@ -226,6 +226,23 @@ test('formatLimits names every cap it prints', () => {
   assert.ok(text.endsWith('\n'))
 })
 
+test('the repair round\'s two caps are published and printed', () => {
+  const text = formatLimits()
+  for (const [label, value] of [
+    ['test repair files (max, per round)', LIMITS.maxTestRepairFiles],
+    ['test repair removed lines listed (max, per file)', LIMITS.testRepairLinesListed]
+  ]) {
+    assert.ok(Number.isInteger(value) && value > 0, label)
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    assert.match(text, new RegExp(`^\\s*${escaped}\\W+${value}\\s*$`, 'm'), `no row for ${label}`)
+  }
+})
+
+test('the signing probe\'s time bound is published and printed', () => {
+  assert.equal(LIMITS.signingProbeTimeoutMs, 5000)
+  assert.match(formatLimits(), /^\s*signing probe time \(max, per git call\)\W+5s\s*$/m)
+})
+
 // --- every printed cap is enforced by code (spec: ship/cap-authority) ------
 //
 // The failure this closes: `interlock limits` advertised two caps no code

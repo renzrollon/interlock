@@ -20,9 +20,11 @@ None of those are judgement calls, and none of them need a run to discover:
 interlock doctor
 ```
 
-It checks the Node version against both floors that apply (Interlock's, and the OpenSpec CLI's higher one), the installed plugin's workflow and agent types, `interlock` / `interlock-graph` / `openspec` / `git` on PATH, whether this project is an OpenSpec project and a git work tree, `.claude/testing/profile.json`, the permission allowlist, and whether every run-state directory can be written — each one where it lives, so from a linked worktree the trajectory directory is probed in the main checkout ([`CORPORA IN MAIN CHECKOUT`](#corpora-in-main-checkout-and-corpora-in-state-home)).
+It checks the Node version against both floors that apply (Interlock's, and the OpenSpec CLI's higher one), the installed plugin's workflow and agent types, `interlock` / `interlock-graph` / `openspec` / `git` on PATH, whether this project is an OpenSpec project and a git work tree, whether a signed commit can be made, `.claude/testing/profile.json`, the permission allowlist, and whether every run-state directory can be written — each one where it lives, so from a linked worktree the trajectory directory is probed in the main checkout ([`CORPORA IN MAIN CHECKOUT`](#corpora-in-main-checkout-and-corpora-in-state-home)).
 
 Two things about the allowlist check are worth knowing, because they are where a preflight normally lies to you. It derives the commands it requires rather than hardcoding them — the four the flow always shells out to, plus whatever your own test profile says this project runs — so a repo whose suite is `pnpm vitest run` is checked for `pnpm vitest run`. And a rule that exists but is *narrower* than the command it would have to permit (`Bash(interlock waves:*)` where the loop calls thirty subcommands) is reported as narrower, never counted as coverage.
+
+The signing row, `commit-signing`, comes right after the `git` row. Where commits here are signed, it makes the same probe `run start` makes ([`CANNOT SIGN`](#cannot-sign)): `ok` when git writes a signed commit into a temporary directory or commits are not signed, `fail` with git's message when git refuses, `warn` when no answer can be got, and `skip` when the `git` row failed. The session-start preflight asks for no signature: where commits are signed its row reads `skip`, and `interlock doctor` run by hand makes the probe.
 
 It exits 1 when something would stop an unattended run, prints the settings snippet that fixes it, and changes nothing itself.
 
@@ -32,14 +34,15 @@ On the same hosts a halt is also **told**: a notification names the change and t
 
 ## The loud halts
 
-`/interlock:ship` has four hard halts on the default (lean) path, plus two preconditions that stop it before it starts. `--review` / `--strict` adds a fifth halt: unresolved review blockers.
+`/interlock:ship` has four hard halts on the default (lean) path, plus three preconditions that stop it before it starts. `--review` / `--strict` adds a fifth halt: unresolved review blockers.
 
 | Condition | What it means | What to do |
 |---|---|---|
 | `interlock validate` exits non-zero | The change is not implementable: an artifact is missing or empty, `tasks.md` has no real checkbox tasks, or the change leaves a journey cite dangling (a `journey cite …` problem): it removes or renames a requirement a journey still cites, whether or not it writes that journey, or a journey it adds or modifies holds a cite that resolves to nothing or a malformed cite line | Run `interlock validate <change-name>` yourself and read the reason. Usually the change was never fully specced — go back to [the checkpoint](./02-the-checkpoint.md) or re-run `/interlock:spec`. A `journey cite …` problem on a change that was ready before is [a journey that reached the living specs since](#interlockspec-stops-too). |
+| A commit that cannot be signed | Commits here are signed, and git refused a signed commit when `run start` tried one, so the run would have failed at its last step ([`CANNOT SIGN`](#cannot-sign)). Not looked for under `--no-commit` or `--apply-only` | Set the signing right and start again, or start with `--no-commit` and commit the result yourself. |
 | Subagents unavailable | `ship` orchestrates and never implements inline — context isolation is the entire point, so it stops rather than falling back | Usually your own permission settings restrict the `Agent` tool. Allow it and re-run. Do not work around it by asking the model to implement in the main conversation. |
 | Unresolved blockers after two remediation rounds | `--review` / `--strict` only. The diff review found problems the fixers could not close in two passes. A round that leaves no findings list clears nothing: its blockers stand, and the run reaches this halt as if the round had fixed none ([below](#a-review-or-a-round-that-left-no-findings-list-and-review-work-file-not-cleared)) | Read the surviving findings. Two failed rounds usually means the design was wrong, not the code — consider re-speccing rather than a third round. A lean run never reaches this halt. |
-| Unit suite still red | Repair by root cause was capped and the suite did not go green. A run whose every failure is a timeout is looked at [one more time](#second-look-passed-second-look-failed-and-second-look-not-taken) first | Fix it yourself, or run `/interlock:fix-tests`. Note what `ship` did **not** do: it will not weaken a test, loosen an assertion, or narrow the suite to get green. |
+| Unit suite still red | Repair by root cause was capped and the suite did not go green. A run whose every failure is a timeout is looked at [one more time](#second-look-passed-second-look-failed-and-second-look-not-taken) first. A run that created a test file gets one [repair round](#tests-repaired) over the files it created before it halts | Fix it yourself, or run `/interlock:fix-tests`. Note what `ship` did **not** do: it will not weaken a test, loosen an assertion, or narrow the suite to get green. |
 | Build still red | The final gate ran the profile's `build.command` and it exited non-zero or ran past its time allowance. The build is skipped between waves as `final-gate-only`, and a project with no build command skips it with a stated reason | Run the build yourself and read its output. Nothing was committed. Set `build.timeout_ms` in the profile if the build is only slow. |
 | More than two task failures across waves | Enough tasks failed that the remaining plan is not trustworthy. A task that depends on one that failed is never dispatched and never counted ([`DEPENDENTS SKIPPED`](#dependents-skipped)), so one blocker cannot reach the cap through the tasks built on it | Read which tasks failed. Repeated failures in one area usually mean `tasks.md` was underspecified there. |
 | A trajectory line could not be written mid-run | A `run` step tried to append to `.claude/ship/runs/<runId>.jsonl` and the write did not land, so it halts **before** ticking any task and before the commit. The reason reads `trajectory append failed: <site>: <cause>`, where the site is the step that owed the line — `run-start`, `wave-state create`, `wave-state record-batch`, `wave-state record-verify`, `wave-state replan`, `agent-spawn`, `agent-result` or `cli-exit`. | Read the cause in the halt reason; it is the filesystem's own, usually a full disk or a `.claude/ship/runs` nothing can write to. Fix that and re-run. Nothing was ticked and nothing was committed, so the re-run starts from a truthful `tasks.md`. This is new: the live run path used to warn and continue, which produced exactly the artifact the trajectory exists to prevent — a run that ticked boxes, committed, and cannot be replayed. |
@@ -60,6 +63,18 @@ Not halts: every step ran, and the commit the run owed is not on record. The exi
 Neither prints on a run told not to commit (`--no-commit`, `--apply-only`), which closes as `SHIP COMPLETE` and exits `0`. The merge confidence block and the receipt are written as on any completed run; the receipt says `committed: false`, or `null` when it was never found out.
 
 The records say the same as the headline. The trajectory still ends in `run-complete`, because every step ran, and that event and the receipt carry `commitProblem: "refused"` or `"unknown"` with the reason; a run told not to commit carries neither. `interlock run-log follow` prints `complete, NOT COMMITTED: <reason>` or `complete, COMMIT UNKNOWN: <reason>`, and exits `0` as it does after a halt. The outcome record reads `ok: false` for a refused commit and `ok: null` for an unknown one, and [neither is a first pass](./11-the-indicators.md#first-pass-ship--source-receipt) in the report.
+
+### `CANNOT SIGN`
+
+A ship run ends in a commit. Where `commit.gpgsign` says that commits in this repository are signed, `run start` asks git to write one signed commit of the empty tree into a temporary directory, before anything is planned. The repository gains no object and no ref. When git refuses, the run halts with `CANNOT SIGN:` and git's own message, cut at the `commit refusal reason chars` row of `interlock limits`. The cause can be the signing key, the agent or the signing program, and it can be anything else git needs for a commit, such as a missing author identity. No task was run and none is ticked. A run with `--no-commit` or `--apply-only` is not checked.
+
+**What to do.** Read git's message and set that right, then start the run again. To go on without signing here, start with `--no-commit` and commit the result yourself.
+
+### `SIGNING NOT PROBED`
+
+The same check could not get an answer, and the run goes on. The banner gives the reason: the directory is not inside a git work tree, git could not be started, a git call failed before the signed commit was asked for, or the signer did not answer within the `signing probe time` row of `interlock limits`, as one that waits for a touch or a passphrase does not. Nothing says that the commit at the end will work.
+
+**What to do.** Nothing, if you expect to answer the signer when the commit is made. Otherwise run `interlock doctor` from the same shell and read its `commit-signing` row.
 
 ### Reading a `SHIP HALTED` run
 
@@ -1076,6 +1091,7 @@ The files nobody named count as passed, so the full run has to have been a whole
 - `SECOND LOOK PASSED`: every one of those files exited 0 on its own, so the run goes on to its commit. The gate saw no full green run, and nothing says it did: the unit status in the run's records is `timed-out-alone-green`, and [merge confidence](./15-merge-confidence.md) reads it as amber.
 - `SECOND LOOK FAILED`: the banner names each file that did not pass alone, with its exit code, or that no test was reported to pass in, because a runner can match no file and exit 0. Files changed or removed while the look ran come first in it; only a file that `HEAD` tracks or a lane reported writing counts, so a report the runner rewrites does not. A list that is cut says how many it left out. The halt stands, with the reason the full run gave.
 - `SECOND LOOK NOT TAKEN`: every failure the run named was a timeout and the look could not be made, so the run halts. The banner gives the cause:
+  - a [repair round](#tests-repaired) changed test files in this run. A check after a repair round gets no second look: it is judged on its one whole run of the suite. The banner names the repaired files and says which of them a timeout is in, so read that file's `TESTS REPAIRED:` line before the test profile;
   - the profile has no usable `unit.single_file`, or a timeout names no test file, or one whose path also ends another file's;
   - more files timed out than the bound, or they could take longer than the time bound;
   - the counts leave room for a failure nobody named: more test files failed than the timeouts are in, more tests failed or were cancelled than timeouts were named, a test failed under node:test (which counts a timeout as cancelled), the runner reported an error outside any test (vitest's `Errors`, a missed coverage threshold) or the report did not say, or the counts do not add up to the total;
@@ -1085,6 +1101,32 @@ The files nobody named count as passed, so the full run has to have been a whole
 One failure that is not a timeout, and there is no second look: the halt is the ordinary one, and no banner is added. Each failure is held to the timeouts by which test it is, never by how many there are. A pattern of the runners' own words decides what a timeout is, and an application's timeout (`ETIMEDOUT`, `Request timed out`, superagent's `Timeout of 5000ms exceeded`) is not one.
 
 **What to do.** Cap the test runner's workers for this machine, in the test profile: the runner's own variable for it in `unit.env`, or its flag in `unit.command`. The next run's gate then does not depend on a second look.
+
+### `TESTS REPAIRED`
+
+The final unit run was red and this run had created test files, so before halting it gave one agent one round to correct those files and no others: files that are untracked, were not there when the run started, and that a lane of this run reported writing. Each file the round changed is one line with the lines added and removed, the removed lines up to the `test repair removed lines listed` row of `interlock limits`, the agent's reason, and the work file `.claude/ship/test-repair.json`, which holds every removed and added line whole. The final check then runs again. It halts the run when it is red, when it counts fewer tests or more skipped tests than the red check did, when it gives no count, or when it is skipped. The line stands in the close's summary whether the run then commits or halts.
+
+**What to do.** Read the removed lines before you trust the commit. The suite's size is held, but an assertion weakened in place, in a file the run wrote, is not caught.
+
+### `TEST REPAIR REFUSED`
+
+The repair round may change its own test files and nothing else that git sees. It changed, created or removed another file, tracked or untracked, or it removed one of its own. The line is also raised when what the round changed could not be told. The run halts with the red check's reason. Nothing is restored.
+
+**What to do.** The line names the paths and a `git diff <before> <after>` command over two recorded trees, which shows all the round changed, untracked files included. When only the tree before the round is named, read a file as it was with `git show <id>:<path>`. Undo what should not stand, then fix the failing tests yourself.
+
+If the named file is a report or a cache that your test suite writes, such as `coverage/` or a JUnit file, add it to `.gitignore`. The round's agent runs the tests, so a report that git sees refuses every round. A file git ignores is not compared.
+
+### `TEST REPAIR CHANGED NOTHING`
+
+The round's agent changed none of its files and gave the reason in the line, most often that the test is right and the code is wrong. The suite is not run again and the run halts with the red check's reason.
+
+**What to do.** Take the reason as a lead and fix what the failing tests name.
+
+### `TEST REPAIR NOT TRIED`
+
+The run was red and could not plan a repair round on evidence, so it halts as a red check does. The line gives the cause: the run started below the repository's top; what was untracked at the start, or is untracked now, could not be listed; a new test file is there and no lane of the run reported writing it; the run created more test files than the `test repair files` row of `interlock limits`; the red check gave no total or no skipped count to hold a repair to; or git could not record the tree. A red run that created no test file raises nothing.
+
+**What to do.** Fix the failing tests yourself, or run `/interlock:fix-tests`.
 
 ### `TEST PROFILE CHANGED`
 

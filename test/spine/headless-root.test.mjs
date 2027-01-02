@@ -50,6 +50,7 @@ function repo(files = {}) {
   git(root, 'init', '-q', '-b', 'main')
   git(root, 'config', 'user.name', 'T')
   git(root, 'config', 'user.email', 't@example.com')
+  git(root, 'config', 'commit.gpgsign', 'false')
   for (const [path, text] of Object.entries({ 'src/a.js': 'a\n', ...files })) put(root, path, text)
   git(root, 'add', '-A')
   git(root, 'commit', '-qm', 'seed')

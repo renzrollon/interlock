@@ -40,7 +40,8 @@ const EARLIER = { total: 40, skipped: 0 }
 const look = (over, how = {}) =>
   planSecondLook({
     ...judged(over, how), profile: how.profile ?? PROFILE, root: '/repo', exists: how.exists ?? (() => true),
-    measured: how.measured ?? true, durationMs: how.durationMs, listing: how.listing, earlier: 'earlier' in how ? how.earlier : EARLIER
+    measured: how.measured ?? true, durationMs: how.durationMs, listing: how.listing, earlier: 'earlier' in how ? how.earlier : EARLIER,
+    repaired: how.repaired
   })
 
 // --- what counts as a timeout ---------------------------------------------------
@@ -349,6 +350,26 @@ test('timeouts that cannot be looked at again are refused with the reason, never
     assert.match(plan.refused, reason, JSON.stringify(over).slice(0, 80))
     assert.equal(plan.commands, undefined)
   }
+})
+
+test('after a repair, timeouts alone are refused in words that name the repaired file', () => {
+  // With no green check behind it the look would be refused anyway: the repair is said first.
+  const plan = look({}, { repaired: ['test/other.test.mjs'], earlier: null })
+  assert.match(plan.refused, /a repair changed test files in this run \(test\/other\.test\.mjs\)/)
+  assert.match(plan.refused, /no timeout names one of them/)
+  assert.equal(plan.commands, undefined)
+  assert.ok(look({}, { repaired: [] }).commands, 'a round that changed no file leaves the look as it was')
+})
+
+test('after a repair, the words say which repaired file a timeout is in', () => {
+  const { refused } = look({}, { repaired: ['test/other.test.mjs', 'test/b.test.mjs'] })
+  assert.match(refused, /\(test\/other\.test\.mjs, test\/b\.test\.mjs\)/)
+  assert.match(refused, /a timeout is in test\/b\.test\.mjs, so read the TESTS REPAIRED: line/)
+})
+
+test('after a repair, a failure that is not a timeout still answers null', () => {
+  const over = { timedOut: [HOOK, 'test/b.test.mjs > saves: AssertionError: expected 3 to be 4'] }
+  assert.equal(look(over, { repaired: ['test/b.test.mjs'] }), null)
 })
 
 // --- what decides it ------------------------------------------------------------

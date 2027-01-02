@@ -498,7 +498,7 @@ Usage:
   interlock run-log criteria [--run <id>] [--change <name>] [--json]
                                             Count recorded runs against the run
                                             criteria; reads only, exit 0
-  interlock checkpoint [change] [--read] [--json]
+  interlock checkpoint [change] [--read|--blockers] [--json]
                                             Print the spec checkpoint card; reads
                                             only, exit 0 when the change resolves
   interlock depends add <change> --on <base> --why "<why>" [--again]
@@ -924,7 +924,7 @@ doctor:
   higher one; the INSTALLED plugin's workflow, agent types and binaries
   (resolved from the plugin, never from the checkout you are standing in);
   interlock / interlock-graph on PATH; the openspec CLI and whether this project
-  is initialised; git and a work tree; ${TEST_PROFILE_PATH};
+  is initialised; git and a work tree; commit signing; ${TEST_PROFILE_PATH};
   the permission allowlist; and whether the run-state directories can be
   written.
   The allowlist check derives the commands it requires — the four the flow
@@ -1477,7 +1477,7 @@ function parseArgs(argv) {
     const key = a.slice(2)
     const next = argv[i + 1]
     // Boolean flags take no value.
-    if (BOOLEAN_FLAGS.has(key)) {
+    if (BOOLEAN_FLAGS.has(key) || (key === 'blockers' && out._[0] === 'checkpoint')) {
       out.flags[key] = true
       continue
     }
@@ -4536,8 +4536,8 @@ async function main() {
         }
       }
 
-      if (sub === 'judge' && !['inter-wave', 'final', 'red-proof', 'second-look'].includes(flags.context ?? 'final')) {
-        die(`--context must be inter-wave|final|red-proof|second-look (got "${flags.context}")`)
+      if (sub === 'judge' && !['inter-wave', 'final', 'red-proof', 'second-look', 'test-repair'].includes(flags.context ?? 'final')) {
+        die(`--context must be inter-wave|final|red-proof|second-look|test-repair (got "${flags.context}")`)
       }
 
       // The sequence guard. The manifest records the argv the last step named as

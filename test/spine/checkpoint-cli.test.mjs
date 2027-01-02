@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 
 import { QUESTIONS, OUTCOMES } from '../../lib/checkpoint-card.mjs'
 import { recordBase } from '../../lib/depends.mjs'
+import { findingId } from '../../lib/findings.mjs'
 import { serializeLedger } from '../../lib/ledger.mjs'
 import { printedCommands } from '../../lib/run-actions.mjs'
 
@@ -490,4 +491,50 @@ test('JSON, happy path — both fields beside the card\'s', () => {
   assert.ok(text.includes(WHY) && !/^push:/m.test(text), text)
   assert.equal(push, PUSH.slice('push: '.length))
   assert.equal(JSON.parse(reading([SHIP, '--read', '--json'], root)).push, null)
+})
+
+// --- the blockers, `--blockers` (change `repair-a-blocked-spec-and-a-runs-own-tests`, spec `gate-repair`) ---
+
+test('Blockers, failure — a change that does not resolve lists nothing', () => {
+  const { root } = fixture('add-the-thing')
+  const r = exec(['checkpoint', 'nope', '--blockers', '--root', root], tmp)
+  assert.equal(r.code, 1)
+  assert.match(r.stderr, /"nope" not found/)
+  assert.match(r.stderr, /add-the-thing/)
+  assert.equal(r.stdout, '')
+})
+
+test('JSON, happy path — the listing stands beside the card\'s fields', () => {
+  const { root, change } = atCheckpoint()
+  const blocker = title => ({ severity: 'blocker', file: 'design.md', line: 1, title, description: 'd' })
+  const file = writeFindings(root, SHIP, { dimension: 'artifacts', findings: [blocker('First'), blocker('Second')] })
+  writeFileSync(join(change, 'design.md'), '# D\n\nD1 is recorded here.\n')
+  writeFileSync(
+    join(change, 'decisions.md'),
+    serializeLedger(SHIP, [
+      { id: 'D1', question: 'Gate blocker: First', class: 'agent_resolved', resolution: 'accept', evidence: `${findingId(blocker('First'))} in ${file.split('/').at(-1)}` }
+    ])
+  )
+  const card = JSON.parse(reading([SHIP, '--json'], root))
+  const body = JSON.parse(reading([SHIP, '--blockers', '--json'], root))
+  const { gateReading, blockers, undecided, carried, changed, lines, ...rest } = body
+  assert.deepEqual(rest, card, "the card's fields stand unchanged")
+  assert.equal(gateReading, 'blocked')
+  assert.deepEqual(blockers.map(b => [b.title, b.decided]), [['First', 'D1'], ['Second', null]])
+  assert.equal(undecided, 1)
+  assert.deepEqual(carried, [])
+  assert.equal(changed.compared, false)
+  assert.equal(reading([SHIP, '--blockers'], root), `${lines.join('\n')}\n`)
+  assert.equal(reading(['--blockers', SHIP], root), `${lines.join('\n')}\n`, 'the flag may come before the name')
+})
+
+test('JSON, failure — both flags at once are refused', () => {
+  const { root } = atCheckpoint()
+  for (const extra of [[], ['--json']]) {
+    const r = exec(['checkpoint', SHIP, '--blockers', '--read', ...extra, '--root', root], tmp)
+    assert.notEqual(r.code, 0)
+    assert.equal(r.stdout, '', 'no listing and no reading')
+    assert.equal(r.stderr.trimEnd().split('\n').length, 1, r.stderr)
+    assert.ok(r.stderr.includes('--blockers') && r.stderr.includes('--read'), r.stderr)
+  }
 })

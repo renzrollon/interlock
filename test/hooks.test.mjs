@@ -284,6 +284,80 @@ test('guard-tests: the profile read-through spawns no process and runs no versio
   assert.match(source, /testProfilePath/, 'the guard reads the path the run recorded')
 })
 
+// guard-tests — the open test repair round (spec: hooks/tool-guards). The
+// manifest lists the round's files; only `fix-tests` reads the list.
+
+/** A profiled root with a run in `stage` whose manifest holds the repair round `testRepair`. */
+function repairRoot(stage, testRepair) {
+  const root = tmpRoot()
+  plantRun(root, { stage, manifest: { testRepair } })
+  return root
+}
+
+const ROUND = { files: ['test/new.test.mjs'], open: true }
+const reasonOf = r => r.decision.hookSpecificOutput.permissionDecisionReason
+
+test('guard-tests: Edge case — a file of an open repair round is allowed', () => {
+  const root = repairRoot('fix-tests', ROUND)
+  try {
+    for (const tool_name of ['Edit', 'Write']) {
+      const r = runGuard('guard-tests.mjs', { tool_name, tool_input: { file_path: join(root, 'test', 'new.test.mjs') } }, root)
+      assert.ok(isAllow(r), `${tool_name}: expected allow, got ${JSON.stringify(r)}`)
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('guard-tests: Failure — another test file is denied during a repair round', () => {
+  const root = repairRoot('fix-tests', ROUND)
+  try {
+    const r = runGuard('guard-tests.mjs', edit(join(root, 'test', 'old.test.mjs')), root)
+    assert.ok(isDeny(r), `expected deny, got ${JSON.stringify(r)}`)
+    assert.match(reasonOf(r), /test\/old\.test\.mjs/)
+    assert.match(reasonOf(r), /fix-tests/)
+    assert.match(reasonOf(r), /only these test files: test\/new\.test\.mjs/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('guard-tests: Edge case — a closed round allows nothing', () => {
+  const root = repairRoot('fix-tests', { ...ROUND, open: false })
+  try {
+    const r = runGuard('guard-tests.mjs', edit(join(root, 'test', 'new.test.mjs')), root)
+    assert.ok(isDeny(r), `expected deny, got ${JSON.stringify(r)}`)
+    assert.doesNotMatch(reasonOf(r), /repair round/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('guard-tests: Edge case — a repair round does not reach the remediation stage', () => {
+  const root = repairRoot('remediation', ROUND)
+  try {
+    const r = runGuard('guard-tests.mjs', edit(join(root, 'test', 'new.test.mjs')), root)
+    assert.ok(isDeny(r), `expected deny, got ${JSON.stringify(r)}`)
+    assert.doesNotMatch(reasonOf(r), /repair round/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('guard-tests: Failure — a manifest that cannot be read leaves the rule as it was', () => {
+  const root = repairRoot('fix-tests', ROUND)
+  try {
+    writeFileSync(join(root, '.claude', 'ship', 'run.json'), '{ not json')
+    const r = runGuard('guard-tests.mjs', edit(join(root, 'test', 'new.test.mjs')), root)
+    assert.ok(isDeny(r), `expected deny, got ${JSON.stringify(r)}`)
+    assert.match(reasonOf(r), /test\/new\.test\.mjs/)
+    assert.match(reasonOf(r), /fix-tests/)
+    assert.doesNotMatch(reasonOf(r), /repair round/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 // ---------------------------------------------------------------------------
 // guard-tasks
 // ---------------------------------------------------------------------------
@@ -829,6 +903,26 @@ function sessionRoot() {
 
 const lines = file => readFileSync(file, 'utf8').split('\n').filter(Boolean)
 const pathLine = (...entries) => `export PATH="$PATH":${entries.map(e => `'${e}'`).join(':')}`
+
+test('Session, failure — the hook sets the mark on its own call', () => {
+  const { root, envFile } = sessionRoot()
+  try {
+    const plugin = sessionPlugin(root)
+    // A stand-in for the doctor that records what it was started with.
+    const record = join(realpathSync(root), 'doctor-env')
+    const script = `#!${process.execPath}\n` +
+      `require('node:fs').writeFileSync(${JSON.stringify(record)}, JSON.stringify([process.argv.slice(2), process.env.INTERLOCK_SESSION_START ?? null]))\n` +
+      `process.stdout.write(${JSON.stringify(JSON.stringify({ ok: true, checks: [], counts: { warn: 0 } }))})\n`
+    for (const dir of [join(plugin.pluginRoot, 'cli'), plugin.stubDir]) writeFileSync(join(dir, 'interlock'), script)
+    const r = runSessionPreflight(plugin, { cwd: root, envFile, env: { INTERLOCK_SESSION_START: undefined } })
+    assert.equal(r.code, 0, r.stderr)
+    assert.deepEqual(JSON.parse(readFileSync(record, 'utf8')), [['doctor', '--json'], '1'])
+    // On that call alone: the session's later commands, `doctor` by hand included, carry no mark.
+    assert.doesNotMatch(readFileSync(envFile, 'utf8'), /INTERLOCK_SESSION_START/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
 test('session env: the file gains the PATH line with the plugin cli/ and the OpenSpec directory, and stdout mentions neither', () => {
   const { root, envFile, data } = sessionRoot()
@@ -2644,6 +2738,7 @@ test('guard-commit: running the advised close against a usable manifest lets the
       ['init', '-q', '.'],
       ['config', 'user.email', 'test@example.com'],
       ['config', 'user.name', 'test'],
+      ['config', 'commit.gpgsign', 'false'],
       ['add', '-A'],
       ['commit', '-qm', 'init']
     ]) {

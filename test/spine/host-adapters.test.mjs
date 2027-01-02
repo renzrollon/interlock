@@ -1611,7 +1611,7 @@ function signalRepo() {
       paths: [`docs/${name}.md`]
     }))
   })
-  for (const args of [['init', '-q', '.'], ['config', 'user.email', 't@example.com'], ['config', 'user.name', 't'], ['add', '-A'], ['commit', '-qm', 'init']]) {
+  for (const args of [['init', '-q', '.'], ['config', 'user.email', 't@example.com'], ['config', 'user.name', 't'], ['config', 'commit.gpgsign', 'false'], ['add', '-A'], ['commit', '-qm', 'init']]) {
     execFileSync('git', args, { cwd: root })
   }
   return { root, change }

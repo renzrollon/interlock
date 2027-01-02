@@ -656,6 +656,7 @@ function shipRepo() {
   execFileSync('git', ['init', '-q', '.'], { cwd: root })
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: root })
   execFileSync('git', ['config', 'user.name', 'test'], { cwd: root })
+  execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: root })
   execFileSync('git', ['add', '-A'], { cwd: root })
   execFileSync('git', ['commit', '-qm', 'init'], { cwd: root })
   return { root, change }

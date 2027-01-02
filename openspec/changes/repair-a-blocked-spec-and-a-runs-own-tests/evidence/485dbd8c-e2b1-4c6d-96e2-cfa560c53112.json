@@ -1,0 +1,281 @@
+{
+  "schema": "interlock.run-evidence/1",
+  "runId": "485dbd8c-e2b1-4c6d-96e2-cfa560c53112",
+  "change": "repair-a-blocked-spec-and-a-runs-own-tests",
+  "base": "1c7fb5dc21d35a048bc1d5027f5d35a5a8a63e31",
+  "writtenAt": "2027-01-02T16:44:55.168Z",
+  "cliVersion": "1.29.0",
+  "review": false,
+  "strict": false,
+  "verify": {
+    "unit": {
+      "status": "green",
+      "exitCode": 0,
+      "counts": {
+        "total": 5903,
+        "passed": 5902,
+        "failed": 0,
+        "skipped": 1
+      }
+    },
+    "typecheck": null,
+    "lint": null,
+    "build": null,
+    "e2e": null
+  },
+  "redProof": null,
+  "paths": [
+    {
+      "path": "CHANGELOG.md",
+      "blob": "06b111521cefd1ad3405e07469258211c7e059e4"
+    },
+    {
+      "path": "cli/interlock",
+      "blob": "33460d368631cb4438614318634d38f5aca60c8f"
+    },
+    {
+      "path": "docs/02-the-checkpoint.md",
+      "blob": "a2ebc1aaf63f7a366e72204a42c6e077484cdcd5"
+    },
+    {
+      "path": "docs/04-when-it-stops.md",
+      "blob": "5e732f4231b74e27b6da053bb64fd71866bbdda0"
+    },
+    {
+      "path": "docs/07-cli-and-configuration.md",
+      "blob": "b94b775668344ddc3ecdde1d143c47983824c3bf"
+    },
+    {
+      "path": "docs/10-agentic-workflow-ship-and-spec.md",
+      "blob": "364e5f06aee97f2b9cb88cf352911210b29a8f35"
+    },
+    {
+      "path": "docs/13-the-guards.md",
+      "blob": "205efa29758af96abe1530abdc08fb59da64e787"
+    },
+    {
+      "path": "hooks/guard-tests.mjs",
+      "blob": "4d7ac994ded472ccbe098fd3a72ae5b29218ac8d"
+    },
+    {
+      "path": "hooks/preflight.mjs",
+      "blob": "e6387f21559ac3b4743ce8c0e1e3179e279ab84c"
+    },
+    {
+      "path": "lib/checkpoint-cli.mjs",
+      "blob": "5d4147ba37ae6b702217ab1a4e3514cd7028544f"
+    },
+    {
+      "path": "lib/checkpoint-reading.mjs",
+      "blob": "951e0d8064c89222bd39471cf9ef70fb939839e3"
+    },
+    {
+      "path": "lib/cli-flags.mjs",
+      "blob": "bef54e8e839a365c32e22f8b2f862386de8b28b6"
+    },
+    {
+      "path": "lib/commit-signing.mjs",
+      "blob": "6e8558dc1acbc9c4adbe35010b9b000085d27edd"
+    },
+    {
+      "path": "lib/doctor.mjs",
+      "blob": "e5e6eff4bfffde08a84861714f7d257b749ba783"
+    },
+    {
+      "path": "lib/gate-blockers.mjs",
+      "blob": "2e5b090f21aaec98efc4df09d81c6726bebd7141"
+    },
+    {
+      "path": "lib/limits.mjs",
+      "blob": "1a52a0e5bdca92a1a8af011f89267b59922a15e9"
+    },
+    {
+      "path": "lib/prompts/artifact-review.mjs",
+      "blob": "b0be0b2d121a61b582bdd41a16c509bdcaf041e1"
+    },
+    {
+      "path": "lib/prompts/index.mjs",
+      "blob": "0e9caed88165dd522f2a003272e29ed78d990ac5"
+    },
+    {
+      "path": "lib/prompts/test-repair.mjs",
+      "blob": "9423500cce56b06d98cd7a9a8a9bf4d56d85742c"
+    },
+    {
+      "path": "lib/review-cli.mjs",
+      "blob": "9ff5039f6638260434cf89bbde17a993d2682fde"
+    },
+    {
+      "path": "lib/run-judge.mjs",
+      "blob": "e2b3ca1deb06c410401f53e007fd15dfd3a222d2"
+    },
+    {
+      "path": "lib/run-second-look.mjs",
+      "blob": "c024a0e444e67b4efb8893424bbdc167379c5541"
+    },
+    {
+      "path": "lib/run-test-repair.mjs",
+      "blob": "4639a6926081156f5d47e28c36f1e13f437b63aa"
+    },
+    {
+      "path": "lib/run.mjs",
+      "blob": "d4d5443152e3c1ead8ec9084f4ea01250c307ab5"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/.openspec.yaml",
+      "blob": "4b83ce4fb2a274901f8f4d3eac5dbe914c3b515f"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/decisions.md",
+      "blob": "c723542710016f6e0e4ecd4325475a1a4e96c23f"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/design.md",
+      "blob": "a17bdea444b36d7a05612d373eec81ed78141f31"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/proposal.md",
+      "blob": "9c4d115bf295303f475f429ce0108c30a73befad"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/specs/hooks/tool-guards/spec.md",
+      "blob": "7a6be2bd2c50f980cec71a1cebd9f44c09d50ae1"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/specs/ship/commit-signing/spec.md",
+      "blob": "d0284d3f71917408d58310099bf30160e9b88eaf"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/specs/ship/completion-gate/spec.md",
+      "blob": "402316db2af1871c2763f4e9f5207be19f180d98"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/specs/ship/test-repair/spec.md",
+      "blob": "b80b8d257038cf394ab89ca8ceb341b78d0bc8fe"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/specs/spec/checkpoint-reading/spec.md",
+      "blob": "38c24c12be011b57a511d2880b88859a4bd3e43e"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/specs/spec/gate-repair/spec.md",
+      "blob": "6b6deb94d1d39820a8d3937ecc242dca819364f9"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/specs/spec/read-back/spec.md",
+      "blob": "d14f5652b999839747ff803f98299c2136add03c"
+    },
+    {
+      "path": "openspec/changes/repair-a-blocked-spec-and-a-runs-own-tests/tasks.md",
+      "blob": "9a3504441b5072667ef1ab451520e648b60ed213"
+    },
+    {
+      "path": "scripts/postinstall-smoke.mjs",
+      "blob": "c54f8f46c8a4dde00c330c7bffa8b66bb5931ea1"
+    },
+    {
+      "path": "skills/review-artifacts/re-gate.md",
+      "blob": "41fecf6a18eb7b061e72fd557f3383a066cb9906"
+    },
+    {
+      "path": "skills/spec/SKILL.md",
+      "blob": "2eadde9d798cec1b6abb60e5f17d297cda73d35b"
+    },
+    {
+      "path": "skills/spec/headless.md",
+      "blob": "c1ef8dd6c40a193734d1518f9bab83c9140c52c6"
+    },
+    {
+      "path": "skills/spec/repair.md",
+      "blob": "d81a9c55ce3a161dd4a31bd04b5a44bcf7f3515e"
+    },
+    {
+      "path": "test/fixtures/hosts/ship-answers.mjs",
+      "blob": "7b3dc323b0949d09ea923ea228577b4b9f62c0ea"
+    },
+    {
+      "path": "test/helpers/ship-harness.mjs",
+      "blob": "9085266e61006610cf39bb21017fa62bb787a2ad"
+    },
+    {
+      "path": "test/hooks.test.mjs",
+      "blob": "8a102ff6548c106f3d2bbf5c36773bed160902b3"
+    },
+    {
+      "path": "test/skills.test.mjs",
+      "blob": "05dc05d97eeea916e28e39629799210c3483fe6a"
+    },
+    {
+      "path": "test/spine/acp-host.test.mjs",
+      "blob": "4f497c4e1bbed8f916b84321f43d546ebb811bb4"
+    },
+    {
+      "path": "test/spine/artifact-brief.test.mjs",
+      "blob": "99dff6b4cb105c143eb99b41e813a7ec1f26c1f3"
+    },
+    {
+      "path": "test/spine/checkpoint-cli.test.mjs",
+      "blob": "926cb8d6f28739262d8dc9119b8b052fa490a8ab"
+    },
+    {
+      "path": "test/spine/checkpoint-reading.test.mjs",
+      "blob": "da8e97a7551351d9b1e9401fd40cea2b58c7c65e"
+    },
+    {
+      "path": "test/spine/cli-inventory.test.mjs",
+      "blob": "80f53fdcb369188293b949fec84d9a66463f37e2"
+    },
+    {
+      "path": "test/spine/commit-signing.test.mjs",
+      "blob": "f3efd11fbecbfa4cd2968888ba74cb5a81ea8719"
+    },
+    {
+      "path": "test/spine/doctor.test.mjs",
+      "blob": "0b90e3b8a9e4c10042d9242a4f78c03085f738da"
+    },
+    {
+      "path": "test/spine/gate-blockers.test.mjs",
+      "blob": "4ea6b0f3f9dc2cbccaab9a60d0fe3a8debfec1f1"
+    },
+    {
+      "path": "test/spine/headless-root.test.mjs",
+      "blob": "2a0d4a1684cd5dcb1704f26a7c8dc2ffe20657fa"
+    },
+    {
+      "path": "test/spine/host-adapters.test.mjs",
+      "blob": "3892f8ed95934a3fd72c2b567dbce5958936383f"
+    },
+    {
+      "path": "test/spine/limits.test.mjs",
+      "blob": "c112bfdc73e0382159f87fa358ea6ca6b959d271"
+    },
+    {
+      "path": "test/spine/run-judge.test.mjs",
+      "blob": "b35be9b8e5fb76bc8406b0eac5c3a82cba4808d2"
+    },
+    {
+      "path": "test/spine/run-second-look.test.mjs",
+      "blob": "956e2c1ccc61f27286f6cfbdca11b045739777b3"
+    },
+    {
+      "path": "test/spine/run-test-repair.test.mjs",
+      "blob": "ae81970be1cae314631b77cb0bdd49eb48437587"
+    },
+    {
+      "path": "test/spine/run.test.mjs",
+      "blob": "3da79dfadac319a868279fee6d27efc35835dceb"
+    },
+    {
+      "path": "test/spine/spec-meter.test.mjs",
+      "blob": "ef0e64f5b0a0aa092ca70739e1b6faf81be664a0"
+    },
+    {
+      "path": "test/spine/upgrade-fixtures.test.mjs",
+      "blob": "527ceb3ab706cb227733202d905449347d3cddf7"
+    },
+    {
+      "path": "test/workflows.test.mjs",
+      "blob": "5f26a758ba60dd8bdb92c62bcd51171eea526b96"
+    }
+  ]
+}

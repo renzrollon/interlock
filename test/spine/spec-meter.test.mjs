@@ -753,7 +753,8 @@ const SKILL_FILES = [
   'skills/review-artifacts/SKILL.md',
   'skills/spec/continuity.md',
   'skills/spec/batch.md',
-  'skills/spec/headless.md'
+  'skills/spec/headless.md',
+  'skills/spec/repair.md'
 ]
 
 /** Every fenced line in a skill that begins `openspec ` or `interlock `, with its line number. */
@@ -786,6 +787,8 @@ const UNREAD_BY_NAME = [
   'interlock checkpoint "<change-name>"',
   // read-the-checkpoint-from-a-phone design §5: the reading is relayed in the closing message, not metered.
   'interlock checkpoint "<change-name>" --read',
+  // repair-a-blocked-spec design §3: the repair's listing is read by the session, not metered.
+  'interlock checkpoint "<change>" --blockers --json',
   // brief-and-record-the-artifact-gate design §1: the routing line now forwards the
   // caller and the depth, and the brief line is relayed, not metered.
   'interlock routing artifact-reviewer [--caller spec] [--depth <strict|lean>] --json',

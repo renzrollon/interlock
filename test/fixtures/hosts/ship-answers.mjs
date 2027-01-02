@@ -330,6 +330,8 @@ export function shipAnswer(text, { writePath = 'README.md', perLane = false, sch
   if (/classified\.json/.test(text)) return plannerAnswer()
   // The red proof, told by its exec lines: a verify agent that records to a file of its own.
   if (/^\s*interlock verify exec --kind unit --record /m.test(text)) return redProofAnswer(text)
+  // The repair round after a red final check: it changes nothing, so the halt stands.
+  if (requires('repaired')) return { repaired: [], left: [] }
   if (requires('results')) {
     // A test that needs a fix attempt names a marker file: the first verify
     // answer that finds it absent creates it and reports a red unit suite, so
